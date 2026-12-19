@@ -48,7 +48,7 @@ const completenessScore = (book) =>
   (book.description ? 1 : 0) +
   (book.publishedYear ? 1 : 0);
 
-const searchGoogleBooks = async (query, apiKey) => {
+const searchGoogleBooks = async (query, apiKey, wantedTitle = '') => {
   const keyParam = apiKey ? `&key=${encodeURIComponent(apiKey)}` : '';
   const url = `${GOOGLE_BOOKS_API}?q=${encodeURIComponent(query)}&maxResults=5${keyParam}`;
   let response;
@@ -67,9 +67,27 @@ const searchGoogleBooks = async (query, apiKey) => {
   const items = Array.isArray(data.items) ? data.items : [];
   const candidates = items.map(fromVolume).filter(Boolean);
   if (candidates.length === 0) return null;
-  return candidates.reduce((best, candidate) =>
-    completenessScore(candidate) > completenessScore(best) ? candidate : best
-  );
+  // Closest title first (so "Effective Modern C++" doesn't become "Effective C++"), then the most complete record.
+  const score = (candidate) =>
+    (wantedTitle ? titleSimilarity(wantedTitle, candidate.title) * 100 : 0) + completenessScore(candidate);
+  return candidates.reduce((best, candidate) => (score(candidate) > score(best) ? candidate : best));
+};
+
+const titleWords = (text) =>
+  String(text || '')
+    .toLowerCase()
+    .split(':')[0]
+    .replace(/c\+\+/g, 'cpp')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 2 && !['the', 'a', 'an'].includes(w));
+
+/** Jaccard similarity of the main-title words (subtitles ignored), 0..1. */
+const titleSimilarity = (a, b) => {
+  const x = new Set(titleWords(a));
+  const y = new Set(titleWords(b));
+  if (!x.size || !y.size) return 0;
+  const shared = [...x].filter((w) => y.has(w)).length;
+  return shared / (x.size + y.size - shared);
 };
 
 export const lookupCoverFromOpenLibrary = async ({ isbn, title, author }) => {
@@ -106,6 +124,23 @@ export const lookupCoverFromOpenLibrary = async ({ isbn, title, author }) => {
   return null;
 };
 
+// The search API no longer returns isbn/ratings unless asked for explicitly.
+const OPENLIBRARY_SEARCH_FIELDS =
+  'key,title,author_name,number_of_pages_median,first_publish_year,subject,language,publisher,isbn,cover_i,ratings_average';
+
+// Search results carry no synopsis; the work record usually does.
+const fetchOpenLibraryDescription = async (workKey) => {
+  try {
+    const res = await fetch(`https://openlibrary.org${workKey}.json`);
+    if (!res.ok) return '';
+    const work = await res.json();
+    const text = typeof work.description === 'string' ? work.description : work.description?.value || '';
+    return text.replace(/\r\n/g, '\n').trim().slice(0, 5000);
+  } catch {
+    return '';
+  }
+};
+
 const searchOpenLibrary = async ({ isbn, title, author }) => {
   try {
     let url;
@@ -117,11 +152,12 @@ const searchOpenLibrary = async ({ isbn, title, author }) => {
       if (!t) return null;
       url = `${OPENLIBRARY_SEARCH_API}?title=${encodeURIComponent(t)}${a ? `&author=${encodeURIComponent(a)}` : ''}&limit=1`;
     }
-    const res = await fetch(url);
+    const res = await fetch(`${url}&fields=${OPENLIBRARY_SEARCH_FIELDS}`);
     if (!res.ok) return null;
     const data = await res.json();
     const doc = data?.docs?.[0];
     if (!doc || !doc.title) return null;
+    const description = doc.key ? await fetchOpenLibraryDescription(doc.key) : '';
 
     const coverId = doc.cover_i || doc.cover_id;
     const coverUrl = coverId ? `${OPENLIBRARY_COVERS_API}/b/id/${coverId}-L.jpg` : '';
@@ -138,7 +174,7 @@ const searchOpenLibrary = async ({ isbn, title, author }) => {
       publisher: Array.isArray(doc.publisher) ? doc.publisher[0] : doc.publisher || '',
       isbn: isbn13 || isbn10,
       isbn13,
-      description: '',
+      description,
       coverUrl,
       rating: doc.ratings_average ? Number(doc.ratings_average.toFixed(1)) : undefined
     };
@@ -180,7 +216,7 @@ export const lookupByTitleAuthor = async (title, author, apiKey) => {
   const query = a ? `intitle:${t} inauthor:${a}` : `intitle:${t}`;
   let book = null;
   try {
-    book = await searchGoogleBooks(query, apiKey);
+    book = await searchGoogleBooks(query, apiKey, t);
   } catch (err) {
     if (err instanceof BookLookupError && err.message.includes('rate-limited')) {
       book = await searchOpenLibrary({ title: t, author: a });

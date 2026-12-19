@@ -3,29 +3,27 @@ import { LuCpu } from 'react-icons/lu';
 import {
   AI_CONFIG_CHANGED_EVENT,
   DEFAULT_AI_CONFIG,
-  PROVIDER_DEFAULTS,
-  getActiveProviderCreds,
+  getActiveProviderInstance,
+  shortProviderName,
+  shortModelLabel,
   loadAiConfig
 } from '@utils/admin/aiConfigStore';
 
-const PROVIDER_LABELS = {
-  groq: 'Groq',
-  openai: 'OpenAI',
-  anthropic: 'Anthropic',
-  ollama: 'Ollama',
-  unsloth: 'Unsloth',
-  mistral: 'Mistral',
-  gemini: 'Gemini',
-  builtin: 'Built-in'
-};
-
 const describe = (config) => {
-  const creds = getActiveProviderCreds(config);
-  const provider = creds.provider;
-  const label = PROVIDER_LABELS[provider] || provider;
-  // An empty model means "use the provider's default", which is what the server will call.
-  const model = creds.model || PROVIDER_DEFAULTS[provider]?.model || '';
-  return { provider, label, model, builtin: provider === 'builtin' };
+  const instance = getActiveProviderInstance(config);
+  if (!instance) return { id: '', provider: '', kind: '', name: '', model: '', shortModel: '', builtin: true };
+  return {
+    id: instance.id,
+    provider: instance.kind,
+    kind: instance.kind,
+    // The instance's own (possibly renamed) display name -- not a generic
+    // kind label, so renaming "Ollama" to "Magnitude" in Settings actually
+    // shows "Magnitude" here too.
+    name: shortProviderName(instance),
+    model: instance.model || '',
+    shortModel: shortModelLabel(instance.model),
+    builtin: false
+  };
 };
 
 // The provider and model AI requests will use right now. Reads on mount (modals re-mount each time they open)
@@ -46,8 +44,8 @@ export const useActiveAiModel = () => {
 };
 
 export default function AIModelBadge({ className = '' }) {
-  const { label, model, builtin } = useActiveAiModel();
-  const text = builtin ? 'No AI provider selected' : `${label}${model ? ` · ${model}` : ''}`;
+  const { name, shortModel, builtin } = useActiveAiModel();
+  const text = builtin ? 'No AI provider selected' : `${name}${shortModel ? ` · ${shortModel}` : ''}`;
   return (
     <span
       className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-tight ${

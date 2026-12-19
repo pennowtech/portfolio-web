@@ -6,6 +6,8 @@ applyNextAuthUrlDefaults();
 const sharpBinaries = ['./node_modules/@img/sharp-linux-x64/**/*', './node_modules/@img/sharp-libvips-linux-x64/**/*'];
 
 module.exports = {
+  // Shown in the admin sidebar footer; read from package.json at build time so it never goes stale.
+  env: { NEXT_PUBLIC_APP_VERSION: require('./package.json').version },
   outputFileTracingRoot: path.resolve(__dirname),
   // react-syntax-highlighter is CommonJS but requires refractor, which is ESM-only. Left external, Vercel's
   // runtime throws ERR_REQUIRE_ESM and every page that renders markdown code (the issue board) returns 500.

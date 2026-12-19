@@ -18,7 +18,7 @@ class MyDocument extends Document {
           <meta name='theme-color' content='#1e293b' />
           <Script strategy='beforeInteractive' src='/persist-theme.js' />
         </Head>
-        <body className='body max-w-full bg-white font-RobotoSlab text-lg font-normal leading-7 text-slate-900 shadow-sm selection:bg-slate-800 selection:text-slate-50 dark:bg-gray-600 dark:text-slate-50 dark:selection:bg-slate-300 dark:selection:text-slate-600 xl:leading-8 2xl:text-xl 2xl:leading-9'>
+        <body className='body max-w-full bg-white font-RobotoSlab text-lg font-normal leading-relaxed text-slate-900 shadow-sm selection:bg-slate-800 selection:text-slate-50 dark:bg-gray-600 dark:text-slate-50 dark:selection:bg-slate-300 dark:selection:text-slate-600 2xl:text-xl'>
           <Main />
           <NextScript />
         </body>

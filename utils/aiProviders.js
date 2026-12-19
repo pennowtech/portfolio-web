@@ -3,6 +3,17 @@
 // ai-list-models.js, and ai-rephrase.js so provider-specific request shapes
 // (OpenAI-style chat/completions vs Anthropic's Messages API) live in one
 // place instead of three.
+//
+// Two more kinds live here too, each routed to its own module rather than
+// a generic HTTP call: ghcopilot (GitHub Copilot's device-flow sign-in,
+// ported from the architecture project -- see utils/githubCopilot.js) and
+// claudecode (the local Claude Code CLI relay, local-only -- see
+// utils/claudeCli.js). Both degrade to a clean AiProviderError instead of
+// throwing/crashing when their prerequisite (a GitHub sign-in, or the CLI
+// binary) isn't present, which is always the case on the deployed site.
+import { exchangeCopilotToken, listCopilotModels, copilotRequestHeaders, GithubCopilotError } from './githubCopilot';
+import { claudeCliTurn, ClaudeCliError } from './claudeCli';
+
 const DEFAULT_BASE_URLS = {
   groq: 'https://api.groq.com/openai/v1',
   openai: 'https://api.openai.com/v1',
@@ -15,11 +26,86 @@ const DEFAULT_BASE_URLS = {
   gemini: 'https://generativelanguage.googleapis.com/v1beta/openai'
 };
 
-const OPENAI_COMPATIBLE = new Set(['groq', 'openai', 'ollama', 'unsloth', 'mistral', 'gemini']);
+const OPENAI_COMPATIBLE = new Set(['groq', 'openai', 'ollama', 'unsloth', 'mistral', 'gemini', 'magnitude', 'custom']);
 
 export const resolveBaseUrl = (provider, baseUrl) => baseUrl?.trim() || DEFAULT_BASE_URLS[provider] || '';
 
 export class AiProviderError extends Error {}
+
+// GithubCopilotError/ClaudeCliError are already written as clean, user-safe
+// messages -- just rethrown as the one error type every caller already
+// knows to treat as "show this message", not a 500.
+const asAiError = (error) => {
+  if (error instanceof GithubCopilotError || error instanceof ClaudeCliError) return new AiProviderError(error.message);
+  return error;
+};
+
+// "Corporate and network options" from a saved provider instance
+// (utils/admin/aiConfigStore.js's blankProviderInstance) -- auth mode/custom
+// header/api-version/extra headers/proxy/insecure cert. Only meaningful for
+// the OpenAI-compatible wire protocol; Anthropic always authenticates with
+// its own fixed x-api-key header.
+const parseExtraHeaders = (headers) => {
+  const out = {};
+  String(headers || '')
+    .split('\n')
+    .forEach((line) => {
+      const idx = line.indexOf(':');
+      if (idx <= 0) return;
+      const name = line.slice(0, idx).trim();
+      const value = line.slice(idx + 1).trim();
+      if (name) out[name] = value;
+    });
+  return out;
+};
+
+const buildAuthHeaders = (apiKey, connOpts = {}) => {
+  const { auth = 'bearer', authHeader = '' } = connOpts;
+  if (!apiKey || auth === 'none') return {};
+  if (auth === 'api-key') return { 'api-key': apiKey };
+  if (auth === 'header' && authHeader.trim()) return { [authHeader.trim()]: apiKey };
+  return { Authorization: `Bearer ${apiKey}` };
+};
+
+const applyApiVersion = (url, connOpts = {}) => {
+  if (!connOpts.apiVersion) return url;
+  const u = new URL(url);
+  u.searchParams.set('api-version', connOpts.apiVersion);
+  return u.toString();
+};
+
+// Lazily imported: only corporate setups that actually set a proxy or ask to
+// skip certificate checking need undici's dispatcher classes.
+let undiciModulePromise = null;
+const loadUndici = () => {
+  if (!undiciModulePromise) undiciModulePromise = import('undici');
+  return undiciModulePromise;
+};
+
+const buildDispatcher = async (connOpts = {}) => {
+  const { proxy, insecure } = connOpts;
+  if (!proxy && !insecure) return undefined;
+  const { Agent, ProxyAgent } = await loadUndici();
+  const tls = insecure ? { rejectUnauthorized: false } : undefined;
+  if (proxy) return new ProxyAgent({ uri: proxy, requestTls: tls, proxyTls: tls });
+  return new Agent({ connect: tls });
+};
+
+// A dispatcher built from the npm `undici` package only works with that same
+// package's own fetch() -- Node's built-in global fetch is backed by its own
+// internal, independently-versioned copy of undici and rejects a dispatcher
+// from a different one (UND_ERR_INVALID_ARG). So once any proxy/insecure
+// option is set, every fetch for that request must go through undici's own
+// fetch, not the ambient global one.
+const buildRequestExtras = async (connOpts) => {
+  const dispatcher = await buildDispatcher(connOpts);
+  const fetchFn = dispatcher ? (await loadUndici()).fetch : fetch;
+  return {
+    extraHeaders: parseExtraHeaders(connOpts?.headers),
+    dispatcherOpt: dispatcher ? { dispatcher } : {},
+    fetchFn
+  };
+};
 
 // Builds a diagnostic message for a failed response, distinguishing "the
 // provider rejected this" from "something between us and the provider
@@ -84,12 +170,14 @@ const describeFailedResponse = async (response, requestedHost) => {
   return `HTTP ${response.status}. ${bodyText.slice(0, 300)}`;
 };
 
-export const listModels = async (provider, { apiKey, baseUrl } = {}) => {
+export const listModels = async (provider, { apiKey, baseUrl, connOpts } = {}) => {
   const resolvedBaseUrl = resolveBaseUrl(provider, baseUrl);
+  const { extraHeaders, dispatcherOpt, fetchFn } = await buildRequestExtras(connOpts);
 
   if (OPENAI_COMPATIBLE.has(provider)) {
-    const headers = apiKey ? { Authorization: `Bearer ${apiKey}` } : {};
-    const response = await fetch(`${resolvedBaseUrl.replace(/\/$/, '')}/models`, { headers });
+    const headers = { ...buildAuthHeaders(apiKey, connOpts), ...extraHeaders };
+    const url = applyApiVersion(`${resolvedBaseUrl.replace(/\/$/, '')}/models`, connOpts);
+    const response = await fetchFn(url, { headers, ...dispatcherOpt });
     if (!response.ok) throw new AiProviderError(await describeFailedResponse(response, new URL(resolvedBaseUrl).host));
     const data = await response.json();
     return (data.data || []).map((m) => m.id).sort();
@@ -97,12 +185,28 @@ export const listModels = async (provider, { apiKey, baseUrl } = {}) => {
 
   if (provider === 'anthropic') {
     if (!apiKey) throw new AiProviderError('API key is required for Anthropic.');
-    const response = await fetch('https://api.anthropic.com/v1/models', {
-      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' }
+    const response = await fetchFn('https://api.anthropic.com/v1/models', {
+      headers: { 'x-api-key': apiKey, 'anthropic-version': '2023-06-01', ...extraHeaders },
+      ...dispatcherOpt
     });
     if (!response.ok) throw new AiProviderError(await describeFailedResponse(response, 'api.anthropic.com'));
     const data = await response.json();
     return (data.data || []).map((m) => m.id).sort();
+  }
+
+  if (provider === 'ghcopilot') {
+    if (!apiKey) throw new AiProviderError('Sign in with GitHub first.');
+    try {
+      return (await listCopilotModels(connOpts?.ghHost, apiKey)).sort();
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
+  if (provider === 'claudecode') {
+    // No live listing call in the reference implementation either -- Claude
+    // Code's own model names are fixed and well known.
+    return ['sonnet', 'opus', 'haiku'];
   }
 
   throw new AiProviderError(`Unknown provider "${provider}".`);
@@ -123,23 +227,26 @@ const parseImageDataUrl = (imageDataUrl) => {
 
 export const chatComplete = async (
   provider,
-  { apiKey, baseUrl, model, systemPrompt, userText, temperature = 0.3, imageDataUrl, maxOutputTokens, meta }
+  { apiKey, baseUrl, model, systemPrompt, userText, temperature = 0.3, imageDataUrl, maxOutputTokens, meta, connOpts }
 ) => {
   // Rewrites are sized from the input; generation from a short brief needs an explicit output budget.
   const maxTokens = Math.min(8192, maxOutputTokens || Math.max(1024, estimateTokens(userText) * 2));
 
   if (OPENAI_COMPATIBLE.has(provider)) {
     const resolvedBaseUrl = resolveBaseUrl(provider, baseUrl);
-    const headers = { 'Content-Type': 'application/json', ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) };
+    const { extraHeaders, dispatcherOpt, fetchFn } = await buildRequestExtras(connOpts);
+    const headers = { 'Content-Type': 'application/json', ...buildAuthHeaders(apiKey, connOpts), ...extraHeaders };
     const userContent = imageDataUrl
       ? [
           { type: 'text', text: userText },
           { type: 'image_url', image_url: { url: imageDataUrl } }
         ]
       : userText;
-    const response = await fetch(`${resolvedBaseUrl.replace(/\/$/, '')}/chat/completions`, {
+    const url = applyApiVersion(`${resolvedBaseUrl.replace(/\/$/, '')}/chat/completions`, connOpts);
+    const response = await fetchFn(url, {
       method: 'POST',
       headers,
+      ...dispatcherOpt,
       body: JSON.stringify({
         model,
         temperature,
@@ -187,6 +294,296 @@ export const chatComplete = async (
     if (!content) throw new AiProviderError('Anthropic response did not include any content.');
     if (meta) meta.truncated = data.stop_reason === 'max_tokens';
     return content;
+  }
+
+  if (provider === 'ghcopilot') {
+    if (!apiKey) throw new AiProviderError('Sign in with GitHub first.');
+    try {
+      const session = await exchangeCopilotToken(connOpts?.ghHost, apiKey);
+      const userContent = imageDataUrl
+        ? [
+            { type: 'text', text: userText },
+            { type: 'image_url', image_url: { url: imageDataUrl } }
+          ]
+        : userText;
+      const response = await fetch(`${session.apiBase}/chat/completions`, {
+        method: 'POST',
+        headers: copilotRequestHeaders(session, { hasImage: Boolean(imageDataUrl) }),
+        body: JSON.stringify({
+          model,
+          temperature,
+          max_tokens: maxTokens,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userContent }
+          ]
+        })
+      });
+      if (!response.ok) throw await buildFailedResponseError(response, new URL(session.apiBase).host);
+      const data = await response.json();
+      const content = data.choices?.[0]?.message?.content;
+      if (!content) throw new AiProviderError('Copilot response did not include any content.');
+      if (meta) meta.truncated = data.choices?.[0]?.finish_reason === 'length';
+      return content;
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
+  if (provider === 'claudecode') {
+    try {
+      const result = await claudeCliTurn({
+        model,
+        systemPrompt,
+        messages: [{ role: 'user', content: userText }],
+        tools: [],
+        bin: connOpts?.ccBin,
+        imageDataUrls: imageDataUrl ? [imageDataUrl] : undefined
+      });
+      if (!result.text) throw new AiProviderError('Claude Code did not return any text.');
+      return result.text;
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
+  throw new AiProviderError(`Unknown provider "${provider}".`);
+};
+
+// --- Tool-calling chat, for agentic flows (the book assistant's agent loop).
+// Unlike chatComplete (one system+user turn, no tools), this sends a full
+// message history and a tool schema, and normalizes each provider's
+// tool-call shape into { text, toolCalls: [{id, name, args}] } so the agent
+// loop in pages/api/admin/books/ai-chat.js doesn't need provider-specific code.
+
+const buildFailedResponseError = async (response, requestedHost) => {
+  const message = await describeFailedResponse(response, requestedHost);
+  const error = new AiProviderError(message);
+  error.status = response.status;
+  return error;
+};
+
+// A message is either a plain turn ({role:'user'|'assistant'|'system', content}),
+// an assistant turn that made tool calls ({role:'assistant', content, toolCalls}),
+// or a tool result ({role:'tool', toolCallId, name, content}).
+const toOpenAiMessages = (messages, imageDataUrls) => {
+  const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+  return messages.map((m, i) => {
+    if (m.role === 'tool') {
+      // OpenAI itself only needs tool_call_id here, but Gemini's
+      // OpenAI-compatibility layer maps this straight to its own
+      // function_response, which requires `name` -- omitting it is what
+      // produced "function_response.name: Name cannot be empty.".
+      return {
+        role: 'tool',
+        tool_call_id: m.toolCallId,
+        name: m.name || '',
+        content: JSON.stringify(m.content ?? null)
+      };
+    }
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      return {
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.toolCalls.map((tc) => ({
+          id: tc.id,
+          type: 'function',
+          function: { name: tc.name, arguments: JSON.stringify(tc.args || {}) }
+        }))
+      };
+    }
+    if (i === lastUserIndex && imageDataUrls?.length) {
+      return {
+        role: m.role,
+        content: [
+          { type: 'text', text: m.content },
+          ...imageDataUrls.map((url) => ({ type: 'image_url', image_url: { url } }))
+        ]
+      };
+    }
+    return { role: m.role, content: m.content };
+  });
+};
+
+const toAnthropicMessages = (messages, imageDataUrls) => {
+  const lastUserIndex = messages.map((m) => m.role).lastIndexOf('user');
+  const out = [];
+  messages.forEach((m, i) => {
+    if (m.role === 'system') return; // sent separately as top-level `system`
+    if (m.role === 'tool') {
+      out.push({
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: m.toolCallId, content: JSON.stringify(m.content ?? null) }]
+      });
+      return;
+    }
+    if (m.role === 'assistant' && m.toolCalls?.length) {
+      out.push({
+        role: 'assistant',
+        content: [
+          ...(m.content ? [{ type: 'text', text: m.content }] : []),
+          ...m.toolCalls.map((tc) => ({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.args || {} }))
+        ]
+      });
+      return;
+    }
+    if (i === lastUserIndex && imageDataUrls?.length) {
+      out.push({
+        role: m.role,
+        content: [
+          ...imageDataUrls.map((url) => {
+            const { mediaType, data } = parseImageDataUrl(url);
+            return { type: 'image', source: { type: 'base64', media_type: mediaType, data } };
+          }),
+          { type: 'text', text: m.content }
+        ]
+      });
+      return;
+    }
+    out.push({ role: m.role, content: m.content });
+  });
+  return out;
+};
+
+const toolsToOpenAiFunctions = (tools) =>
+  (tools || []).map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.parameters }
+  }));
+
+const toolsToAnthropic = (tools) =>
+  (tools || []).map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters }));
+
+const safeJsonParse = (text) => {
+  try {
+    return JSON.parse(text || '{}');
+  } catch {
+    return {};
+  }
+};
+
+export const chatCompleteWithTools = async (
+  provider,
+  {
+    apiKey,
+    baseUrl,
+    model,
+    systemPrompt,
+    messages,
+    tools,
+    temperature = 0.3,
+    imageDataUrls,
+    maxOutputTokens,
+    signal,
+    connOpts
+  }
+) => {
+  const lastText = [...messages].reverse().find((m) => m.content)?.content || '';
+  const maxTokens = Math.min(8192, maxOutputTokens || Math.max(1024, estimateTokens(lastText) * 3));
+
+  if (OPENAI_COMPATIBLE.has(provider)) {
+    const resolvedBaseUrl = resolveBaseUrl(provider, baseUrl);
+    const { extraHeaders, dispatcherOpt, fetchFn } = await buildRequestExtras(connOpts);
+    const headers = { 'Content-Type': 'application/json', ...buildAuthHeaders(apiKey, connOpts), ...extraHeaders };
+    const url = applyApiVersion(`${resolvedBaseUrl.replace(/\/$/, '')}/chat/completions`, connOpts);
+    const response = await fetchFn(url, {
+      method: 'POST',
+      headers,
+      signal,
+      ...dispatcherOpt,
+      body: JSON.stringify({
+        model,
+        temperature,
+        max_tokens: maxTokens,
+        messages: [{ role: 'system', content: systemPrompt }, ...toOpenAiMessages(messages, imageDataUrls)],
+        ...(tools?.length ? { tools: toolsToOpenAiFunctions(tools), tool_choice: 'auto' } : {})
+      })
+    });
+    if (!response.ok) throw await buildFailedResponseError(response, new URL(resolvedBaseUrl).host);
+    const data = await response.json();
+    const message = data.choices?.[0]?.message;
+    if (!message) throw new AiProviderError('Provider response did not include a message.');
+    const toolCalls = (message.tool_calls || []).map((tc) => ({
+      id: tc.id,
+      name: tc.function?.name,
+      args: safeJsonParse(tc.function?.arguments)
+    }));
+    return { text: message.content || '', toolCalls, finishReason: data.choices?.[0]?.finish_reason };
+  }
+
+  if (provider === 'anthropic') {
+    if (!apiKey) throw new AiProviderError('API key is required for Anthropic.');
+    const response = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({
+        model,
+        max_tokens: maxTokens,
+        temperature,
+        system: systemPrompt,
+        messages: toAnthropicMessages(messages, imageDataUrls),
+        ...(tools?.length ? { tools: toolsToAnthropic(tools) } : {})
+      })
+    });
+    if (!response.ok) throw await buildFailedResponseError(response, 'api.anthropic.com');
+    const data = await response.json();
+    const blocks = data.content || [];
+    const text = blocks
+      .filter((b) => b.type === 'text')
+      .map((b) => b.text)
+      .join('\n')
+      .trim();
+    const toolCalls = blocks
+      .filter((b) => b.type === 'tool_use')
+      .map((b) => ({ id: b.id, name: b.name, args: b.input || {} }));
+    return { text, toolCalls, finishReason: data.stop_reason };
+  }
+
+  if (provider === 'ghcopilot') {
+    if (!apiKey) throw new AiProviderError('Sign in with GitHub first.');
+    try {
+      const session = await exchangeCopilotToken(connOpts?.ghHost, apiKey);
+      const call = async (forceFresh) => {
+        const freshSession = forceFresh
+          ? await exchangeCopilotToken(connOpts?.ghHost, apiKey, { force: true })
+          : session;
+        return fetch(`${freshSession.apiBase}/chat/completions`, {
+          method: 'POST',
+          signal,
+          headers: copilotRequestHeaders(freshSession, { hasImage: Boolean(imageDataUrls?.length) }),
+          body: JSON.stringify({
+            model,
+            temperature,
+            max_tokens: maxTokens,
+            messages: [{ role: 'system', content: systemPrompt }, ...toOpenAiMessages(messages, imageDataUrls)],
+            ...(tools?.length ? { tools: toolsToOpenAiFunctions(tools), tool_choice: 'auto' } : {})
+          })
+        });
+      };
+      let response = await call(false);
+      if (response.status === 401) response = await call(true); // session token may have just expired
+      if (!response.ok) throw await buildFailedResponseError(response, 'api.githubcopilot.com');
+      const data = await response.json();
+      const message = data.choices?.[0]?.message;
+      if (!message) throw new AiProviderError('Copilot response did not include a message.');
+      const toolCalls = (message.tool_calls || []).map((tc) => ({
+        id: tc.id,
+        name: tc.function?.name,
+        args: safeJsonParse(tc.function?.arguments)
+      }));
+      return { text: message.content || '', toolCalls, finishReason: data.choices?.[0]?.finish_reason };
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
+  if (provider === 'claudecode') {
+    try {
+      return await claudeCliTurn({ model, systemPrompt, messages, tools, bin: connOpts?.ccBin, signal, imageDataUrls });
+    } catch (error) {
+      throw asAiError(error);
+    }
   }
 
   throw new AiProviderError(`Unknown provider "${provider}".`);

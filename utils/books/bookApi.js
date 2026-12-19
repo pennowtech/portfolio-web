@@ -1,6 +1,9 @@
 const parseResponse = async (response) => {
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error?.message || 'The bookshelf request failed.');
+  if (!response.ok) {
+    const { message = 'The bookshelf request failed.', detail } = payload?.error || {};
+    throw new Error(detail ? `${message} (${detail})` : message);
+  }
   return payload;
 };
 

@@ -14,25 +14,26 @@ import {
 } from 'react-icons/fi';
 import { useTheme } from 'next-themes';
 import { signOut } from 'next-auth/react';
+import { isMacPlatform } from '@utils/admin/adminSearchData';
 
 const TABS = [
   {
     id: 'articles',
-    label: 'Articles Studio',
+    label: 'Articles',
     icon: FiEdit3,
-    href: '/admin/articles/new',
+    href: '/admin/articles',
     matcher: (path) => path.startsWith('/admin/articles')
   },
   {
     id: 'issues',
-    label: 'Issueboard Cockpit',
+    label: 'Issues',
     icon: FiTrello,
     href: '/admin/issues',
     matcher: (path) => path.startsWith('/admin/issues')
   },
   {
     id: 'books',
-    label: 'Library & Books',
+    label: 'Library',
     icon: FiBookOpen,
     href: '/admin/books',
     matcher: (path) => path.startsWith('/admin/books')
@@ -40,6 +41,8 @@ const TABS = [
 ];
 
 export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQuickAdd }) => {
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => setIsMac(isMacPlatform()), []);
   const router = useRouter();
   const currentPath = router.pathname;
   const { theme, setTheme } = useTheme();
@@ -112,21 +115,18 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
 
       {/* Right: Omnisearch Trigger, + Quick Add Dropdown, Theme Toggle, Profile */}
       <div className='flex items-center gap-2.5'>
-        {/* Search Command Palette Trigger Button (Artefact 3 & 5) */}
+        {/* Search trigger (Ctrl/⌘ K) */}
         <button
           type='button'
           onClick={onOpenCommandPalette}
-          className='group flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-slate-50 px-3 py-1.5 text-xs text-slate-700 shadow-sm transition-all duration-200 hover:border-emerald-500 hover:bg-white hover:text-slate-900 hover:shadow-md dark:bg-slate-900/90 dark:text-slate-300 dark:shadow-[0_0_15px_rgba(16,185,129,0.2)] dark:hover:border-emerald-400 dark:hover:bg-slate-900 dark:hover:text-white dark:hover:shadow-[0_0_24px_rgba(16,185,129,0.4)]'
-          title='Open Spatial Command Palette (⌘K)'
+          aria-label='Search admin'
+          aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
+          className='flex min-h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-600 transition-colors hover:border-slate-400 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white'
         >
-          <span className='grid size-5 place-items-center rounded-md bg-emerald-500/15 text-emerald-600 border border-emerald-500/30 group-hover:scale-105 transition dark:bg-emerald-500/20 dark:text-emerald-400 dark:border-emerald-500/40 dark:shadow-[0_0_8px_rgba(16,185,129,0.5)]'>
-            <FiSearch className='size-3 drop-shadow-[0_0_5px_rgba(16,185,129,0.8)]' />
-          </span>
-          <span className='hidden lg:inline font-medium text-slate-700 group-hover:text-slate-900 dark:text-slate-300 dark:group-hover:text-slate-100'>
-            Search admin…
-          </span>
-          <kbd className='rounded-md border border-emerald-500/30 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 shadow-sm dark:border-emerald-500/40 dark:bg-emerald-950/70 dark:text-emerald-300 dark:shadow-[0_0_8px_rgba(16,185,129,0.25)]'>
-            ⌘K
+          <FiSearch aria-hidden='true' className='size-4' />
+          <span className='hidden lg:inline'>Search</span>
+          <kbd className='hidden rounded border border-slate-300 bg-slate-50 px-1 font-sans text-[11px] font-medium text-slate-600 pointer-fine:inline dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'>
+            {isMac ? '⌘K' : 'Ctrl K'}
           </kbd>
         </button>
 
@@ -144,7 +144,7 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
 
           {quickAddOpen && (
             <div className='absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900'>
-              <div className='px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+              <div className='px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
                 Create New
               </div>
               <button
@@ -160,7 +160,7 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
                 </span>
                 <div>
                   <div className='leading-tight'>Write Article</div>
-                  <div className='text-[10px] font-normal text-slate-500 dark:text-slate-400'>Markdown authoring</div>
+                  <div className='text-[11px] font-normal text-slate-500 dark:text-slate-400'>Markdown authoring</div>
                 </div>
               </button>
 

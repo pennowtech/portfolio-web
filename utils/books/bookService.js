@@ -10,7 +10,7 @@ export const BOOK_SHELVES = [
   { id: 'philosophy', label: 'Philosophy & Mind', tag: 'Philosophy' },
   { id: 'fiction', label: 'Fiction & Sci-Fi', tag: 'Fiction' },
   { id: 'business', label: 'Product & Leadership', tag: 'Product' },
-  { id: 'wishlist', label: 'Wishlist & Queued', tag: 'Wishlist' }
+  { id: 'wishlist', label: 'Wishlist & Up Next', tag: 'Wishlist' }
 ];
 
 export const INITIAL_BOOKS = [

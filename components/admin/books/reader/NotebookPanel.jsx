@@ -1,0 +1,220 @@
+import React, { useMemo, useState } from 'react';
+import { FiDownload, FiEdit3, FiSearch, FiTrash2, FiX } from 'react-icons/fi';
+import { HIGHLIGHT_COLORS, KIND_UNDERLINE } from '@utils/books/reader/useAnnotations';
+import { NoteEditor } from './ReaderPopover';
+
+const TABS = [
+  ['all', 'All'],
+  ['highlight', 'Highlights'],
+  ['note', 'Notes'],
+  ['word', 'Words'],
+  ['translation', 'Translations']
+];
+
+const locationLabel = (location) =>
+  location?.format === 'pdf'
+    ? `p. ${location.page}`
+    : location?.label || (location?.entry || '').split('/').pop() || '';
+
+const sortKey = (a) =>
+  a.location?.format === 'pdf'
+    ? [a.location.page || 0, a.location.start ?? -1]
+    : [a.location?.entry || '', a.location?.start ?? -1];
+
+const compare = (a, b) => {
+  const [x1, x2] = sortKey(a);
+  const [y1, y2] = sortKey(b);
+  if (x1 < y1) return -1;
+  if (x1 > y1) return 1;
+  return x2 - y2;
+};
+
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
+
+const exportVocabulary = (words, title) => {
+  const header = [
+    'Word',
+    'Part of speech',
+    'Meaning in context',
+    'Translation',
+    'Other meanings',
+    'Synonyms',
+    'Example',
+    'Context',
+    'Location'
+  ];
+  const rows = words.map((a) => [
+    a.ai.word || a.quote,
+    a.ai.partOfSpeech,
+    a.ai.contextMeaning,
+    a.ai.contextTranslation,
+    (a.ai.otherMeanings || []).map((m) => `${m.meaning}${m.translation ? ` (${m.translation})` : ''}`).join('; '),
+    (a.ai.synonyms || []).join(', '),
+    a.ai.example,
+    a.ai.context,
+    locationLabel(a.location)
+  ]);
+  const csv = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `${(title || 'book').replace(/[^\w-]+/g, '_')}_vocabulary.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+};
+
+const summary = (a) => {
+  if (a.kind === 'word') return [a.ai.contextTranslation, a.ai.contextMeaning].filter(Boolean).join(' — ');
+  if (a.kind === 'translation') return a.ai.translation;
+  return '';
+};
+
+const NotebookPanel = ({ annotations, title, onGoTo, onUpdate, onDelete, onClose }) => {
+  const [tab, setTab] = useState('all');
+  const [query, setQuery] = useState('');
+  const [editingId, setEditingId] = useState(null);
+
+  const counts = useMemo(() => {
+    const c = { all: annotations.length };
+    for (const a of annotations) c[a.kind] = (c[a.kind] || 0) + 1;
+    return c;
+  }, [annotations]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return annotations
+      .filter((a) => tab === 'all' || a.kind === tab)
+      .filter((a) => !q || `${a.quote} ${a.note} ${summary(a)}`.toLowerCase().includes(q))
+      .sort(compare);
+  }, [annotations, tab, query]);
+
+  return (
+    <aside
+      className='flex w-full max-w-sm shrink-0 flex-col border-l border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950'
+      aria-label='Notebook'
+    >
+      <div className='flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800'>
+        <h2 className='text-sm font-bold'>Notebook</h2>
+        <div className='flex items-center gap-1'>
+          {tab === 'word' && counts.word > 0 && (
+            <button
+              type='button'
+              onClick={() => exportVocabulary(visible, title)}
+              className='inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-800'
+              title='Download your looked-up words as a spreadsheet (CSV)'
+            >
+              <FiDownload className='size-3.5' /> Export
+            </button>
+          )}
+          <button
+            type='button'
+            onClick={onClose}
+            className='rounded p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800'
+            aria-label='Close notebook'
+          >
+            <FiX />
+          </button>
+        </div>
+      </div>
+      <div className='space-y-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
+        <div className='flex flex-wrap gap-1'>
+          {TABS.map(([id, label]) => (
+            <button
+              key={id}
+              type='button'
+              onClick={() => setTab(id)}
+              className={`rounded-lg px-2 py-1 text-xs font-semibold ${tab === id ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+            >
+              {label} <span className='opacity-60'>{counts[id] || 0}</span>
+            </button>
+          ))}
+        </div>
+        <label className='flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-2 dark:border-slate-700 dark:bg-slate-900'>
+          <FiSearch className='size-3.5 text-slate-400' />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder='Search notes and highlights'
+            className='h-8 w-full bg-transparent text-xs focus:outline-none'
+          />
+        </label>
+      </div>
+      <ul className='min-h-0 flex-1 space-y-2 overflow-y-auto p-3'>
+        {visible.length === 0 && (
+          <li className='p-4 text-center text-xs text-slate-500'>
+            {annotations.length
+              ? 'Nothing matches.'
+              : 'Select text in the book to highlight, annotate, translate or look up a word.'}
+          </li>
+        )}
+        {visible.map((a) => {
+          const accent =
+            a.kind === 'highlight'
+              ? HIGHLIGHT_COLORS[a.color || 'yellow'].swatch
+              : a.kind === 'note'
+                ? '#f59e0b'
+                : KIND_UNDERLINE[a.kind];
+          return (
+            <li
+              key={a.id}
+              className='group rounded-lg border border-slate-200 bg-white p-2.5 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900'
+              style={{ borderLeft: `4px solid ${accent}` }}
+            >
+              <button type='button' className='block w-full text-left' onClick={() => onGoTo(a)}>
+                <div className='mb-1 flex items-center justify-between text-[10px] font-bold uppercase leading-4 tracking-wide text-slate-400'>
+                  <span>{a.kind}</span>
+                  <span>{locationLabel(a.location)}</span>
+                </div>
+                {a.kind === 'word' ? (
+                  <p className='font-serif font-bold'>{a.ai.word || a.quote}</p>
+                ) : (
+                  a.quote && <p className='line-clamp-3 font-serif text-slate-700 dark:text-slate-300'>{a.quote}</p>
+                )}
+                {summary(a) && (
+                  <p className='mt-1 line-clamp-3 text-xs text-slate-600 dark:text-slate-400'>{summary(a)}</p>
+                )}
+              </button>
+              {editingId === a.id ? (
+                <div className='mt-2'>
+                  <NoteEditor
+                    initial={a.note}
+                    onSave={(note) => {
+                      if (a.kind === 'note' && !note) onDelete(a.id);
+                      else onUpdate(a.id, { note });
+                      setEditingId(null);
+                    }}
+                    onCancel={() => setEditingId(null)}
+                  />
+                </div>
+              ) : (
+                a.note && (
+                  <p className='mt-1.5 whitespace-pre-wrap rounded bg-amber-50 px-2 py-1 text-xs text-amber-950 dark:bg-amber-950/30 dark:text-amber-100'>
+                    {a.note}
+                  </p>
+                )
+              )}
+              <div className='mt-1.5 flex justify-end gap-1 opacity-60 transition group-hover:opacity-100'>
+                <button
+                  type='button'
+                  onClick={() => setEditingId(a.id)}
+                  className='inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-4 hover:bg-slate-100 dark:hover:bg-slate-800'
+                >
+                  <FiEdit3 className='size-3' /> {a.note ? 'Edit' : 'Note'}
+                </button>
+                <button
+                  type='button'
+                  onClick={() => onDelete(a.id)}
+                  className='inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] leading-4 text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                >
+                  <FiTrash2 className='size-3' /> Delete
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </aside>
+  );
+};
+
+export default NotebookPanel;

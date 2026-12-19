@@ -1,79 +1,332 @@
-import React, { useEffect, useState } from 'react';
-import { FiCheck, FiChevronDown, FiEye, FiEyeOff, FiKey, FiRefreshCw, FiServer, FiZap } from 'react-icons/fi';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FiCheck,
+  FiChevronDown,
+  FiExternalLink,
+  FiEye,
+  FiEyeOff,
+  FiGithub,
+  FiKey,
+  FiLogOut,
+  FiPlus,
+  FiRefreshCw,
+  FiServer,
+  FiTerminal,
+  FiTrash2,
+  FiZap
+} from 'react-icons/fi';
 import { AI_PERSONAS } from '../aiPersonas';
 import {
   DEFAULT_AI_CONFIG,
-  PROVIDER_IDS,
+  PROVIDER_KINDS,
+  PROVIDER_KIND_IDS,
+  blankProviderInstance,
+  isProviderReady,
+  providerApi,
+  providerSignIn,
+  shortModelLabel,
   loadAiConfig,
   saveAiConfig,
   rememberCustomModel
 } from '@utils/admin/aiConfigStore';
+import { ProviderMark, providerDisplayName } from '../aiProviderMark';
 
-const PROVIDER_META = {
-  groq: {
-    label: 'Groq',
-    hint: 'Ultra-Fast',
-    fallbackModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768']
-  },
-  openai: { label: 'OpenAI', hint: '', fallbackModels: ['gpt-4o', 'gpt-4o-mini', 'o1-mini'] },
-  anthropic: { label: 'Anthropic', hint: '', fallbackModels: ['claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest'] },
-  ollama: {
-    label: 'Ollama',
-    hint: 'Local',
-    fallbackModels: ['deepseek-r1:14b', 'llama3.2:latest', 'qwen2.5-coder:7b']
-  },
-  unsloth: {
-    label: 'Unsloth',
-    hint: 'Local / Dynamic',
-    fallbackModels: ['unsloth-model', 'llama-3-8b-instruct', 'qwen2.5-14b-instruct']
-  },
-  mistral: {
-    label: 'Mistral',
-    hint: '',
-    fallbackModels: ['mistral-large-latest', 'mistral-small-latest', 'codestral-latest']
-  },
-  gemini: { label: 'Gemini', hint: '', fallbackModels: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash'] }
+const shortName = providerDisplayName;
+
+const statusOf = (instance) => {
+  if (instance.status === 'ok') return { label: 'Connected', tone: 'ok' };
+  if (instance.status === 'bad') return { label: 'Not working', tone: 'bad' };
+  if (isProviderReady(instance)) return { label: 'Not tested', tone: 'warn' };
+  return { label: 'Not set up', tone: 'idle' };
 };
 
-// "Has credentials entered" -- used to gate the fetch/test actions. This is
-// NOT the same as "verified working"; see block.validated for that.
-const hasCredentials = (provider, block) => {
-  if (provider === 'ollama' || provider === 'unsloth') return Boolean(block.baseUrl?.trim() || block.apiKey?.trim());
-  return Boolean(block.apiKey?.trim());
+const Avatar = ProviderMark;
+
+// Module-scope (not "during render") so the deadline check in the device-flow
+// poll loop below -- which only ever runs from a setTimeout callback, never
+// synchronously during render -- doesn't trip the impure-call lint rule.
+const isPastDeadline = (deadline) => Date.now() > deadline;
+
+// GitHub Copilot's device-flow sign-in, ported from the architecture
+// project: no API key, just a short code to type at github.com/login/device.
+// A successful sign-in also fetches the chat-capable model list right away,
+// same as "Test connection" does for every other provider.
+const GithubSignIn = ({ instance, onChange }) => {
+  const [stage, setStage] = useState('idle'); // idle | starting | waiting | fetching-models
+  const [device, setDevice] = useState(null); // {userCode, verificationUri, deviceCode, interval}
+  const [error, setError] = useState('');
+  const timerRef = useRef(null);
+  const deadlineRef = useRef(0);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const fetchModels = async (ghToken, ghHost) => {
+    try {
+      const response = await fetch('/api/admin/ai-test-connection', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'ghcopilot', apiKey: ghToken, connOpts: { ghHost } })
+      });
+      const result = await response.json();
+      return Array.isArray(result.models) ? result.models : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const poll = async (deviceCode, intervalMs, ghHost) => {
+    if (isPastDeadline(deadlineRef.current)) {
+      setStage('idle');
+      setError('The sign-in code expired. Try again.');
+      return;
+    }
+    let result;
+    try {
+      const response = await fetch('/api/admin/ai-github-device-poll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ghHost, deviceCode })
+      });
+      result = await response.json();
+    } catch {
+      result = { ok: false, status: 'pending' };
+    }
+    if (result.status === 'done') {
+      setStage('fetching-models');
+      const models = await fetchModels(result.token, ghHost);
+      onChange({
+        ...instance,
+        ghToken: result.token,
+        ghUser: result.user || '',
+        models,
+        model: instance.model && models.includes(instance.model) ? instance.model : models[0] || instance.model,
+        status: 'ok',
+        msg: `Signed in${result.user ? ` as ${result.user}` : ''}`,
+        validated: true
+      });
+      setStage('idle');
+      setDevice(null);
+      return;
+    }
+    if (result.status === 'error') {
+      setStage('idle');
+      setDevice(null);
+      setError(result.message || 'GitHub sign-in failed.');
+      return;
+    }
+    const nextInterval = result.status === 'slow_down' ? intervalMs + 5000 : intervalMs;
+    timerRef.current = setTimeout(() => poll(deviceCode, nextInterval, ghHost), nextInterval);
+  };
+
+  const startSignIn = async () => {
+    setError('');
+    setStage('starting');
+    try {
+      const response = await fetch('/api/admin/ai-github-device-start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ghHost: instance.ghHost })
+      });
+      const result = await response.json();
+      if (!result.ok) {
+        setStage('idle');
+        setError(result.message || 'Could not start GitHub sign-in.');
+        return;
+      }
+      setDevice({ userCode: result.userCode, verificationUri: result.verificationUri });
+      deadlineRef.current = Date.now() + (result.expiresIn || 900) * 1000;
+      setStage('waiting');
+      window.open(result.verificationUri, '_blank', 'noopener,noreferrer');
+      timerRef.current = setTimeout(
+        () => poll(result.deviceCode, (result.interval || 5) * 1000, instance.ghHost),
+        (result.interval || 5) * 1000
+      );
+    } catch {
+      setStage('idle');
+      setError('Could not reach the server to start sign-in.');
+    }
+  };
+
+  const cancel = () => {
+    clearTimeout(timerRef.current);
+    setStage('idle');
+    setDevice(null);
+  };
+
+  const signOut = () => onChange({ ...instance, ghToken: '', ghUser: '', status: '', msg: '', models: [] });
+
+  if (instance.ghToken) {
+    return (
+      <div className='flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'>
+        <span className='inline-flex items-center gap-1.5 font-semibold'>
+          <FiGithub className='size-3.5' /> Signed in{instance.ghUser ? ` as ${instance.ghUser}` : ''}
+        </span>
+        <button
+          type='button'
+          onClick={signOut}
+          className='inline-flex items-center gap-1 font-semibold text-emerald-700 hover:text-emerald-900 dark:text-emerald-300'
+        >
+          <FiLogOut className='size-3.5' /> Sign out
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className='space-y-2'>
+      <div>
+        <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+          GitHub host (Enterprise only)
+        </label>
+        <input
+          type='text'
+          value={instance.ghHost || 'github.com'}
+          onChange={(e) => onChange({ ...instance, ghHost: e.target.value })}
+          placeholder='github.com'
+          disabled={stage !== 'idle'}
+          className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+        />
+      </div>
+      {stage === 'idle' && (
+        <button
+          type='button'
+          onClick={startSignIn}
+          className='inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white'
+        >
+          <FiGithub className='size-3.5' /> Sign in with GitHub
+        </button>
+      )}
+      {device && (
+        <div className='rounded-lg border border-slate-200 bg-slate-50 p-3 text-center dark:border-slate-700 dark:bg-slate-900'>
+          <p className='text-[10px] text-slate-500'>A GitHub tab just opened. Enter this code there:</p>
+          <p className='my-1 font-mono text-lg font-bold tracking-widest text-slate-900 dark:text-white'>
+            {device.userCode}
+          </p>
+          <div className='flex items-center justify-center gap-3'>
+            <a
+              href={device.verificationUri}
+              target='_blank'
+              rel='noreferrer'
+              className='inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 hover:text-purple-900 dark:text-purple-400'
+            >
+              <FiExternalLink className='size-3' /> Open GitHub again
+            </a>
+            <button
+              type='button'
+              onClick={cancel}
+              className='text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400'
+            >
+              Cancel
+            </button>
+          </div>
+          <p className='mt-1.5 text-[10px] text-slate-400'>
+            {stage === 'fetching-models'
+              ? 'Signed in -- fetching your Copilot models…'
+              : 'Waiting for you to approve this on GitHub…'}
+          </p>
+        </div>
+      )}
+      {error && <p className='text-[11px] font-semibold text-rose-600 dark:text-rose-400'>{error}</p>}
+      <p className='text-[10px] text-slate-400'>
+        Uses your GitHub Copilot licence (personal, Business or Enterprise). The sign-in token stays only in this
+        browser.
+      </p>
+    </div>
+  );
 };
 
-// One provider's card: its own key/baseUrl/model, its own fetched-models
-// list and test-connection result -- fully independent of every other
-// provider's block, so configuring or testing one never touches another's.
-const ProviderCard = ({
-  provider,
-  block,
+// Claude Code CLI relay: no sign-in flow here at all -- it reuses whatever
+// `claude` on this machine is already signed into (shared with the VS
+// Code/Cursor/Windsurf extension). This only ever reports status; it can't
+// crash this page even if the binary is entirely absent, as on the
+// deployed site.
+const ClaudeCodeSetup = ({ instance, onChange }) => {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState(null);
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const response = await fetch('/api/admin/ai-claudecli-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ccBin: instance.ccBin })
+      });
+      setResult(await response.json());
+    } catch {
+      setResult({ ok: false, message: 'Could not reach the server to check Claude Code.' });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <div className='space-y-2'>
+      <div>
+        <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+          Path to claude (only if not found automatically)
+        </label>
+        <input
+          type='text'
+          value={instance.ccBin || ''}
+          onChange={(e) => onChange({ ...instance, ccBin: e.target.value })}
+          placeholder='Leave blank to auto-detect'
+          className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+        />
+      </div>
+      <button
+        type='button'
+        onClick={check}
+        disabled={checking}
+        className='inline-flex items-center gap-1.5 text-xs font-medium text-purple-700 hover:text-purple-900 disabled:opacity-50 dark:text-purple-400 dark:hover:text-purple-200'
+      >
+        {checking ? <FiRefreshCw className='size-3.5 animate-spin' /> : <FiTerminal className='size-3.5' />}
+        {checking ? 'Checking…' : 'Check Claude Code on this computer'}
+      </button>
+      {result && (
+        <p
+          className={`text-[11px] font-semibold ${result.ok && result.loggedIn ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
+        >
+          {result.ok && result.loggedIn
+            ? `Signed in${result.who ? ` as ${result.who}` : ''} -- ready.`
+            : result.message}
+        </p>
+      )}
+      <p className='text-[10px] text-slate-400'>
+        Works only while this app runs on your own computer with Claude Code (or its VS Code/Cursor/Windsurf extension)
+        installed and signed in -- not on the deployed site.
+      </p>
+    </div>
+  );
+};
+
+// One assistant instance's full detail form: name, endpoint, key, model,
+// test-connection, and (for OpenAI-wire-protocol kinds) the corporate and
+// network options -- auth mode, custom header, api-version, proxy, extra
+// headers, insecure cert, "counts as local". Mirrors the architecture
+// project's Assistants settings tab.
+const ProviderDetail = ({
+  instance,
   isActive,
-  expanded,
-  onToggleExpand,
-  onSetActive,
   onChange,
+  onRemove,
+  onSetActive,
   customModelHistory,
-  onApplyCustomModel,
-  standalone = false
+  onApplyCustomModel
 }) => {
-  const meta = PROVIDER_META[provider];
   const [showKey, setShowKey] = useState(false);
-  const [fetchedModels, setFetchedModels] = useState(null);
-  const [modelsLoading, setModelsLoading] = useState(false);
-  const [modelsError, setModelsError] = useState('');
-  const [testingStatus, setTestingStatus] = useState(null);
-  const [testMessage, setTestMessage] = useState('');
+  const [corpOpen, setCorpOpen] = useState(false);
+  const [testing, setTesting] = useState(false);
   const [customModelInput, setCustomModelInput] = useState('');
 
-  const configured = hasCredentials(provider, block);
-  const canActivate = block.validated;
-  const canListModels = configured;
-  // Always include the currently-set model, even if it came from manual entry
-  // and isn't in the fetched/fallback list, so the dropdown never silently
-  // shows something other than what's actually configured.
-  const knownModels = fetchedModels || meta.fallbackModels;
-  const modelOptions = block.model && !knownModels.includes(block.model) ? [block.model, ...knownModels] : knownModels;
+  const kind = PROVIDER_KINDS[instance.kind] || PROVIDER_KINDS.custom;
+  const api = providerApi(instance);
+  const signIn = providerSignIn(instance);
+  const ready = isProviderReady(instance);
+  const knownModels = instance.models?.length ? instance.models : kind.fallbackModels || [];
+  const modelOptions =
+    instance.model && !knownModels.includes(instance.model) ? [instance.model, ...knownModels] : knownModels;
+  const datalistId = `ai-models-${instance.id}`;
 
   const applyCustomModel = () => {
     const trimmed = customModelInput.trim();
@@ -82,309 +335,355 @@ const ProviderCard = ({
     setCustomModelInput('');
   };
 
-  const fetchModels = async () => {
-    if (!canListModels || modelsLoading) return;
-    setModelsLoading(true);
-    setModelsError('');
-    try {
-      const response = await fetch('/api/admin/ai-list-models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, apiKey: block.apiKey, baseUrl: block.baseUrl })
-      });
-      const result = await response.json();
-      if (result.ok && Array.isArray(result.models) && result.models.length > 0) {
-        setFetchedModels(result.models);
-      } else {
-        setModelsError(result.message || 'Could not list models for this provider.');
-      }
-    } catch {
-      setModelsError('Could not reach the server to list models.');
-    } finally {
-      setModelsLoading(false);
-    }
-  };
-
-  const handleTestConnection = async () => {
-    if (!configured) {
-      setTestingStatus('error');
-      setTestMessage(
-        provider === 'ollama' || provider === 'unsloth'
-          ? 'Enter a base URL or API key first.'
-          : 'Enter an API key first.'
-      );
-      setTimeout(() => setTestingStatus(null), 3000);
+  const handleTest = async () => {
+    if (!instance.baseUrl?.trim()) {
+      onChange({ ...instance, status: 'bad', msg: 'Enter the base URL first.' });
       return;
     }
-    setTestingStatus('testing');
+    setTesting(true);
     try {
       const response = await fetch('/api/admin/ai-test-connection', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, apiKey: block.apiKey, baseUrl: block.baseUrl })
+        body: JSON.stringify({
+          provider: instance.kind,
+          apiKey: instance.apiKey,
+          baseUrl: instance.baseUrl,
+          connOpts: {
+            auth: instance.auth,
+            authHeader: instance.authHeader,
+            apiVersion: instance.apiVersion,
+            headers: instance.headers,
+            proxy: instance.proxy,
+            insecure: instance.insecure
+          }
+        })
       });
       const result = await response.json();
-      setTestingStatus(result.ok ? 'success' : 'error');
-      setTestMessage(result.message || (result.ok ? 'Connected.' : 'Connection failed.'));
-      // Only a real successful round-trip marks this provider as verified --
-      // typing a key never does, however plausible-looking it is.
-      onChange({ ...block, validated: Boolean(result.ok) });
+      const models = Array.isArray(result.models) && result.models.length ? result.models : instance.models;
+      const nextModel =
+        instance.model && models.includes(instance.model) ? instance.model : models[0] || instance.model;
+      onChange({
+        ...instance,
+        status: result.ok ? 'ok' : 'bad',
+        msg: result.message || (result.ok ? 'Connected' : 'Connection failed.'),
+        validated: Boolean(result.ok),
+        models,
+        model: nextModel
+      });
     } catch {
-      setTestingStatus('error');
-      setTestMessage('Could not reach the server to run the test.');
-      onChange({ ...block, validated: false });
+      onChange({ ...instance, status: 'bad', msg: 'Could not reach the server to run the test.', validated: false });
+    } finally {
+      setTesting(false);
     }
-    setTimeout(() => setTestingStatus(null), 5000);
   };
 
   return (
-    <div
-      className={`rounded-xl border transition ${
-        isActive
-          ? 'border-purple-400 bg-purple-50/40 dark:border-purple-500/50 dark:bg-purple-950/20'
-          : 'border-slate-200 dark:border-slate-800'
-      }`}
-    >
-      <div className='flex items-center gap-2 p-2.5'>
-        <button
-          type='button'
-          onClick={() => onSetActive(provider)}
-          disabled={!canActivate}
-          title={isActive ? 'Active provider' : canActivate ? 'Set as active provider' : 'Verify this connection first'}
-          aria-label={
-            isActive ? 'Active provider' : canActivate ? 'Set as active provider' : 'Verify this connection first'
-          }
-          className={`grid size-4 shrink-0 place-items-center rounded-full border-2 ${
-            isActive ? 'border-purple-600 bg-purple-600' : 'border-slate-300 dark:border-slate-600'
-          } disabled:cursor-not-allowed disabled:opacity-40`}
-        >
-          {isActive && <span className='size-1.5 rounded-full bg-white' />}
-        </button>
-
-        <button
-          type='button'
-          onClick={standalone ? undefined : onToggleExpand}
-          aria-disabled={standalone}
-          className={`flex flex-1 items-center justify-between gap-2 text-left ${standalone ? 'cursor-default' : ''}`}
-        >
-          <span className='flex items-center gap-1.5'>
-            <span className='text-xs font-bold text-slate-800 dark:text-slate-100'>{meta.label}</span>
-            {meta.hint && <span className='text-[10px] text-slate-400'>{meta.hint}</span>}
-            {block.validated ? (
-              <span className='inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400'>
-                <FiCheck className='size-2.5' /> Verified
-              </span>
-            ) : configured ? (
-              <span className='rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-400'>
-                Not verified
-              </span>
-            ) : (
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-400'>
-                Not configured
-              </span>
-            )}
-          </span>
-          <span className='flex items-center gap-1.5 text-[10px] text-slate-400'>
-            {configured && block.model}
-            {!standalone && (
-              <FiChevronDown className={`size-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} />
-            )}
-          </span>
-        </button>
+    <div className='space-y-3'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
+        <div className='flex items-center gap-2'>
+          <Avatar instance={instance} />
+          <div>
+            <h4 className='text-sm font-bold text-slate-900 dark:text-white'>{shortName(instance)}</h4>
+            <p className='text-[10px] text-slate-500'>{kind.blurb}</p>
+          </div>
+        </div>
       </div>
 
-      {expanded && (
-        <div className='space-y-2.5 border-t border-slate-100 p-3 dark:border-slate-800'>
-          <div>
-            <label className='block font-semibold text-slate-700 dark:text-slate-200 mb-1 text-xs'>
-              {provider === 'ollama' || provider === 'unsloth'
-                ? `${meta.label} Base URL / IP`
-                : 'Base URL (optional override)'}
-            </label>
-            <div className='relative'>
-              <input
-                type='url'
-                value={block.baseUrl}
-                onChange={(e) => {
-                  onChange({ ...block, baseUrl: e.target.value, validated: false });
-                  setFetchedModels(null);
-                  setModelsError('');
-                }}
-                placeholder={
-                  provider === 'unsloth'
-                    ? 'http://127.0.0.1:8888/v1'
-                    : provider === 'ollama'
-                      ? 'http://localhost:11434/v1'
-                      : 'Default provider URL'
-                }
-                className='w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
-              />
-              <FiServer className='absolute left-2.5 top-2 size-3.5 text-slate-400' />
-            </div>
-          </div>
+      <div>
+        <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>Name</label>
+        <input
+          type='text'
+          value={instance.name}
+          onChange={(e) => onChange({ ...instance, name: e.target.value })}
+          className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+        />
+      </div>
 
-          <div>
-            <label className='block font-semibold text-slate-700 dark:text-slate-200 mb-1 text-xs'>
-              {provider === 'ollama' || provider === 'unsloth'
-                ? 'API Key (optional for local/authenticated server)'
-                : 'API Key (stored locally in browser)'}
-            </label>
-            <div className='relative'>
-              <input
-                type={showKey ? 'text' : 'password'}
-                value={block.apiKey}
-                onChange={(e) => {
-                  onChange({ ...block, apiKey: e.target.value, validated: false });
-                  setFetchedModels(null);
-                  setModelsError('');
-                }}
-                placeholder={
-                  provider === 'ollama' || provider === 'unsloth'
-                    ? 'Enter API key if required by server…'
-                    : `Enter your ${meta.label} API key…`
-                }
-                className='w-full rounded-lg border border-slate-200 bg-white pl-8 pr-8 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
-              />
-              <FiKey className='absolute left-2.5 top-2 size-3.5 text-slate-400' />
-              <button
-                type='button'
-                onClick={() => setShowKey((v) => !v)}
-                className='absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-              >
-                {showKey ? <FiEyeOff className='size-3.5' /> : <FiEye className='size-3.5' />}
-              </button>
-            </div>
-          </div>
+      {signIn === 'github' && <GithubSignIn instance={instance} onChange={onChange} />}
+      {signIn === 'claudecode' && <ClaudeCodeSetup instance={instance} onChange={onChange} />}
 
-          <div>
-            <div className='mb-1 flex items-center justify-between gap-2'>
-              <label className='block font-semibold text-slate-700 dark:text-slate-200 text-xs'>Model</label>
-              <button
-                type='button'
-                onClick={fetchModels}
-                disabled={!canListModels || modelsLoading}
-                title={canListModels ? 'Fetch the real list of models from this provider' : 'Enter credentials first'}
-                className='inline-flex items-center gap-1 text-[10px] font-semibold text-purple-600 hover:text-purple-800 disabled:opacity-40 dark:text-purple-400 dark:hover:text-purple-200'
-              >
-                <FiRefreshCw className={`size-3 ${modelsLoading ? 'animate-spin' : ''}`} />
-                {fetchedModels ? 'Refresh' : 'Fetch models'}
-              </button>
-            </div>
-            <select
-              value={block.model}
-              onFocus={() => {
-                if (!fetchedModels) fetchModels();
-              }}
-              onChange={(e) => onChange({ ...block, model: e.target.value })}
-              className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+      {!signIn && (
+        <div>
+          <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+            Base URL / Endpoint
+          </label>
+          <div className='relative'>
+            <input
+              type='url'
+              value={instance.baseUrl}
+              onChange={(e) => onChange({ ...instance, baseUrl: e.target.value, status: '', msg: '' })}
+              placeholder={kind.baseUrl || 'https://…'}
+              className='w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+            />
+            <FiServer className='absolute left-2.5 top-2 size-3.5 text-slate-400' />
+          </div>
+        </div>
+      )}
+
+      {!signIn && (
+        <div>
+          <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+            {kind.local ? 'API key / token (optional for a local server)' : 'API key / token'}
+          </label>
+          <div className='relative'>
+            <input
+              type={showKey ? 'text' : 'password'}
+              value={instance.apiKey}
+              onChange={(e) => onChange({ ...instance, apiKey: e.target.value, status: '', msg: '' })}
+              placeholder={kind.keyHint || 'Key, if the server needs one'}
+              className='w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-8 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+            />
+            <FiKey className='absolute left-2.5 top-2 size-3.5 text-slate-400' />
+            <button
+              type='button'
+              onClick={() => setShowKey((v) => !v)}
+              className='absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
             >
-              {modelOptions.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
-            {modelsError && (
-              <p className='mt-1 text-[10px] text-rose-600 dark:text-rose-400'>
-                {modelsError} Use Custom Model ID below instead.
-              </p>
-            )}
-            {fetchedModels && !modelsError && (
-              <p className='mt-1 text-[10px] text-emerald-600 dark:text-emerald-400'>
-                {fetchedModels.length} live model(s) from the provider.
-              </p>
-            )}
-
-            {/* Always-available manual entry -- the escape hatch for when a
-                  corporate firewall/proxy blocks the models-list request but
-                  chat completions still work, or for a model id not in the
-                  fetched/fallback list yet. */}
-            <div className='mt-2 border-t border-slate-100 pt-2 dark:border-slate-800'>
-              <label className='block font-semibold text-slate-700 dark:text-slate-200 text-xs mb-1'>
-                Custom Model ID
-              </label>
-              <div className='flex gap-1.5'>
-                <input
-                  type='text'
-                  value={customModelInput}
-                  onChange={(e) => setCustomModelInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && applyCustomModel()}
-                  placeholder='e.g. gpt-4o-2024-11-20'
-                  className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
-                />
-                <button
-                  type='button'
-                  onClick={applyCustomModel}
-                  disabled={!customModelInput.trim()}
-                  className='shrink-0 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-500 disabled:opacity-40'
-                >
-                  Apply
-                </button>
-              </div>
-              {customModelHistory.length > 0 && (
-                <div className='mt-1.5 flex flex-wrap gap-1'>
-                  {customModelHistory.map((m) => (
-                    <button
-                      key={m}
-                      type='button'
-                      onClick={() => onApplyCustomModel(m)}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
-                        block.model === m
-                          ? 'border-purple-500 bg-purple-100 text-purple-800 dark:bg-purple-950/50 dark:text-purple-300'
-                          : 'border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+              {showKey ? <FiEyeOff className='size-3.5' /> : <FiEye className='size-3.5' />}
+            </button>
           </div>
+          <p className='mt-1 text-[10px] text-slate-400'>
+            Stored only in this browser -- never saved to the shared database.
+          </p>
+        </div>
+      )}
 
+      <div>
+        <div className='mb-1 flex items-center justify-between'>
+          <label className='text-xs font-semibold text-slate-700 dark:text-slate-200'>Model</label>
+          {instance.status === 'ok' && (
+            <span className='text-[10px] text-emerald-600 dark:text-emerald-400'>
+              {instance.models?.length || 0} fetched
+            </span>
+          )}
+        </div>
+        <input
+          list={datalistId}
+          type='text'
+          value={instance.model}
+          onChange={(e) => onChange({ ...instance, model: e.target.value })}
+          placeholder='Model ID'
+          className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+        />
+        <datalist id={datalistId}>
+          {modelOptions.map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+        <div className='mt-2 flex gap-1.5'>
+          <input
+            type='text'
+            value={customModelInput}
+            onChange={(e) => setCustomModelInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && applyCustomModel()}
+            placeholder='Or type a model ID and remember it'
+            className='min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+          />
           <button
             type='button'
-            onClick={handleTestConnection}
-            disabled={testingStatus === 'testing'}
-            className='inline-flex items-center gap-1.5 text-xs font-medium text-purple-700 hover:text-purple-900 dark:text-purple-400 dark:hover:text-purple-200 disabled:opacity-50'
+            onClick={applyCustomModel}
+            disabled={!customModelInput.trim()}
+            className='shrink-0 rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-purple-500 disabled:opacity-40'
           >
-            {testingStatus === 'testing' ? (
-              <span className='animate-pulse'>Testing connection…</span>
-            ) : testingStatus === 'success' ? (
-              <span className='inline-flex items-center gap-1 text-emerald-600 font-semibold'>
-                <FiCheck className='size-3.5' /> {testMessage || 'Connected'}
-              </span>
-            ) : testingStatus === 'error' ? (
-              <span className='text-rose-600 font-semibold'>{testMessage || 'Connection failed'}</span>
+            Remember
+          </button>
+        </div>
+        {customModelHistory.length > 0 && (
+          <div className='mt-1.5 flex flex-wrap gap-1'>
+            {customModelHistory.map((m) => (
+              <button
+                key={m}
+                type='button'
+                onClick={() => onApplyCustomModel(m)}
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-medium transition ${
+                  instance.model === m
+                    ? 'border-purple-500 bg-purple-100 text-purple-800 dark:bg-purple-950/50 dark:text-purple-300'
+                    : 'border-slate-200 text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800'
+                }`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {!signIn && (
+        <div className='flex items-center gap-3'>
+          <button
+            type='button'
+            onClick={handleTest}
+            disabled={testing}
+            className='inline-flex items-center gap-1.5 text-xs font-medium text-purple-700 hover:text-purple-900 disabled:opacity-50 dark:text-purple-400 dark:hover:text-purple-200'
+          >
+            {testing ? (
+              <>
+                <FiRefreshCw className='size-3.5 animate-spin' /> Testing…
+              </>
             ) : (
               <>
-                <FiZap className='size-3.5' />
-                <span>Test connection</span>
+                <FiZap className='size-3.5' /> Test connection
               </>
             )}
           </button>
+          {!testing && instance.msg && (
+            <span
+              className={`text-[11px] font-semibold ${instance.status === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
+            >
+              {instance.msg}
+            </span>
+          )}
         </div>
       )}
+
+      {api === 'openai' && !signIn && (
+        <div className='rounded-lg border border-slate-200 dark:border-slate-800'>
+          <button
+            type='button'
+            onClick={() => setCorpOpen((v) => !v)}
+            className='flex w-full items-center justify-between px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200'
+          >
+            Corporate and network options
+            <FiChevronDown className={`size-3.5 transition-transform ${corpOpen ? 'rotate-180' : ''}`} />
+          </button>
+          {corpOpen && (
+            <div className='space-y-2.5 border-t border-slate-100 p-3 dark:border-slate-800'>
+              <div>
+                <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+                  Authentication
+                </label>
+                <select
+                  value={instance.auth}
+                  onChange={(e) => onChange({ ...instance, auth: e.target.value, status: '', msg: '' })}
+                  className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                >
+                  <option value='bearer'>Bearer token (Authorization header)</option>
+                  <option value='api-key'>api-key header (Azure OpenAI)</option>
+                  <option value='header'>Custom header</option>
+                  <option value='none'>No key needed</option>
+                </select>
+              </div>
+              {instance.auth === 'header' && (
+                <div>
+                  <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+                    Header name
+                  </label>
+                  <input
+                    type='text'
+                    value={instance.authHeader}
+                    onChange={(e) => onChange({ ...instance, authHeader: e.target.value })}
+                    placeholder='X-Api-Key'
+                    className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                  />
+                </div>
+              )}
+              <div>
+                <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+                  API version (Azure)
+                </label>
+                <input
+                  type='text'
+                  value={instance.apiVersion}
+                  onChange={(e) => onChange({ ...instance, apiVersion: e.target.value })}
+                  placeholder='2024-06-01'
+                  className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                />
+              </div>
+              <div>
+                <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>Proxy</label>
+                <input
+                  type='text'
+                  value={instance.proxy}
+                  onChange={(e) => onChange({ ...instance, proxy: e.target.value })}
+                  placeholder='http://proxy.company.com:8080'
+                  className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                />
+              </div>
+              <div>
+                <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
+                  Extra headers
+                </label>
+                <textarea
+                  value={instance.headers}
+                  onChange={(e) => onChange({ ...instance, headers: e.target.value })}
+                  placeholder={'One per line, Name: value'}
+                  rows={2}
+                  className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+                />
+              </div>
+              <label className='flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200'>
+                <input
+                  type='checkbox'
+                  checked={Boolean(instance.insecure)}
+                  onChange={(e) => onChange({ ...instance, insecure: e.target.checked })}
+                  className='size-3.5 accent-purple-600'
+                />
+                Accept certificate without checking
+              </label>
+              <label className='flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200'>
+                <input
+                  type='checkbox'
+                  checked={Boolean(instance.local)}
+                  onChange={(e) => onChange({ ...instance, local: e.target.checked ? true : null })}
+                  className='size-3.5 accent-purple-600'
+                />
+                Counts as local (no key required)
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className='flex items-center justify-between border-t border-slate-100 pt-3 dark:border-slate-800'>
+        <button
+          type='button'
+          onClick={onRemove}
+          className='inline-flex items-center gap-1.5 text-xs font-semibold text-rose-600 hover:text-rose-800 dark:text-rose-400 dark:hover:text-rose-300'
+        >
+          <FiTrash2 className='size-3.5' /> Remove
+        </button>
+        <button
+          type='button'
+          onClick={onSetActive}
+          disabled={!ready || isActive}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+            isActive
+              ? 'cursor-default bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'bg-purple-600 text-white hover:bg-purple-500 disabled:opacity-40'
+          }`}
+        >
+          {isActive ? (
+            <>
+              <FiCheck className='size-3.5' /> In use for chat
+            </>
+          ) : (
+            'Use for chat'
+          )}
+        </button>
+      </div>
     </div>
   );
 };
 
 // The AI provider/persona settings form, shared by the standalone AIConfigModal
-// and as one tab of the common SettingsModal -- kept as a single panel
-// component so the logic lives in exactly one place regardless of which
-// shell renders it. Each provider keeps its own independent block (API key,
-// base URL, model); switching the active provider never touches another
-// provider's saved credentials.
+// and as one tab of the common SettingsModal. Providers are named instances
+// you can add more than one of per kind (list on the left, detail on the
+// right) -- same layout as the architecture project's Assistants tab.
 export const AiProviderSettingsPanel = ({ onSaved }) => {
   const [config, setConfig] = useState(DEFAULT_AI_CONFIG);
-  const [expandedProvider, setExpandedProvider] = useState(null);
+  const [selectedId, setSelectedId] = useState('');
+  const [addOpen, setAddOpen] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
   useEffect(() => {
     const loaded = loadAiConfig();
     setConfig(loaded);
-    setExpandedProvider(loaded.activeProvider);
+    setSelectedId(loaded.activeProviderId || loaded.providers[0]?.id || '');
   }, []);
+
+  const providers = useMemo(() => config.providers || [], [config.providers]);
+  const selected = providers.find((p) => p.id === selectedId) || providers[0] || null;
 
   const togglePersona = (id) => {
     setConfig((prev) => ({
@@ -393,20 +692,29 @@ export const AiProviderSettingsPanel = ({ onSaved }) => {
     }));
   };
 
-  const handleProviderChange = (provider, nextBlock) => {
-    setConfig((prev) => ({
-      ...prev,
-      providers: { ...prev.providers, [provider]: { ...nextBlock, enabled: hasCredentials(provider, nextBlock) } }
-    }));
+  const updateInstance = (id, next) => {
+    setConfig((prev) => ({ ...prev, providers: prev.providers.map((p) => (p.id === id ? next : p)) }));
   };
 
-  // Changing the model doesn't invalidate an already-verified key/baseUrl --
-  // only editing the credentials themselves does (handled in ProviderCard).
-  const handleApplyCustomModel = (provider, modelId) => {
+  const addInstance = (kind) => {
+    const instance = blankProviderInstance(kind);
+    setConfig((prev) => ({ ...prev, providers: [...prev.providers, instance] }));
+    setSelectedId(instance.id);
+    setAddOpen(false);
+  };
+
+  const removeInstance = (id) => {
     setConfig((prev) => {
-      const nextBlock = { ...prev.providers[provider], model: modelId };
-      const withHistory = rememberCustomModel(prev, provider, modelId);
-      return { ...withHistory, providers: { ...prev.providers, [provider]: nextBlock } };
+      const providers = prev.providers.filter((p) => p.id !== id);
+      return { ...prev, providers, activeProviderId: prev.activeProviderId === id ? '' : prev.activeProviderId };
+    });
+    if (selectedId === id) setSelectedId(providers.find((p) => p.id !== id)?.id || '');
+  };
+
+  const handleApplyCustomModel = (id, modelId) => {
+    setConfig((prev) => {
+      const withHistory = rememberCustomModel(prev, id, modelId);
+      return { ...withHistory, providers: prev.providers.map((p) => (p.id === id ? { ...p, model: modelId } : p)) };
     });
   };
 
@@ -417,99 +725,117 @@ export const AiProviderSettingsPanel = ({ onSaved }) => {
     setTimeout(() => setSavedFlash(false), 2000);
   };
 
-  const selectedProvider = expandedProvider || config.activeProvider;
-  const selectedBlock = config.providers[selectedProvider];
-  const selectedConfigured = hasCredentials(selectedProvider, selectedBlock);
-  const selectedVerified = selectedBlock.validated;
-  const activeBlock = config.providers[config.activeProvider];
-  let selectedStatusClass = 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
-  if (selectedConfigured) {
-    selectedStatusClass = 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-300';
-  }
-  if (selectedVerified) {
-    selectedStatusClass = 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300';
-  }
+  const activeInstance = useMemo(
+    () => providers.find((p) => p.id === config.activeProviderId) || null,
+    [providers, config.activeProviderId]
+  );
 
   return (
     <div className='flex min-h-0 flex-1 flex-col'>
       <div className='min-h-0 flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar text-xs'>
         <div className='flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100'>
-          <span className='font-bold'>Active provider</span>
-          <span className='text-right'>
-            <strong>{PROVIDER_META[config.activeProvider].label}</strong>
-            <span className='mx-1.5 text-emerald-400'>·</span>
-            <span className='text-[10px] text-emerald-800 dark:text-emerald-300'>{activeBlock.model}</span>
-          </span>
+          <span className='font-bold'>Active assistant</span>
+          {activeInstance ? (
+            <span className='text-right'>
+              <strong>{shortName(activeInstance)}</strong>
+              <span className='mx-1.5 text-emerald-400'>·</span>
+              <span className='text-[10px] text-emerald-800 dark:text-emerald-300'>{activeInstance.model}</span>
+            </span>
+          ) : (
+            <span className='text-[10px] text-emerald-800 dark:text-emerald-300'>None configured yet</span>
+          )}
         </div>
-        <div className='grid grid-cols-1 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800 lg:grid-cols-[210px_minmax(0,1fr)]'>
-          <aside className='border-b border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40 lg:border-b-0 lg:border-r'>
-            <h4 className='mb-0.5 font-bold text-slate-900 dark:text-white'>Providers</h4>
-            <p className='mb-3 text-[9px] leading-relaxed text-slate-500'>Each keeps its own key and model.</p>
-            <div className='grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1'>
-              {PROVIDER_IDS.map((provider) => {
-                const block = config.providers[provider];
-                const configured = hasCredentials(provider, block);
-                const verified = block.validated;
+
+        {/* No overflow-hidden here -- it used to clip the rounded corners, but
+            it also clipped the "Add an assistant" dropdown below, which needs
+            to overflow this box. Each child rounds its own outer corners instead. */}
+        <div className='grid grid-cols-1 rounded-xl border border-slate-200 dark:border-slate-800 lg:grid-cols-[230px_minmax(0,1fr)]'>
+          <aside className='rounded-t-xl border-b border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-950/40 lg:rounded-t-none lg:rounded-l-xl lg:border-b-0 lg:border-r'>
+            <div className='mb-2 flex items-center justify-between'>
+              <h4 className='font-bold text-slate-900 dark:text-white'>Assistants</h4>
+            </div>
+            <div className='space-y-1'>
+              {providers.map((p) => {
+                const st = statusOf(p);
                 return (
                   <button
-                    key={provider}
+                    key={p.id}
                     type='button'
-                    onClick={() => setExpandedProvider(provider)}
-                    aria-pressed={selectedProvider === provider}
-                    className={`flex min-h-10 items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
-                      selectedProvider === provider
+                    onClick={() => setSelectedId(p.id)}
+                    aria-pressed={selected?.id === p.id}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition ${
+                      selected?.id === p.id
                         ? 'bg-emerald-100 text-emerald-950 dark:bg-emerald-950/60 dark:text-emerald-200'
                         : 'text-slate-600 hover:bg-white dark:text-slate-400 dark:hover:bg-slate-900'
                     }`}
                   >
-                    <span
-                      className={`size-2 shrink-0 rounded-full ${verified ? 'bg-emerald-500' : configured ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-700'}`}
-                    />
+                    <Avatar instance={p} size={22} />
                     <span className='min-w-0 flex-1'>
-                      <span className='block truncate font-bold'>{PROVIDER_META[provider].label}</span>
-                      <span className='block truncate text-[8px] opacity-70'>
-                        {verified ? 'Verified' : configured ? 'Needs test' : 'Not configured'}
+                      <span className='block truncate font-bold'>{shortName(p)}</span>
+                      <span
+                        className={`block truncate text-[9px] ${
+                          st.tone === 'ok'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : st.tone === 'bad'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'opacity-70'
+                        }`}
+                      >
+                        {st.label}
                       </span>
                     </span>
-                    {config.activeProvider === provider && (
-                      <span className='rounded-full bg-emerald-700 px-1 py-0.5 text-[7px] font-bold text-white'>
-                        Active
+                    {config.activeProviderId === p.id && (
+                      <span className='shrink-0 rounded-full bg-emerald-700 px-1 py-0.5 text-[7px] font-bold text-white'>
+                        In use
                       </span>
                     )}
                   </button>
                 );
               })}
             </div>
+
+            <div className='relative mt-2'>
+              <button
+                type='button'
+                onClick={() => setAddOpen((v) => !v)}
+                className='flex w-full items-center gap-1.5 rounded-lg border border-dashed border-slate-300 px-2 py-1.5 text-[11px] font-semibold text-slate-500 hover:border-purple-400 hover:text-purple-700 dark:border-slate-700 dark:text-slate-400 dark:hover:text-purple-300'
+              >
+                <FiPlus className='size-3.5' /> Add an assistant
+              </button>
+              {addOpen && (
+                <div className='absolute left-0 right-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-slate-700 dark:bg-slate-900'>
+                  {PROVIDER_KIND_IDS.map((kind) => (
+                    <button
+                      key={kind}
+                      type='button'
+                      onClick={() => addInstance(kind)}
+                      className='flex w-full flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800'
+                    >
+                      <span className='text-[11px] font-bold text-slate-800 dark:text-slate-100'>
+                        {PROVIDER_KINDS[kind].label}
+                      </span>
+                      <span className='text-[9px] text-slate-400'>{PROVIDER_KINDS[kind].blurb}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </aside>
 
-          <section className='p-3 sm:p-4'>
-            <div className='mb-3'>
-              <div className='flex flex-wrap items-center gap-2'>
-                <h4 className='text-sm font-bold text-slate-900 dark:text-white'>
-                  {PROVIDER_META[selectedProvider].label} connection
-                </h4>
-                <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${selectedStatusClass}`}>
-                  {selectedVerified
-                    ? 'Verified'
-                    : selectedConfigured
-                      ? 'Credentials present · test required'
-                      : 'Not configured'}
-                </span>
-              </div>
-              <p className='mt-1 text-[10px] text-slate-500'>Configure and test before activating this provider.</p>
-            </div>
-            <ProviderCard
-              provider={selectedProvider}
-              block={selectedBlock}
-              isActive={config.activeProvider === selectedProvider}
-              expanded
-              standalone
-              onToggleExpand={() => {}}
-              onSetActive={(id) => setConfig((prev) => ({ ...prev, activeProvider: id }))}
-              onChange={(nextBlock) => handleProviderChange(selectedProvider, nextBlock)}
-              customModelHistory={config.customModelHistory?.[selectedProvider] || []}
-              onApplyCustomModel={(modelId) => handleApplyCustomModel(selectedProvider, modelId)}
-            />
+          <section className='rounded-b-xl p-3 sm:p-4 lg:rounded-b-none lg:rounded-r-xl'>
+            {selected ? (
+              <ProviderDetail
+                instance={selected}
+                isActive={config.activeProviderId === selected.id}
+                onChange={(next) => updateInstance(selected.id, next)}
+                onRemove={() => removeInstance(selected.id)}
+                onSetActive={() => setConfig((prev) => ({ ...prev, activeProviderId: selected.id }))}
+                customModelHistory={config.customModelHistory?.[selected.id] || []}
+                onApplyCustomModel={(modelId) => handleApplyCustomModel(selected.id, modelId)}
+              />
+            ) : (
+              <p className='text-[11px] text-slate-400'>Add an assistant to get started.</p>
+            )}
           </section>
         </div>
 
@@ -521,25 +847,27 @@ export const AiProviderSettingsPanel = ({ onSaved }) => {
           </div>
           <div className='grid grid-cols-1 sm:grid-cols-2 gap-1.5'>
             {AI_PERSONAS.map((persona) => {
-              const selected = config.personas.includes(persona.id);
+              const selected2 = config.personas.includes(persona.id);
               return (
                 <button
                   key={persona.id}
                   type='button'
                   onClick={() => togglePersona(persona.id)}
-                  aria-pressed={selected}
+                  aria-pressed={selected2}
                   className={`flex items-start gap-2 rounded-lg border p-2 text-left transition ${
-                    selected
+                    selected2
                       ? 'border-purple-500 bg-purple-50/60 text-purple-900 dark:bg-purple-950/40 dark:text-purple-200 dark:border-purple-500/60 shadow-2xs'
                       : 'border-slate-200 bg-slate-50/70 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-300'
                   }`}
                 >
                   <span
                     className={`mt-0.5 grid size-3.5 shrink-0 place-items-center rounded border ${
-                      selected ? 'border-purple-500 bg-purple-600 text-white' : 'border-slate-300 dark:border-slate-600'
+                      selected2
+                        ? 'border-purple-500 bg-purple-600 text-white'
+                        : 'border-slate-300 dark:border-slate-600'
                     }`}
                   >
-                    {selected && <FiCheck className='size-2.5' />}
+                    {selected2 && <FiCheck className='size-2.5' />}
                   </span>
                   <span className='min-w-0'>
                     <span className='block font-bold'>{persona.label}</span>

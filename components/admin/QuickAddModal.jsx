@@ -28,6 +28,7 @@ import { loadBookSettings } from '@utils/books/bookSettingsStore';
 import BatchImportStudio from './books/BatchImportStudio';
 import WhyReadContent from './books/WhyReadContent';
 import AIModelBadge from './AIModelBadge';
+import MarkdownEditor from '@components/issueboard/MarkdownEditor';
 
 const renderHighlightedJson = (obj) => {
   if (!obj) return '';
@@ -649,12 +650,12 @@ export const QuickAddModal = ({
 
             <div>
               <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>Description</label>
-              <textarea
-                rows={3}
+              <MarkdownEditor
                 value={issueDesc}
-                onChange={(e) => setIssueDesc(e.target.value)}
+                onChange={(val) => setIssueDesc(val)}
                 placeholder='Optional context or acceptance criteria…'
-                className='w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 font-sans'
+                minHeight='min-h-28'
+                ariaLabel='Issue description'
               />
             </div>
 

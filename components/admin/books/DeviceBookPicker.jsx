@@ -1,0 +1,691 @@
+// Add books from the device this page is open on (phone, iPad, Android tablet, computer).
+// The browser reads each picked file locally, looks it up online, and saves only the details
+// to the device catalog under a location name the user chooses; ticked books also go into the
+// library. Files never leave the device, and browsers can't move, rename or delete them.
+import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  FiAlertTriangle,
+  FiBook,
+  FiCheck,
+  FiFolder,
+  FiInfo,
+  FiLoader,
+  FiSmartphone,
+  FiTablet,
+  FiMonitor,
+  FiUploadCloud,
+  FiX
+} from 'react-icons/fi';
+import { fetchBooks } from '@utils/books/bookApi';
+import { loadBookSettings } from '@utils/books/bookSettingsStore';
+import { PICKABLE_EXTENSIONS, extensionOfName, readPickedBook } from '@utils/books/library/browserBookMeta';
+import {
+  SHELF_OPTIONS,
+  STATUS_OPTIONS,
+  formatBytes,
+  guessShelf,
+  matchLibrary,
+  mergeLookup
+} from '@utils/books/library/scannerModel';
+
+const DEVICE_KEY = 'sb_books_picked_device';
+const KINDS = [
+  { id: 'phone', label: 'Phone', Icon: FiSmartphone },
+  { id: 'ereader', label: 'Tablet / e-reader', Icon: FiTablet },
+  { id: 'kindle', label: 'Kindle', Icon: FiBook },
+  { id: 'folder', label: 'Computer', Icon: FiMonitor }
+];
+const SAVE_BATCH = 25;
+const LOOKUP_BATCH = 10;
+const DETAIL_FIELDS = [
+  'description',
+  'coverUrl',
+  'publisher',
+  'publishedYear',
+  'totalPages',
+  'genre',
+  'language',
+  'rating',
+  'keyThemes',
+  'targetAudience',
+  'similarBooks',
+  'notableQuotes',
+  'whyRead'
+];
+
+/** A sensible first guess at what this device is; the user can rename it. */
+const guessDevice = () => {
+  if (typeof navigator === 'undefined') return { label: '', kind: 'phone' };
+  const ua = navigator.userAgent;
+  if (/Kindle|Silk|KF[A-Z]{2,4}\b/.test(ua)) return { label: 'Kindle', kind: 'kindle' };
+  if (/iPhone/.test(ua)) return { label: 'iPhone', kind: 'phone' };
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1))
+    return { label: 'iPad', kind: 'ereader' };
+  if (/Android/.test(ua))
+    return /Mobile/.test(ua) ? { label: 'Android phone', kind: 'phone' } : { label: 'Android tablet', kind: 'ereader' };
+  return { label: 'This computer', kind: 'folder' };
+};
+
+const isAppleMobile = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+
+const postJson = async (url, body) => {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || `Request failed (${response.status}).`);
+  return payload;
+};
+
+let nextId = 0;
+
+const DeviceBookPicker = () => {
+  const [device, setDevice] = useState({ label: '', kind: 'phone' });
+  const [items, setItems] = useState([]);
+  const [library, setLibrary] = useState(null);
+  const [libraryError, setLibraryError] = useState('');
+  const [shelf, setShelf] = useState('auto');
+  const [status, setStatus] = useState('queued');
+  const [saving, setSaving] = useState(false);
+  const [saveResult, setSaveResult] = useState(null);
+  const [message, setMessage] = useState('');
+  const [folderPicking, setFolderPicking] = useState(false);
+  const [appleMobile, setAppleMobile] = useState(false);
+  const fileInputRef = useRef(null);
+  const folderInputRef = useRef(null);
+  const previewsRef = useRef([]);
+  const libraryRef = useRef(null);
+  // Resolves once the library list has loaded (or failed), so matching never runs against an empty list.
+  const libraryReadyRef = useRef(null);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
+      setDevice(saved?.label ? saved : guessDevice());
+    } catch {
+      setDevice(guessDevice());
+    }
+    setAppleMobile(isAppleMobile());
+    // Folder picking works in desktop browsers and Android Chrome, not on iPhone/iPad.
+    setFolderPicking(!isAppleMobile() && 'webkitdirectory' in document.createElement('input'));
+    libraryReadyRef.current = fetchBooks()
+      .then((books) => {
+        libraryRef.current = books;
+        setLibrary(books);
+      })
+      .catch((error) => {
+        libraryRef.current = [];
+        setLibrary([]);
+        setLibraryError(error.message);
+      });
+    const previews = previewsRef.current;
+    return () => previews.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  const saveDevice = (next) => {
+    setDevice(next);
+    try {
+      localStorage.setItem(DEVICE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore: the name just won't be remembered
+    }
+  };
+
+  const update = (id, patch) =>
+    setItems((current) =>
+      current.map((item) =>
+        item.id === id ? { ...item, ...(typeof patch === 'function' ? patch(item) : patch) } : item
+      )
+    );
+
+  /** Same book already in the library: same file bytes, ISBN, or title + author surname. */
+  const findInLibrary = (edit, fingerprint) => {
+    const books = libraryRef.current || [];
+    const byHash = fingerprint && books.find((b) => b.fileHash && b.fileHash === fingerprint);
+    if (byHash) return { reason: 'same file', book: byHash };
+    const m = matchLibrary(books, edit);
+    return m ? { reason: m.reason === 'isbn' ? 'same ISBN' : 'same title', book: m.book } : null;
+  };
+
+  const lookupOnline = async (targets) => {
+    const { googleBooksApiKey } = loadBookSettings();
+    for (let i = 0; i < targets.length; i += LOOKUP_BATCH) {
+      const chunk = targets.slice(i, i + LOOKUP_BATCH);
+      chunk.forEach((t) => update(t.id, { lookup: 'loading' }));
+      try {
+        const data = await postJson('/api/admin/books/library/enrich', {
+          googleBooksApiKey: googleBooksApiKey || undefined,
+          items: chunk.map((t) => ({ key: t.id, title: t.edit.title, author: t.edit.author, isbn: t.edit.isbn }))
+        });
+        for (const t of chunk) {
+          const result = data.results[t.id];
+          update(t.id, (item) => {
+            if (!result?.ok) return { lookup: 'none', lookupMessage: result?.message || 'No match found online.' };
+            const edit = mergeLookup(item.edit, result.book);
+            const match = item.match || findInLibrary(edit, item.fingerprint);
+            return { edit, match, add: match ? false : item.add, lookup: 'done', lookupMessage: '' };
+          });
+        }
+      } catch (error) {
+        chunk.forEach((t) => update(t.id, { lookup: 'none', lookupMessage: error.message }));
+      }
+    }
+  };
+
+  const addFiles = async (fileList) => {
+    setSaveResult(null);
+    setMessage('');
+    const picked = [...fileList].filter((f) => PICKABLE_EXTENSIONS.includes(extensionOfName(f.name)));
+    const skipped = fileList.length - picked.length;
+    if (skipped)
+      setMessage(
+        `${skipped} file${skipped === 1 ? ' isn’t' : 's aren’t'} an e-book and ${skipped === 1 ? 'was' : 'were'} skipped.`
+      );
+    if (!picked.length) return;
+    const fresh = picked.map((file) => ({
+      id: `pick-${(nextId += 1)}`,
+      file,
+      name: file.name,
+      // Android/desktop folder picks carry "Folder/Sub/Book.epub"; single picks are just the name.
+      relativePath: (file.webkitRelativePath || file.name).replace(/\\/g, '/'),
+      ext: extensionOfName(file.name),
+      size: file.size,
+      modifiedAt: file.lastModified ? new Date(file.lastModified).toISOString() : undefined,
+      state: 'reading',
+      edit: { title: '', author: '', isbn: '' },
+      match: null,
+      duplicateOf: null,
+      add: true,
+      lookup: 'idle'
+    }));
+    setItems((current) => {
+      // Picking the same file twice replaces the earlier entry.
+      const incoming = new Set(fresh.map((f) => f.relativePath));
+      return [...current.filter((item) => !incoming.has(item.relativePath)), ...fresh];
+    });
+
+    await libraryReadyRef.current;
+    // Read one file at a time: phones have little memory to spare.
+    const ready = [];
+    for (const item of fresh) {
+      const { meta, fingerprint, coverBlob } = await readPickedBook(item.file);
+      let preview = '';
+      if (coverBlob) {
+        preview = URL.createObjectURL(coverBlob);
+        previewsRef.current.push(preview);
+      }
+      const edit = {
+        title: meta.title,
+        author: meta.author,
+        isbn: meta.isbn,
+        publisher: meta.publisher,
+        publishedYear: meta.publishedYear,
+        language: meta.language,
+        description: meta.description,
+        totalPages: meta.pages || null,
+        genre: meta.subjects?.slice(0, 3).join(', ') || '',
+        shelf: guessShelf(`${meta.subjects?.join(' ')} ${meta.title}`)
+      };
+      const match = findInLibrary(edit, fingerprint);
+      setItems((current) => {
+        const twin = fingerprint && current.find((c) => c.id !== item.id && c.fingerprint === fingerprint);
+        const duplicateOf = twin ? twin.relativePath : null;
+        return current.map((c) =>
+          c.id === item.id
+            ? {
+                ...c,
+                state: meta.metadataError && !meta.title ? 'error' : 'ready',
+                error: meta.metadataError,
+                fingerprint,
+                preview,
+                edit,
+                match,
+                duplicateOf,
+                add: !match && !duplicateOf
+              }
+            : c
+        );
+      });
+      if (!match && edit.title) ready.push({ id: item.id, edit, fingerprint });
+      // Look books up in small batches while the rest are still being read.
+      if (ready.length >= LOOKUP_BATCH) lookupOnline(ready.splice(0));
+    }
+    if (ready.length) await lookupOnline(ready);
+  };
+
+  const onPick = (event) => {
+    const { files } = event.target;
+    if (files?.length) addFiles(files);
+    event.target.value = '';
+  };
+
+  const removeItem = (id) => setItems((current) => current.filter((item) => item.id !== id));
+
+  const readyItems = items.filter((item) => item.state !== 'reading');
+  const toAdd = readyItems.filter((item) => item.add && !item.match);
+  const busyReading = items.some((item) => item.state === 'reading');
+  const busyLookup = items.some((item) => item.lookup === 'loading');
+  const label = device.label.trim();
+  const labelInvalid = /[/\\]/.test(label);
+
+  const save = async () => {
+    if (!label || labelInvalid || !readyItems.length) return;
+    setSaving(true);
+    setSaveResult(null);
+    setMessage('');
+    const results = [];
+    try {
+      for (let i = 0; i < readyItems.length; i += SAVE_BATCH) {
+        const chunk = readyItems.slice(i, i + SAVE_BATCH);
+        const data = await postJson('/api/admin/books/devices/picked', {
+          device: { label, kind: device.kind },
+          files: chunk.map((item) => ({
+            relativePath: item.relativePath,
+            name: item.name,
+            ext: item.ext,
+            size: item.size,
+            modifiedAt: item.modifiedAt,
+            title: item.edit.title,
+            author: item.edit.author,
+            isbn: item.edit.isbn,
+            fingerprint: item.fingerprint || null,
+            ...(item.match ? { bookId: item.match.book.id } : {}),
+            ...(item.add && !item.match
+              ? {
+                  add: {
+                    shelf: shelf === 'auto' ? item.edit.shelf || 'wishlist' : shelf,
+                    status,
+                    details: Object.fromEntries(
+                      DETAIL_FIELDS.filter(
+                        (k) => item.edit[k] !== undefined && item.edit[k] !== '' && item.edit[k] !== null
+                      ).map((k) => [k, item.edit[k]])
+                    )
+                  }
+                }
+              : {})
+          }))
+        });
+        results.push(...data.results);
+        // Mark saved rows so a second Save doesn't add the same books again.
+        for (const r of data.results) {
+          const item = chunk.find((c) => c.relativePath === r.relativePath);
+          if (item && r.bookId)
+            update(item.id, {
+              match: { reason: r.added ? 'added now' : 'linked', book: { id: r.bookId, title: item.edit.title } },
+              add: false
+            });
+        }
+      }
+      setSaveResult({
+        catalogued: results.filter((r) => r.catalogId).length,
+        added: results.filter((r) => r.added).length,
+        linked: results.filter((r) => r.linked).length,
+        failed: results.filter((r) => r.error)
+      });
+    } catch (error) {
+      setMessage(error.message);
+      if (results.length)
+        setSaveResult({
+          catalogued: results.filter((r) => r.catalogId).length,
+          added: results.filter((r) => r.added).length,
+          linked: results.filter((r) => r.linked).length,
+          failed: results.filter((r) => r.error)
+        });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    'min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100';
+
+  return (
+    <div className='space-y-5 pb-28'>
+      {/* 1. Where the books are */}
+      <section aria-labelledby='device-heading' className='space-y-3'>
+        <h2 id='device-heading' className='text-base font-bold text-stone-900 dark:text-white'>
+          1. Name this device
+        </h2>
+        <div className='grid gap-3 sm:grid-cols-[1fr_auto]'>
+          <div>
+            <label
+              htmlFor='device-label'
+              className='mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300'
+            >
+              Location name, shown with each book
+            </label>
+            <input
+              id='device-label'
+              className={inputClass}
+              value={device.label}
+              maxLength={80}
+              placeholder='e.g. Sukh’s iPhone'
+              aria-invalid={labelInvalid || undefined}
+              aria-describedby={labelInvalid ? 'device-label-error' : undefined}
+              onChange={(e) => saveDevice({ ...device, label: e.target.value })}
+            />
+            {labelInvalid && (
+              <p id='device-label-error' className='mt-1 text-xs font-medium text-rose-700 dark:text-rose-400'>
+                Use a name without “/” or “\”.
+              </p>
+            )}
+          </div>
+          <fieldset>
+            <legend className='mb-1 block text-xs font-semibold text-stone-700 dark:text-stone-300'>Type</legend>
+            <div className='grid grid-cols-2 gap-1 rounded-xl border border-stone-200 bg-white p-1 dark:border-stone-800 dark:bg-stone-900 sm:flex'>
+              {KINDS.map(({ id, label: kindLabel, Icon }) => (
+                <button
+                  key={id}
+                  type='button'
+                  aria-pressed={device.kind === id}
+                  onClick={() => saveDevice({ ...device, kind: id })}
+                  className={`inline-flex min-h-10 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition ${
+                    device.kind === id
+                      ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                      : 'text-stone-600 hover:text-stone-900 dark:text-stone-400 dark:hover:text-stone-200'
+                  }`}
+                >
+                  <Icon className='size-3.5' aria-hidden='true' /> {kindLabel}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+      </section>
+
+      {/* 2. Pick the books */}
+      <section aria-labelledby='pick-heading' className='space-y-3'>
+        <h2 id='pick-heading' className='text-base font-bold text-stone-900 dark:text-white'>
+          2. Choose books on this device
+        </h2>
+        <div className='flex flex-wrap gap-2'>
+          <button
+            type='button'
+            disabled={!label || labelInvalid}
+            onClick={() => fileInputRef.current?.click()}
+            className='inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50'
+          >
+            <FiUploadCloud className='size-4' aria-hidden='true' /> Choose books
+          </button>
+          {folderPicking && (
+            <button
+              type='button'
+              disabled={!label || labelInvalid}
+              onClick={() => folderInputRef.current?.click()}
+              className='inline-flex min-h-11 items-center gap-2 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 hover:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800'
+            >
+              <FiFolder className='size-4' aria-hidden='true' /> Choose a folder
+            </button>
+          )}
+          <input
+            ref={fileInputRef}
+            type='file'
+            multiple
+            // iOS greys out files whose type it doesn't recognise (MOBI, AZW…), so accept anything there and filter here.
+            accept={appleMobile ? undefined : PICKABLE_EXTENSIONS.map((e) => `.${e}`).join(',')}
+            onChange={onPick}
+            className='sr-only'
+            tabIndex={-1}
+            aria-hidden='true'
+          />
+          <input
+            ref={folderInputRef}
+            type='file'
+            webkitdirectory=''
+            multiple
+            onChange={onPick}
+            className='sr-only'
+            tabIndex={-1}
+            aria-hidden='true'
+          />
+        </div>
+        {!label && <p className='text-xs text-stone-600 dark:text-stone-400'>Name the device first.</p>}
+        <p className='flex items-start gap-2 text-xs leading-5 text-stone-600 dark:text-stone-400'>
+          <FiInfo className='mt-0.5 size-3.5 shrink-0' aria-hidden='true' />
+          <span>
+            {appleMobile
+              ? 'On iPhone and iPad, books in Apple Books can’t be picked; choose them from the Files app (On My iPhone, iCloud Drive…). '
+              : ''}
+            Files stay on this device: only details like title and author are saved. A browser can’t move, rename or
+            delete files on the device; for that, connect it to your computer and use{' '}
+            <Link href='/admin/books/scan' className='font-semibold text-amber-800 underline dark:text-amber-300'>
+              Scan devices &amp; folders
+            </Link>
+            .
+          </span>
+        </p>
+        {libraryError && (
+          <p role='alert' className='text-xs text-rose-700 dark:text-rose-400'>
+            Couldn’t load your library, so books already in it won’t be recognised: {libraryError}
+          </p>
+        )}
+        {message && (
+          <p role='status' className='text-xs font-medium text-stone-700 dark:text-stone-300'>
+            {message}
+          </p>
+        )}
+      </section>
+
+      {/* 3. Review */}
+      {items.length > 0 && (
+        <section aria-labelledby='review-heading' className='space-y-3'>
+          <div className='flex flex-wrap items-end justify-between gap-3'>
+            <div>
+              <h2 id='review-heading' className='text-base font-bold text-stone-900 dark:text-white'>
+                3. Review
+              </h2>
+              <p className='text-xs text-stone-600 dark:text-stone-400' aria-live='polite'>
+                {items.length} file{items.length === 1 ? '' : 's'}
+                {busyReading ? ` · reading ${items.filter((i) => i.state === 'reading').length}…` : ''}
+                {busyLookup ? ' · looking up details online…' : ''}
+                {!busyReading && !busyLookup ? ` · ${toAdd.length} to add to the library` : ''}
+              </p>
+            </div>
+            <div className='flex flex-wrap gap-2'>
+              <label className='text-xs font-semibold text-stone-700 dark:text-stone-300'>
+                <span className='mb-1 block'>Shelf for new books</span>
+                <select value={shelf} onChange={(e) => setShelf(e.target.value)} className={`${inputClass} w-auto`}>
+                  <option value='auto'>Best guess per book</option>
+                  {SHELF_OPTIONS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className='text-xs font-semibold text-stone-700 dark:text-stone-300'>
+                <span className='mb-1 block'>Status</span>
+                <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} w-auto`}>
+                  {STATUS_OPTIONS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <ul className='divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-950/60'>
+            {items.map((item) => {
+              const cover = item.preview || item.edit.coverUrl;
+              return (
+                <li key={item.id} className='flex gap-3 p-3 sm:p-4'>
+                  <div className='h-24 w-16 shrink-0 overflow-hidden rounded-md bg-stone-200 dark:bg-stone-800'>
+                    {cover ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- local blob or remote cover preview
+                      <img src={cover} alt='' className='h-full w-full object-cover' />
+                    ) : (
+                      <div className='flex h-full items-end bg-gradient-to-br from-amber-800 to-stone-950 p-1.5'>
+                        <span className='line-clamp-3 text-[11px] font-bold leading-tight text-white'>
+                          {item.edit.title || item.name}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                  <div className='min-w-0 flex-1 space-y-1.5'>
+                    {item.state === 'reading' ? (
+                      <p className='flex items-center gap-2 text-sm text-stone-700 dark:text-stone-300'>
+                        <FiLoader className='size-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />{' '}
+                        Reading {item.name}…
+                      </p>
+                    ) : (
+                      <>
+                        <label className='sr-only' htmlFor={`${item.id}-title`}>
+                          Title
+                        </label>
+                        <input
+                          id={`${item.id}-title`}
+                          value={item.edit.title}
+                          placeholder='Title'
+                          onChange={(e) => update(item.id, (it) => ({ edit: { ...it.edit, title: e.target.value } }))}
+                          className='w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-sm font-bold text-stone-900 hover:border-stone-300 focus:border-amber-500 focus:outline-none dark:text-white dark:hover:border-stone-700'
+                        />
+                        <label className='sr-only' htmlFor={`${item.id}-author`}>
+                          Author
+                        </label>
+                        <input
+                          id={`${item.id}-author`}
+                          value={item.edit.author}
+                          placeholder='Author'
+                          onChange={(e) => update(item.id, (it) => ({ edit: { ...it.edit, author: e.target.value } }))}
+                          className='w-full rounded-md border border-transparent bg-transparent px-1 py-0.5 text-xs text-stone-700 hover:border-stone-300 focus:border-amber-500 focus:outline-none dark:text-stone-300 dark:hover:border-stone-700'
+                        />
+                        <p
+                          className='truncate px-1 text-[11px] leading-4 text-stone-600 dark:text-stone-400'
+                          title={item.relativePath}
+                        >
+                          {item.ext.toUpperCase()} · {formatBytes(item.size)}
+                          {item.edit.totalPages ? ` · ${item.edit.totalPages} pages` : ''}
+                          {item.relativePath.includes('/')
+                            ? ` · ${item.relativePath.split('/').slice(0, -1).join('/')}`
+                            : ''}
+                        </p>
+                        <div className='flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs'>
+                          {item.match ? (
+                            <span className='inline-flex items-center gap-1 font-semibold text-emerald-800 dark:text-emerald-400'>
+                              <FiCheck className='size-3.5' aria-hidden='true' />
+                              {item.match.reason === 'added now'
+                                ? 'Added to your library'
+                                : item.match.reason === 'linked'
+                                  ? 'Linked to your library'
+                                  : `In your library (${item.match.reason})`}
+                            </span>
+                          ) : item.duplicateOf ? (
+                            <span className='inline-flex items-center gap-1 font-semibold text-stone-700 dark:text-stone-300'>
+                              <FiAlertTriangle className='size-3.5' aria-hidden='true' /> Same file as{' '}
+                              {item.duplicateOf}
+                            </span>
+                          ) : (
+                            <label className='inline-flex min-h-8 items-center gap-2 font-semibold text-stone-800 dark:text-stone-200'>
+                              <input
+                                type='checkbox'
+                                checked={item.add}
+                                onChange={(e) => update(item.id, { add: e.target.checked })}
+                                className='size-4 accent-amber-600'
+                              />
+                              Add to library
+                            </label>
+                          )}
+                          {item.lookup === 'loading' && (
+                            <span className='text-stone-600 dark:text-stone-400'>Looking up online…</span>
+                          )}
+                          {item.lookup === 'done' && (
+                            <span className='text-stone-600 dark:text-stone-400'>Details found online</span>
+                          )}
+                          {item.lookup === 'none' && item.lookupMessage && (
+                            <span className='text-stone-600 dark:text-stone-400'>{item.lookupMessage}</span>
+                          )}
+                          {item.state === 'error' && item.error && (
+                            <span className='text-rose-700 dark:text-rose-400'>{item.error}</span>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <button
+                    type='button'
+                    onClick={() => removeItem(item.id)}
+                    aria-label={`Remove ${item.edit.title || item.name} from this list`}
+                    className='grid size-11 shrink-0 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 hover:text-stone-900 dark:hover:bg-stone-800 dark:hover:text-white'
+                  >
+                    <FiX className='size-4' />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+
+      {saveResult && (
+        <div
+          role='status'
+          className='space-y-2 rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100'
+        >
+          <p className='font-bold'>
+            Saved {saveResult.catalogued} file{saveResult.catalogued === 1 ? '' : 's'} under “{label}”.
+            {saveResult.added ? ` ${saveResult.added} added to the library.` : ''}
+            {saveResult.linked ? ` ${saveResult.linked} linked to books already there.` : ''}
+          </p>
+          {saveResult.failed.length > 0 && (
+            <ul className='list-disc pl-5 text-rose-800 dark:text-rose-300'>
+              {saveResult.failed.map((f) => (
+                <li key={f.relativePath}>
+                  {f.relativePath}: {f.error}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className='flex flex-wrap gap-x-4 gap-y-1'>
+            <Link href='/admin/books/devices' className='font-semibold underline'>
+              See them under On my devices
+            </Link>
+            <Link href='/admin/books' className='font-semibold underline'>
+              Open the library
+            </Link>
+          </p>
+        </div>
+      )}
+
+      {/* Save bar: always reachable on a phone */}
+      {readyItems.length > 0 && (
+        <div className='fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95'>
+          {/* Right padding keeps Save clear of the floating Ask AI button (bottom-right) on narrower screens. */}
+          <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 pr-32 xl:pr-0'>
+            <p className='min-w-0 text-xs text-stone-700 dark:text-stone-300'>
+              <strong>{readyItems.length}</strong> file{readyItems.length === 1 ? '' : 's'} to “{label || '…'}”
+              {toAdd.length ? (
+                <>
+                  , <strong>{toAdd.length}</strong> new to the library
+                </>
+              ) : null}
+              {library === null && !libraryError ? ' · loading your library…' : ''}
+            </p>
+            <button
+              type='button'
+              onClick={save}
+              disabled={saving || busyReading || !label || labelInvalid || library === null}
+              className='inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-bold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              {saving ? (
+                <FiLoader className='size-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />
+              ) : (
+                <FiCheck className='size-4' aria-hidden='true' />
+              )}
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default DeviceBookPicker;

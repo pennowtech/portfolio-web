@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { FiGrid, FiEdit3, FiTrello, FiBookOpen, FiSettings, FiSidebar, FiExternalLink } from 'react-icons/fi';
+import { FiSearch, FiGrid, FiEdit3, FiTrello, FiBookOpen, FiSettings, FiSidebar, FiExternalLink } from 'react-icons/fi';
 import SettingsModal from './SettingsModal';
+import { openAdminSearch } from '@utils/admin/adminSearchData';
 
 const NAV_ITEMS = [
   {
@@ -11,37 +12,35 @@ const NAV_ITEMS = [
     href: '/admin',
     icon: FiGrid,
     matcher: (path) => path === '/admin',
-    activeColor:
-      'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_14px_rgba(16,185,129,0.5)]',
-    notchColor: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+    activeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40',
+    notchColor: 'bg-emerald-400'
   },
   {
     id: 'articles',
-    label: 'Articles Studio',
-    href: '/admin/articles/new',
+    label: 'Articles',
+    href: '/admin/articles',
     icon: FiEdit3,
     matcher: (path) => path.startsWith('/admin/articles'),
-    activeColor:
-      'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-[0_0_14px_rgba(16,185,129,0.5)]',
-    notchColor: 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)]'
+    activeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40',
+    notchColor: 'bg-emerald-400'
   },
   {
     id: 'issues',
-    label: 'Issueboard Workspace',
+    label: 'Issues',
     href: '/admin/issues',
     icon: FiTrello,
     matcher: (path) => path.startsWith('/admin/issues'),
-    activeColor: 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 shadow-[0_0_14px_rgba(6,182,212,0.5)]',
-    notchColor: 'bg-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.9)]'
+    activeColor: 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40',
+    notchColor: 'bg-cyan-400'
   },
   {
     id: 'books',
-    label: 'Book Records & Library',
+    label: 'Library',
     href: '/admin/books',
     icon: FiBookOpen,
     matcher: (path) => path.startsWith('/admin/books'),
-    activeColor: 'bg-amber-500/20 text-amber-400 border border-amber-500/40 shadow-[0_0_14px_rgba(245,158,11,0.5)]',
-    notchColor: 'bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.9)]'
+    activeColor: 'bg-amber-500/15 text-amber-700 border border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-400',
+    notchColor: 'bg-amber-400'
   }
 ];
 
@@ -68,6 +67,17 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
 
         <div className='h-px w-6 bg-slate-200 dark:bg-slate-800' />
 
+        {/* Search: reachable on every admin page, including phones and the article pages without a header */}
+        <button
+          type='button'
+          onClick={openAdminSearch}
+          aria-label='Search admin'
+          title='Search (Ctrl K)'
+          className='flex size-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+        >
+          <FiSearch aria-hidden='true' className='size-5' />
+        </button>
+
         {/* Primary Macro Domain Icons */}
         <nav className='flex flex-col items-center gap-1.5'>
           {NAV_ITEMS.map((item) => {
@@ -85,7 +95,7 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
                   }`}
                   aria-label={item.label}
                 >
-                  <Icon className='size-5 drop-shadow-[0_0_4px_currentColor]' />
+                  <Icon className='size-5' />
                   {/* Glowing active notch */}
                   {isActive && <span className={`absolute -left-1.5 h-5 w-1 rounded-r-full ${item.notchColor}`} />}
                 </Link>

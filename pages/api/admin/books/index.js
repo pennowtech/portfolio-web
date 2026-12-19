@@ -31,6 +31,8 @@ export default async function handler(req, res) {
     return res.status(201).json({ ok: true, book: await insertBook(parsed.data) });
   } catch (error) {
     console.error('Books API failed:', error);
-    return res.status(503).json({ ok: false, error: { message: 'Book storage is temporarily unavailable.' } });
+    // Admin-only route: a short cause (e.g. "fetch failed" when the database is paused) helps the owner act on it.
+    const detail = String(error?.message || '').slice(0, 200) || undefined;
+    return res.status(503).json({ ok: false, error: { message: 'Book storage is temporarily unavailable.', detail } });
   }
 }

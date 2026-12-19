@@ -65,6 +65,20 @@ const toRow = (book, { partial = false } = {}) => {
   }
   set('legacy', book.legacy || '');
   set('sales', book.sales || '');
+  if (book.bookKind !== undefined) set('book_kind', book.bookKind === 'study_book' ? 'study_book' : 'library');
+  // File-location columns come from the 20261130120000_books_library_files
+  // migration. Only written when the caller actually has file data, so the
+  // regular add/edit flows keep working on a database without that migration.
+  if (book.location !== undefined) set('location', String(book.location || '').trim());
+  if (book.filePath !== undefined) {
+    set('file_path', book.filePath || null);
+    set('file_name', book.fileName || null);
+    set('file_size', Number.isFinite(Number(book.fileSize)) && book.filePath ? Number(book.fileSize) : null);
+    set('file_format', book.fileFormat || null);
+    set('file_hash', book.fileHash || null);
+    set('file_source', book.fileSource || null);
+    set('file_scanned_at', book.filePath ? book.fileScannedAt || new Date().toISOString() : null);
+  }
   return row;
 };
 
@@ -110,6 +124,19 @@ const fromRow = (row) => {
     whyRead: row.why_read || extractedWhyRead || '',
     legacy: row.legacy,
     sales: row.sales,
+    bookKind: row.book_kind || 'library',
+    ...('location' in row ? { location: row.location || '' } : {}),
+    ...('file_path' in row
+      ? {
+          filePath: row.file_path,
+          fileName: row.file_name,
+          fileSize: row.file_size === null ? null : Number(row.file_size),
+          fileFormat: row.file_format,
+          fileHash: row.file_hash,
+          fileSource: row.file_source,
+          fileScannedAt: row.file_scanned_at
+        }
+      : {}),
     updatedAt: row.updated_at
   };
 };

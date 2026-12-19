@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
+import { BOOK_SHELVES } from '@utils/books/bookService';
 import {
   FiBookOpen,
   FiBookmark,
@@ -17,7 +18,26 @@ import {
   FiChevronRight
 } from 'react-icons/fi';
 
-export const AdminContextSidebar = ({ expanded, onOpenQuickAdd }) => {
+// Shelf count badge: only rendered when the page passed real counts (never a hardcoded number).
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
+
+const ShelfCount = ({ value, className = '' }) =>
+  Number.isFinite(value) ? (
+    <span
+      className={`rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] leading-4 font-mono tabular-nums dark:bg-slate-800 ${className}`}
+    >
+      {value}
+    </span>
+  ) : null;
+
+const SYNC_LABELS = {
+  ok: { text: 'Supabase connected', dot: 'bg-emerald-500 dark:bg-emerald-400' },
+  loading: { text: 'Connecting…', dot: 'bg-stone-400' },
+  warning: { text: 'Last action failed', dot: 'bg-amber-500' },
+  error: { text: 'Supabase unreachable', dot: 'bg-rose-600 dark:bg-rose-400' }
+};
+
+export const AdminContextSidebar = ({ expanded, onOpenQuickAdd, shelfCounts = null, syncState = null }) => {
   const router = useRouter();
   const currentPath = router.pathname;
 
@@ -63,7 +83,7 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd }) => {
         {/* BOOKS DOMAIN TREE */}
         {(isBooks || isOverview) && (
           <div className='space-y-1'>
-            <div className='px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+            <div className='px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
               Reading Shelves
             </div>
             <Link
@@ -75,105 +95,43 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd }) => {
               }`}
             >
               <div className='flex items-center gap-2'>
-                <FiBookOpen className='size-3.5 text-amber-500 dark:text-amber-400' />
+                <FiBookOpen className='size-3.5 text-stone-500 dark:text-stone-400' />
                 <span>All Books</span>
               </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 font-mono dark:bg-slate-800 dark:text-slate-300'>
-                18
-              </span>
+              <ShelfCount value={shelfCounts?.all} className='text-slate-600 dark:text-slate-300' />
             </Link>
 
-            <Link
-              href='/admin/books?shelf=technical'
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                router.query.shelf === 'technical'
-                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <div className='flex items-center gap-2'>
-                <FiCpu className='size-3.5 text-emerald-600 dark:text-emerald-400' />
-                <span>Tech</span>
-              </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-emerald-700 font-bold font-mono dark:bg-slate-800 dark:text-emerald-400'>
-                12
-              </span>
-            </Link>
-
-            <Link
-              href='/admin/books?shelf=philosophy'
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                router.query.shelf === 'philosophy'
-                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <div className='flex items-center gap-2'>
-                <FiCode className='size-3.5 text-rose-500 dark:text-rose-400' />
-                <span>Philosophy</span>
-              </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-rose-700 font-bold font-mono dark:bg-slate-800 dark:text-rose-400'>
-                4
-              </span>
-            </Link>
-
-            <Link
-              href='/admin/books?shelf=fiction'
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                router.query.shelf === 'fiction'
-                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <div className='flex items-center gap-2'>
-                <FiBookmark className='size-3.5 text-amber-500 dark:text-amber-400' />
-                <span>Fiction</span>
-              </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-amber-700 font-bold font-mono dark:bg-slate-800 dark:text-amber-400'>
-                2
-              </span>
-            </Link>
-
-            <Link
-              href='/admin/books?shelf=business'
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                router.query.shelf === 'business'
-                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <div className='flex items-center gap-2'>
-                <FiCheckCircle className='size-3.5 text-cyan-600 dark:text-cyan-400' />
-                <span>Product & Leadership</span>
-              </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-cyan-700 font-bold font-mono dark:bg-slate-800 dark:text-cyan-400'>
-                1
-              </span>
-            </Link>
-
-            <Link
-              href='/admin/books?shelf=wishlist'
-              className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                router.query.shelf === 'wishlist'
-                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-              }`}
-            >
-              <div className='flex items-center gap-2'>
-                <FiBookmark className='size-3.5 text-purple-600 dark:text-purple-400' />
-                <span>Wishlist</span>
-              </div>
-              <span className='rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] text-purple-700 font-bold font-mono dark:bg-slate-800 dark:text-purple-400'>
-                1
-              </span>
-            </Link>
+            {[
+              { id: 'technical', Icon: FiCpu },
+              { id: 'philosophy', Icon: FiCode },
+              { id: 'fiction', Icon: FiBookmark },
+              { id: 'business', Icon: FiCheckCircle },
+              { id: 'wishlist', Icon: FiBookmark }
+            ].map(({ id, Icon }) => (
+              <Link
+                key={id}
+                href={`/admin/books?shelf=${id}`}
+                aria-current={router.query.shelf === id ? 'page' : undefined}
+                className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                  router.query.shelf === id
+                    ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
+                    : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                <div className='flex min-w-0 items-center gap-2'>
+                  <Icon className='size-3.5 shrink-0 text-stone-500 dark:text-stone-400' aria-hidden='true' />
+                  <span className='truncate'>{BOOK_SHELVES.find((shelf) => shelf.id === id)?.label}</span>
+                </div>
+                <ShelfCount value={shelfCounts?.[id]} className='text-slate-700 dark:text-slate-300' />
+              </Link>
+            ))}
           </div>
         )}
 
         {/* ARTICLES DOMAIN TREE */}
         {isOverview && (
           <div className='space-y-1'>
-            <div className='px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+            <div className='px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
               Articles
             </div>
             <Link
@@ -207,7 +165,7 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd }) => {
         {/* ISSUEBOARD DOMAIN TREE */}
         {(isIssues || isOverview) && (
           <div className='space-y-1'>
-            <div className='px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+            <div className='px-2.5 pb-1 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
               Issueboard Workspace
             </div>
             <Link
@@ -251,10 +209,15 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd }) => {
       <div className='border-t border-slate-200 p-3 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400'>
         <div className='flex items-center justify-between'>
           <span className='inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300'>
-            <span className='size-2 rounded-full bg-emerald-500 animate-pulse dark:bg-emerald-400' />
-            Supabase Live
+            <span
+              className={`size-2 rounded-full ${(SYNC_LABELS[syncState] || SYNC_LABELS.ok).dot}`}
+              aria-hidden='true'
+            />
+            {syncState ? SYNC_LABELS[syncState].text : 'Supabase Live'}
           </span>
-          <span className='font-mono text-[10px] text-slate-400'>v0.5.4</span>
+          {APP_VERSION && (
+            <span className='font-mono text-[11px] text-slate-600 dark:text-slate-400'>v{APP_VERSION}</span>
+          )}
         </div>
       </div>
     </aside>

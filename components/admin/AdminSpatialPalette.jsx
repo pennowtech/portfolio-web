@@ -1,462 +1,653 @@
-import React, { useState, useEffect, useRef } from 'react';
+// Admin search (Ctrl/⌘ K): one list of real articles, issues and books plus the three areas and
+// "create" actions. Owns its own open state so any admin page can mount it; open it from elsewhere
+// with openAdminSearch() from @utils/admin/adminSearchData.
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/router';
-import { FiSearch, FiEdit3, FiTrello, FiBookOpen, FiArrowRight, FiCornerDownLeft, FiX } from 'react-icons/fi';
-import { fetchBooks } from '@utils/books/bookApi';
+import {
+  FiSearch,
+  FiEdit3,
+  FiTrello,
+  FiBookOpen,
+  FiPlus,
+  FiClock,
+  FiX,
+  FiCornerDownLeft,
+  FiRefreshCw,
+  FiArrowRight,
+  FiGrid,
+  FiList
+} from 'react-icons/fi';
+import {
+  OPEN_SEARCH_EVENT,
+  SOURCE_KEYS,
+  getSearchSnapshot,
+  isMacPlatform,
+  loadAllSources,
+  loadSource,
+  parseQuery,
+  readRecents,
+  rememberRecent,
+  scoreItem,
+  sourceLabel,
+  subscribeSearchData
+} from '@utils/admin/adminSearchData';
 
-export const AdminSpatialPalette = ({ isOpen, onClose, onOpenQuickAdd }) => {
+const KIND_ICON = { article: FiEdit3, issue: FiTrello, book: FiBookOpen };
+const SOURCE_KIND = { articles: 'article', issues: 'issue', books: 'book' };
+const SOURCE_PREFIX = { articles: 'a', issues: 'i', books: 'b' };
+const PER_GROUP = 5;
+const PER_SCOPED_GROUP = 30;
+
+export const AREAS = [
+  { key: '1', title: 'Articles', href: '/admin/articles', keywords: 'articles drafts posts writing blog' },
+  { key: '2', title: 'Issues', href: '/admin/issues', keywords: 'issues tickets sprint backlog board' },
+  { key: '3', title: 'Library', href: '/admin/books', keywords: 'library books shelves reading' }
+];
+
+const startsWords = (hay, query) => {
+  const words = hay.toLowerCase().split(/[^a-z0-9]+/);
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((q) => words.some((w) => w.startsWith(q)));
+};
+
+const isEditable = (el) =>
+  !!el &&
+  (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || !!el.closest?.('[contenteditable="true"]'));
+
+const Kbd = ({ children }) => (
+  <kbd className='inline-flex min-w-5 items-center justify-center rounded border border-slate-300 bg-white px-1 font-sans text-[11px] font-medium leading-4 text-slate-600 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'>
+    {children}
+  </kbd>
+);
+
+export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
   const router = useRouter();
+  const [isOpen, setIsOpen] = useState(false);
+  const [shown, setShown] = useState(false);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [books, setBooks] = useState([]);
+  const [recents, setRecents] = useState([]);
+  const [isMac, setIsMac] = useState(false);
+  const [bookLayout, setBookLayout] = useState('list');
+  const [brokenCovers, setBrokenCovers] = useState(() => new Set());
+  const data = useSyncExternalStore(subscribeSearchData, getSearchSnapshot, getSearchSnapshot);
   const inputRef = useRef(null);
+  const panelRef = useRef(null);
+  const listRef = useRef(null);
+  const returnFocusRef = useRef(null);
+  const uid = useId();
+  const listId = `${uid}-list`;
+  const optionId = (i) => `${uid}-opt-${i}`;
 
-  // Auto-focus input on open
   useEffect(() => {
-    if (isOpen) {
-      setQuery('');
-      setSelectedIndex(0);
-      setTimeout(() => inputRef.current?.focus(), 50);
+    try {
+      const saved = window.localStorage.getItem('sb_admin_search_books_layout');
+      if (saved === 'grid' || saved === 'list') setBookLayout(saved);
+    } catch {
+      // ignore storage errors
     }
-  }, [isOpen]);
+  }, []);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    fetchBooks()
-      .then((items) => {
-        if (!cancelled) setBooks(items);
-      })
-      .catch(() => {
-        if (!cancelled) setBooks([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
-
-  // Static + Dynamic Search Items across Articles, Books, and Issues
-  const actions = [
-    // Direct domain navigation
-    {
-      id: 'nav-articles',
-      type: 'Domain',
-      title: 'Open Articles Studio',
-      subtitle: 'Markdown editor & draft publishing',
-      badge: '⌘1',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => router.push('/admin/articles/new')
-    },
-    {
-      id: 'nav-issues',
-      type: 'Domain',
-      title: 'Open Issueboard Workspace',
-      subtitle: 'Active sprints, backlog triage & reports',
-      badge: '⌘2',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues')
-    },
-    {
-      id: 'nav-books',
-      type: 'Domain',
-      title: 'Open Book Records & Library',
-      subtitle: 'Personal reading tracker & bibliography',
-      badge: '⌘3',
-      icon: FiBookOpen,
-      color: 'text-amber-300 bg-amber-500/20 border-amber-500/50 shadow-[0_0_12px_rgba(245,158,11,0.45)]',
-      run: () => router.push('/admin/books')
-    },
-
-    // Fast actions
-    {
-      id: 'action-quick-article',
-      type: 'Action',
-      title: 'Write New Article',
-      subtitle: 'Launch markdown authoring editor',
-      badge: 'Create',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => {
-        onClose();
-        router.push('/admin/articles/new');
-      }
-    },
-    {
-      id: 'action-quick-issue',
-      type: 'Action',
-      title: 'Quick Create Issue',
-      subtitle: 'Create task or bug in PORT or LEM project',
-      badge: 'Create',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => {
-        onClose();
-        onOpenQuickAdd?.('issue');
-      }
-    },
-    {
-      id: 'action-quick-book',
-      type: 'Action',
-      title: 'Add New Book Record',
-      subtitle: 'Catalog book with cover, pages, and shelf',
-      badge: 'Create',
-      icon: FiBookOpen,
-      color: 'text-amber-300 bg-amber-500/20 border-amber-500/50 shadow-[0_0_12px_rgba(245,158,11,0.45)]',
-      run: () => {
-        onClose();
-        onOpenQuickAdd?.('book');
-      }
-    },
-
-    // Real Articles & Drafts
-    {
-      id: 'art-ai-future',
-      type: 'Article',
-      title: 'The Future of AI',
-      subtitle: 'Draft article · 1.2k words · July 26, 2023',
-      badge: 'Draft',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => router.push('/admin/articles/new')
-    },
-    {
-      id: 'art-react-state',
-      type: 'Article',
-      title: 'React State Management',
-      subtitle: 'Draft article · 850 words · Frontend Architecture',
-      badge: 'Draft',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => router.push('/admin/articles/new')
-    },
-    {
-      id: 'art-distributed-sys',
-      type: 'Article',
-      title: 'Designing for Partial Failure: Resilient Systems',
-      subtitle: 'Tech Talks · Published article',
-      badge: 'Published',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => router.push('/blog/designing-for-partial-failure-what-resilient-systems-do-differently')
-    },
-    {
-      id: 'art-adr',
-      type: 'Article',
-      title: 'Architecture Decision Records Engineers Actually Read',
-      subtitle: 'System Design · Published article',
-      badge: 'Published',
-      icon: FiEdit3,
-      color: 'text-emerald-300 bg-emerald-500/20 border-emerald-500/50 shadow-[0_0_12px_rgba(16,185,129,0.45)]',
-      run: () => router.push('/blog/architecture-decision-records-that-engineers-will-actually-read')
-    },
-
-    // Real Issueboard Tickets
-    {
-      id: 'issue-port-1',
-      type: 'Issue',
-      title: 'PORT-1: Wire issue service to real Supabase data',
-      subtitle: 'PORT Project · Task · In progress',
-      badge: 'In Progress',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues?issue=PORT-1')
-    },
-    {
-      id: 'issue-lem-1',
-      type: 'Issue',
-      title: 'LEM-1: Voice dictation cuts off mid-sentence',
-      subtitle: 'LEM Project · Bug · In progress',
-      badge: 'In Progress',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues?issue=LEM-1')
-    },
-    {
-      id: 'issue-port-26',
-      type: 'Issue',
-      title: 'PORT-26: Interactive ticket triage and label clipping',
-      subtitle: 'PORT Project · Bug · To do',
-      badge: 'To Do',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues?issue=PORT-26')
-    },
-    {
-      id: 'issue-port-39',
-      type: 'Issue',
-      title: 'PORT-39: Full Feature API Issue with Image and Checklist',
-      subtitle: 'PORT Project · Story · To do',
-      badge: 'To Do',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues?issue=PORT-39')
-    },
-    {
-      id: 'issue-lem-2',
-      type: 'Issue',
-      title: 'LEM-2: Crash when playing lesson audio',
-      subtitle: 'LEM Project · Bug · To do',
-      badge: 'To Do',
-      icon: FiTrello,
-      color: 'text-cyan-300 bg-cyan-500/20 border-cyan-500/50 shadow-[0_0_12px_rgba(6,182,212,0.45)]',
-      run: () => router.push('/admin/issues?issue=LEM-2')
-    },
-
-    // Book Items
-    ...books.map((b) => ({
-      id: `book-${b.id}`,
-      type: 'Book',
-      title: b.title,
-      subtitle: `by ${b.author} • ${b.currentPage}/${b.totalPages} pages (${Math.round((b.currentPage / b.totalPages) * 100)}%)`,
-      badge: b.shelf,
-      icon: FiBookOpen,
-      color: 'text-amber-300 bg-amber-500/20 border-amber-500/50 shadow-[0_0_12px_rgba(245,158,11,0.45)]',
-      run: () => router.push(`/admin/books?shelf=${b.shelf}&highlight=${b.id}`)
-    }))
-  ];
-
-  // Filtered search list
-  const filtered = actions.filter((item) => {
-    if (!query.trim()) return true;
-    const q = query.toLowerCase();
-    return (
-      item.title.toLowerCase().includes(q) ||
-      item.subtitle.toLowerCase().includes(q) ||
-      item.type.toLowerCase().includes(q) ||
-      item.badge.toLowerCase().includes(q)
-    );
-  });
-
-  // Handle keyboard navigation
-  const handleKeyDown = (e) => {
-    if (e.key === 'ArrowDown') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev + 1) % Math.max(1, filtered.length));
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault();
-      setSelectedIndex((prev) => (prev - 1 + filtered.length) % Math.max(1, filtered.length));
-    } else if (e.key === 'Enter') {
-      e.preventDefault();
-      if (filtered[selectedIndex]) {
-        filtered[selectedIndex].run();
-        onClose();
-      }
-    } else if (e.key === 'Escape') {
-      onClose();
+  const changeBookLayout = (nextLayout) => {
+    setBookLayout(nextLayout);
+    try {
+      window.localStorage.setItem('sb_admin_search_books_layout', nextLayout);
+    } catch {
+      // ignore storage errors
     }
   };
 
-  if (!isOpen) return null;
+  const open = useCallback((initialQuery = '') => {
+    returnFocusRef.current = document.activeElement;
+    setQuery(typeof initialQuery === 'string' ? initialQuery : '');
+    setSelectedIndex(0);
+    setRecents(readRecents());
+    setIsMac(isMacPlatform());
+    setIsOpen(true);
+    loadAllSources();
+  }, []);
+  const close = useCallback(() => setIsOpen(false), []);
 
-  return (
-    <div
-      role='dialog'
-      aria-modal='true'
-      className='fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 dark:bg-slate-950/55 p-4 pt-16 backdrop-blur-[2px] animate-in fade-in duration-150'
-      onClick={onClose}
-    >
-      <div
-        className='relative w-full max-w-2xl overflow-hidden rounded-2xl border border-emerald-500/40 bg-white dark:bg-slate-900/98 shadow-2xl dark:shadow-[0_0_50px_rgba(16,185,129,0.2)]'
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={handleKeyDown}
+  // Global shortcuts: Ctrl/⌘ K toggles search anywhere; Alt 1/2/3 jump to an area unless typing.
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (isOpen) close();
+        else open();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[123]$/.test(e.code) && !isEditable(e.target)) {
+        const area = AREAS.find((a) => a.key === e.code.slice(-1));
+        e.preventDefault();
+        close();
+        router.push(area.href);
+      }
+    };
+    const onOpenEvent = (e) => open(e?.detail?.query || '');
+    window.addEventListener('keydown', onKey);
+    window.addEventListener(OPEN_SEARCH_EVENT, onOpenEvent);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener(OPEN_SEARCH_EVENT, onOpenEvent);
+    };
+  }, [isOpen, open, close, router]);
+
+  // While open: background inert (focus and screen readers stay in the dialog), focus the input,
+  // then hand focus back to whatever opened it.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const app = document.getElementById('__next');
+    app?.setAttribute('inert', '');
+    inputRef.current?.focus();
+    const frame = requestAnimationFrame(() => setShown(true));
+    return () => {
+      cancelAnimationFrame(frame);
+      setShown(false);
+      app?.removeAttribute('inert');
+      const target = returnFocusRef.current;
+      if (target && document.contains(target)) target.focus?.();
+    };
+  }, [isOpen]);
+
+  const actions = useMemo(() => {
+    const areaItems = AREAS.map((a) => ({
+      kind: 'area',
+      id: `area-${a.key}`,
+      title: a.title,
+      subtitle: `Go to ${a.title.toLowerCase()}`,
+      keywords: a.keywords,
+      shortcut: `Alt ${a.key}`,
+      icon: FiArrowRight,
+      href: a.href
+    }));
+    const createItems = [
+      { id: 'new-article', title: 'New article', subtitle: 'Open the editor', href: '/admin/articles/new' },
+      onOpenQuickAdd && {
+        id: 'new-issue',
+        title: 'New issue',
+        subtitle: 'Task or bug in a project',
+        run: () => onOpenQuickAdd('issue')
+      },
+      onOpenQuickAdd && {
+        id: 'new-book',
+        title: 'New book',
+        subtitle: 'Add a book to the library',
+        run: () => onOpenQuickAdd('book')
+      }
+    ]
+      .filter(Boolean)
+      .map((item) => ({ ...item, kind: 'create', icon: FiPlus, keywords: 'new create add' }));
+    return { areaItems, createItems };
+  }, [onOpenQuickAdd]);
+
+  const { scope, text } = parseQuery(query);
+
+  // Groups shown in the list. Each option gets a flat index for keyboard selection.
+  const view = useMemo(() => {
+    const groups = [];
+    if (!text && !scope) {
+      if (recents.length)
+        groups.push({ id: 'recent', label: 'Recent', items: recents.map((r) => ({ ...r, icon: FiClock })) });
+      groups.push({ id: 'areas', label: 'Go to', items: actions.areaItems });
+      groups.push({ id: 'create', label: 'Create', items: actions.createItems });
+    } else {
+      if (!scope) {
+        const matched = [...actions.areaItems, ...actions.createItems]
+          // Actions match only at word starts, so "re" finds "Reading", not "create".
+          .filter((item) => startsWords(`${item.title} ${item.keywords}`, text))
+          .sort((a, b) => scoreItem(b, text) - scoreItem(a, text));
+        if (matched.length) groups.push({ id: 'actions', label: 'Go to and create', items: matched });
+      }
+      for (const key of SOURCE_KEYS) {
+        if (scope && scope !== key) continue;
+        const source = data[key];
+        const ranked = source.items
+          .map((item) => ({ item, score: scoreItem(item, text) }))
+          .filter((m) => m.score > 0)
+          .sort((a, b) => b.score - a.score);
+        const limit = scope ? PER_SCOPED_GROUP : PER_GROUP;
+        const items = ranked.slice(0, limit).map((m) => m.item);
+        if (ranked.length > limit && !scope)
+          items.push({
+            kind: 'more',
+            id: `more-${key}`,
+            title: `Show all ${ranked.length} ${sourceLabel(key).toLowerCase()}`,
+            icon: FiArrowRight,
+            query: `${SOURCE_PREFIX[key]}: ${text}`
+          });
+        const pending = source.state === 'loading' || source.state === 'idle';
+        if (items.length || pending || source.state === 'error')
+          groups.push({ id: key, label: sourceLabel(key), count: ranked.length, items, source, sourceKey: key });
+      }
+    }
+    let index = 0;
+    for (const g of groups) g.items = g.items.map((item) => ({ ...item, index: index++ }));
+    return { groups, options: groups.flatMap((g) => g.items) };
+  }, [text, scope, recents, actions, data]);
+
+  const { groups, options } = view;
+  const stillLoading = SOURCE_KEYS.some((k) => (!scope || scope === k) && ['idle', 'loading'].includes(data[k].state));
+  const noMatches = Boolean(text || scope) && options.length === 0 && !stillLoading;
+  const fallbackOptions = noMatches ? actions.createItems.map((item, i) => ({ ...item, index: i })) : [];
+  const allOptions = noMatches ? fallbackOptions : options;
+  const active = Math.min(selectedIndex, Math.max(0, allOptions.length - 1));
+
+  // Keep the selected row visible.
+  useEffect(() => {
+    if (!isOpen) return;
+    document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+    // optionId is derived from a stable useId value
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, isOpen, query]);
+
+  const activate = (item, { newTab = false } = {}) => {
+    if (!item) return;
+    if (item.kind === 'more') {
+      setQuery(item.query);
+      setSelectedIndex(0);
+      inputRef.current?.focus();
+      return;
+    }
+    if (newTab && item.href) {
+      window.open(item.href, '_blank', 'noopener');
+      return;
+    }
+    rememberRecent(item);
+    close();
+    if (item.href) router.push(item.href);
+    else item.run?.();
+  };
+
+  const onInputKeyDown = (e) => {
+    const count = allOptions.length;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!count) return;
+      const step = e.key === 'ArrowDown' ? 1 : -1;
+      setSelectedIndex((active + step + count) % count);
+    } else if (e.key === 'Home' && e.ctrlKey) {
+      e.preventDefault();
+      setSelectedIndex(0);
+    } else if (e.key === 'End' && e.ctrlKey) {
+      e.preventDefault();
+      setSelectedIndex(Math.max(0, count - 1));
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      activate(allOptions[active], { newTab: e.ctrlKey || e.metaKey });
+    }
+  };
+
+  // Escape closes; Tab stays inside the dialog.
+  const onPanelKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const focusable = [...panelRef.current.querySelectorAll('input, button:not([disabled])')];
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const liveMessage = stillLoading
+    ? 'Loading results'
+    : noMatches
+      ? `No matches for ${text || 'this search'}`
+      : `${allOptions.length} ${allOptions.length === 1 ? 'result' : 'results'}`;
+
+  const renderOption = (item) => {
+    const Icon = item.icon || KIND_ICON[item.kind] || FiArrowRight;
+    const isActive = item.index === active;
+    return (
+      <li
+        key={`${item.kind}-${item.id}`}
+        id={optionId(item.index)}
+        role='option'
+        aria-selected={isActive}
+        onPointerMove={() => item.index !== active && setSelectedIndex(item.index)}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => activate(item, { newTab: e.ctrlKey || e.metaKey })}
+        className={`flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ${
+          isActive ? 'bg-emerald-50 dark:bg-emerald-950/80' : ''
+        }`}
       >
-        {/* Top Header: 3 Tactile Glowing Switcher Cards (Artefact 3 & 5) */}
-        <div className='border-b border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/70'>
-          <div className='mb-2.5 flex items-center justify-between px-1'>
-            <span className='text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
-              Direct Domain Jump
+        <Icon
+          aria-hidden='true'
+          className={`size-4 shrink-0 ${isActive ? 'text-emerald-800 dark:text-emerald-300' : 'text-slate-500 dark:text-slate-400'}`}
+        />
+        <span className='min-w-0 flex-1'>
+          <span className='flex items-baseline gap-2'>
+            {item.key && (
+              <span className='shrink-0 font-mono text-xs tabular-nums text-slate-600 dark:text-slate-300'>
+                {item.key}
+              </span>
+            )}
+            <span
+              className={`truncate text-sm ${isActive ? 'font-medium text-slate-950 dark:text-white' : 'text-slate-800 dark:text-slate-200'}`}
+            >
+              {item.title}
             </span>
-            <button
-              type='button'
-              onClick={onClose}
-              className='text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition'
-              aria-label='Close command palette'
-            >
-              <FiX className='size-4' />
-            </button>
+          </span>
+          {item.subtitle && (
+            <span className='block truncate text-xs text-slate-600 dark:text-slate-400'>{item.subtitle}</span>
+          )}
+        </span>
+        {item.shortcut && (
+          <span className='hidden shrink-0 pointer-fine:inline-flex' aria-hidden='true'>
+            <Kbd>{item.shortcut}</Kbd>
+          </span>
+        )}
+        {isActive && (
+          <FiCornerDownLeft
+            aria-hidden='true'
+            className='hidden size-3.5 shrink-0 text-emerald-800 pointer-fine:block dark:text-emerald-300'
+          />
+        )}
+      </li>
+    );
+  };
+
+  const renderBookGridCard = (item) => {
+    const isActive = item.index === active;
+    const hasCover = Boolean(item.coverUrl) && !brokenCovers.has(item.id);
+    return (
+      <li
+        key={`${item.kind}-${item.id}`}
+        id={optionId(item.index)}
+        role='option'
+        aria-selected={isActive}
+        onPointerMove={() => item.index !== active && setSelectedIndex(item.index)}
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => activate(item, { newTab: e.ctrlKey || e.metaKey })}
+        className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-2.5 transition ${
+          isActive
+            ? 'border-emerald-500 bg-emerald-50/80 ring-1 ring-emerald-500/40 dark:border-emerald-500 dark:bg-emerald-950/70'
+            : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 dark:border-slate-700/80 dark:bg-slate-800/50 dark:hover:border-slate-600'
+        }`}
+      >
+        {hasCover ? (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={item.coverUrl}
+            alt={item.title}
+            className='h-16 w-11 shrink-0 rounded-md object-cover shadow-sm ring-1 ring-black/10 dark:ring-white/10'
+            onError={() =>
+              setBrokenCovers((prev) => {
+                const next = new Set(prev);
+                next.add(item.id);
+                return next;
+              })
+            }
+          />
+        ) : (
+          <div
+            className={`flex h-16 w-11 shrink-0 flex-col justify-between rounded-md bg-gradient-to-br ${
+              item.coverColor || 'from-amber-700 to-stone-900'
+            } p-1.5 text-white shadow-sm`}
+          >
+            <span className='line-clamp-2 font-serif text-[8px] font-bold leading-tight'>{item.title}</span>
+            <span className='truncate text-[7px] text-white/75'>{item.publishedYear || ''}</span>
           </div>
-
-          <div className='grid grid-cols-3 gap-2.5'>
-            {/* Card 1: Articles Studio (Emerald Glow) */}
-            <button
-              type='button'
-              onClick={() => {
-                router.push('/admin/articles/new');
-                onClose();
-              }}
-              className='group relative flex flex-col items-start rounded-xl border border-emerald-500/40 bg-gradient-to-br from-emerald-50 to-white dark:from-emerald-950/50 dark:to-slate-900/90 p-3 text-left shadow-sm dark:shadow-[0_0_15px_rgba(16,185,129,0.15)] transition-all duration-200 hover:border-emerald-400 hover:shadow-md dark:hover:shadow-[0_0_25px_rgba(16,185,129,0.35)]'
-            >
-              <div className='flex w-full items-center justify-between'>
-                <span className='grid size-8 place-items-center rounded-lg bg-emerald-500/15 text-emerald-600 border border-emerald-500/40 shadow-sm dark:bg-emerald-500/25 dark:text-emerald-300 dark:border-emerald-500/60 dark:shadow-[0_0_14px_rgba(16,185,129,0.6)] group-hover:scale-105 transition-transform'>
-                  <FiEdit3 className='size-4 drop-shadow-[0_0_6px_rgba(16,185,129,0.8)]' />
-                </span>
-                <kbd className='rounded-md border border-emerald-500/30 bg-emerald-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-emerald-800 dark:border-emerald-500/50 dark:bg-emerald-950/90 dark:text-emerald-300 dark:shadow-[0_0_8px_rgba(16,185,129,0.3)]'>
-                  ⌘1
-                </kbd>
-              </div>
-              <div className='mt-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-300 transition'>
-                Articles Studio
-              </div>
-              <div className='text-[10px] text-slate-500 dark:text-slate-400'>Content & Drafts</div>
-            </button>
-
-            {/* Card 2: Issueboard Workspace (Cyan Glow) */}
-            <button
-              type='button'
-              onClick={() => {
-                router.push('/admin/issues');
-                onClose();
-              }}
-              className='group relative flex flex-col items-start rounded-xl border border-cyan-500/40 bg-gradient-to-br from-cyan-50 to-white dark:from-cyan-950/50 dark:to-slate-900/90 p-3 text-left shadow-sm dark:shadow-[0_0_15px_rgba(6,182,212,0.15)] transition-all duration-200 hover:border-cyan-400 hover:shadow-md dark:hover:shadow-[0_0_25px_rgba(6,182,212,0.35)]'
-            >
-              <div className='flex w-full items-center justify-between'>
-                <span className='grid size-8 place-items-center rounded-lg bg-cyan-500/15 text-cyan-600 border border-cyan-500/40 shadow-sm dark:bg-cyan-500/25 dark:text-cyan-300 dark:border-cyan-500/60 dark:shadow-[0_0_14px_rgba(6,182,212,0.6)] group-hover:scale-105 transition-transform'>
-                  <FiTrello className='size-4 drop-shadow-[0_0_6px_rgba(6,182,212,0.8)]' />
-                </span>
-                <kbd className='rounded-md border border-cyan-500/30 bg-cyan-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-800 dark:border-cyan-500/50 dark:bg-cyan-950/90 dark:text-cyan-300 dark:shadow-[0_0_8px_rgba(6,182,212,0.3)]'>
-                  ⌘2
-                </kbd>
-              </div>
-              <div className='mt-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-cyan-600 dark:group-hover:text-cyan-300 transition'>
-                Issueboard
-              </div>
-              <div className='text-[10px] text-slate-500 dark:text-slate-400'>PORT & LEM Sprints</div>
-            </button>
-
-            {/* Card 3: Book Records & Library (Amber Glow) */}
-            <button
-              type='button'
-              onClick={() => {
-                router.push('/admin/books');
-                onClose();
-              }}
-              className='group relative flex flex-col items-start rounded-xl border border-amber-500/40 bg-gradient-to-br from-amber-50 to-white dark:from-amber-950/50 dark:to-slate-900/90 p-3 text-left shadow-sm dark:shadow-[0_0_15px_rgba(245,158,11,0.15)] transition-all duration-200 hover:border-amber-400 hover:shadow-md dark:hover:shadow-[0_0_25px_rgba(245,158,11,0.35)]'
-            >
-              <div className='flex w-full items-center justify-between'>
-                <span className='grid size-8 place-items-center rounded-lg bg-amber-500/15 text-amber-600 border border-amber-500/40 shadow-sm dark:bg-amber-500/25 dark:text-amber-300 dark:border-amber-500/60 dark:shadow-[0_0_14px_rgba(245,158,11,0.6)] group-hover:scale-105 transition-transform'>
-                  <FiBookOpen className='size-4 drop-shadow-[0_0_6px_rgba(245,158,11,0.8)]' />
-                </span>
-                <kbd className='rounded-md border border-amber-500/30 bg-amber-100 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-800 dark:border-amber-500/50 dark:bg-amber-950/90 dark:text-amber-300 dark:shadow-[0_0_8px_rgba(245,158,11,0.3)]'>
-                  ⌘3
-                </kbd>
-              </div>
-              <div className='mt-2.5 text-xs font-bold text-slate-900 dark:text-slate-100 group-hover:text-amber-600 dark:group-hover:text-amber-300 transition'>
-                Book Records
-              </div>
-              <div className='text-[10px] text-slate-500 dark:text-slate-400'>Library & Shelves</div>
-            </button>
-          </div>
-        </div>
-
-        {/* Omnisearch Glowing Search Box Container */}
-        <div className='border-b border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800/80 dark:bg-slate-950/70'>
-          <div className='relative flex items-center gap-3 rounded-xl border border-emerald-500/50 bg-white px-3.5 py-2.5 shadow-[0_0_15px_rgba(16,185,129,0.15)] dark:bg-slate-950/90 dark:shadow-[0_0_20px_rgba(16,185,129,0.22)] transition-all duration-200 focus-within:border-emerald-500 focus-within:shadow-[0_0_25px_rgba(16,185,129,0.3)]'>
-            <span className='grid size-7 shrink-0 place-items-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400 shadow-sm'>
-              <FiSearch className='size-3.5 drop-shadow-[0_0_5px_rgba(16,185,129,0.8)]' />
-            </span>
-            <input
-              ref={inputRef}
-              type='text'
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setSelectedIndex(0);
-              }}
-              placeholder='Search articles, books, tickets (LEM-1, PORT-38), or actions…'
-              className='w-full !border-0 !border-none bg-transparent text-sm font-medium text-slate-900 placeholder-slate-400 dark:text-slate-100 dark:placeholder-slate-400 !outline-none !ring-0 !shadow-none focus:!border-0 focus:!border-none focus:!outline-none focus:!ring-0'
-              style={{ border: 'none', outline: 'none', boxShadow: 'none' }}
-            />
-            {query ? (
-              <button
-                type='button'
-                onClick={() => setQuery('')}
-                className='rounded-md bg-slate-200 px-2 py-0.5 text-xs text-slate-700 hover:bg-slate-300 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white transition'
-              >
-                Clear
-              </button>
-            ) : (
-              <span className='hidden sm:inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-50 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-950/60 dark:text-emerald-300 dark:shadow-[0_0_8px_rgba(16,185,129,0.25)]'>
-                ESC
+        )}
+        <div className='min-w-0 flex-1 space-y-0.5'>
+          <p
+            className={`line-clamp-2 text-xs leading-snug ${
+              isActive
+                ? 'font-semibold text-slate-950 dark:text-white'
+                : 'font-medium text-slate-800 dark:text-slate-100'
+            }`}
+          >
+            {item.title}
+          </p>
+          {item.author && <p className='truncate text-[11px] text-slate-600 dark:text-slate-400'>{item.author}</p>}
+          <div className='flex items-center gap-1.5 pt-1'>
+            {item.status && (
+              <span className='inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold leading-none text-amber-800 dark:text-amber-300'>
+                {item.status}
+              </span>
+            )}
+            {item.progressPercent !== null && item.progressPercent > 0 && item.status === 'Reading' && (
+              <span className='text-[10px] leading-none tabular-nums text-slate-500 dark:text-slate-400'>
+                {item.progressPercent}%
               </span>
             )}
           </div>
         </div>
+      </li>
+    );
+  };
 
-        {/* Results List */}
-        <div className='max-h-72 overflow-y-auto p-2.5 space-y-1.5'>
-          {filtered.length === 0 ? (
-            <div className='py-8 text-center text-xs text-slate-500 dark:text-slate-400'>
-              No results matching &quot;{query}&quot; across tickets, articles, or book records.
+  const hasBookResults = groups.some((g) => g.id === 'books' && g.items.some((it) => it.kind === 'book'));
+
+  const renderSourceState = (group) => {
+    const { source, sourceKey } = group;
+    if (source.state === 'error')
+      return (
+        <div className='flex items-center justify-between gap-3 px-3 py-2 text-xs text-rose-800 dark:text-rose-300'>
+          <span>
+            Couldn&rsquo;t load {group.label.toLowerCase()}. {source.error}
+          </span>
+          <button
+            type='button'
+            onClick={() => {
+              loadSource(sourceKey, { force: true });
+              inputRef.current?.focus();
+            }}
+            className='inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-md border border-slate-300 bg-white px-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
+          >
+            <FiRefreshCw aria-hidden='true' className='size-3' /> Retry
+          </button>
+        </div>
+      );
+    if ((source.state === 'loading' || source.state === 'idle') && !group.items.length)
+      return (
+        <div className='px-3 py-2 text-xs text-slate-600 dark:text-slate-400'>Loading {group.label.toLowerCase()}…</div>
+      );
+    return null;
+  };
+
+  return createPortal(
+    <div
+      className={`fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/40 p-3 pt-3 transition-opacity duration-150 ease-out motion-reduce:transition-none sm:p-6 sm:pt-[12vh] dark:bg-black/60 ${
+        shown ? 'opacity-100' : 'opacity-0'
+      }`}
+      onPointerDown={(e) => e.target === e.currentTarget && close()}
+    >
+      <div
+        ref={panelRef}
+        role='dialog'
+        aria-modal='true'
+        aria-label='Search admin'
+        onKeyDown={onPanelKeyDown}
+        className={`flex max-h-full w-full font-sans ${hasBookResults && bookLayout === 'grid' ? 'max-w-3xl' : 'max-w-2xl'} flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 shadow-[0_24px_48px_-12px_rgba(15,23,42,0.35)] transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 ${
+          shown ? 'translate-y-0' : '-translate-y-1'
+        }`}
+      >
+        <div className='flex items-center gap-2 border-b border-slate-200 pl-4 pr-2 dark:border-slate-700'>
+          <FiSearch aria-hidden='true' className='size-4 shrink-0 text-slate-500 dark:text-slate-400' />
+          <input
+            ref={inputRef}
+            type='text'
+            role='combobox'
+            aria-label='Search books, issues and articles'
+            aria-expanded='true'
+            aria-controls={listId}
+            aria-autocomplete='list'
+            aria-activedescendant={allOptions.length ? optionId(active) : undefined}
+            autoComplete='off'
+            spellCheck={false}
+            enterKeyHint='go'
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIndex(0);
+            }}
+            onKeyDown={onInputKeyDown}
+            placeholder='Search books, issues, articles…'
+            className='h-14 min-w-0 flex-1 border-0 bg-transparent text-base text-slate-900 caret-emerald-700 outline-none placeholder:text-slate-500 focus:ring-0 dark:text-slate-100 dark:caret-emerald-400 dark:placeholder:text-slate-400'
+          />
+          {(hasBookResults || scope === 'books') && (
+            <div
+              role='group'
+              aria-label='Book results layout'
+              className='flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-700 dark:bg-slate-800'
+            >
+              <button
+                type='button'
+                onClick={() => changeBookLayout('list')}
+                aria-label='List view'
+                aria-pressed={bookLayout === 'list'}
+                title='List view'
+                className={`grid size-7 place-items-center rounded-md transition ${
+                  bookLayout === 'list'
+                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-700 dark:text-emerald-300'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <FiList className='size-3.5' />
+              </button>
+              <button
+                type='button'
+                onClick={() => changeBookLayout('grid')}
+                aria-label='Grid view'
+                aria-pressed={bookLayout === 'grid'}
+                title='Book cover grid view'
+                className={`grid size-7 place-items-center rounded-md transition ${
+                  bookLayout === 'grid'
+                    ? 'bg-white text-emerald-700 shadow-sm dark:bg-slate-700 dark:text-emerald-300'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                }`}
+              >
+                <FiGrid className='size-3.5' />
+              </button>
             </div>
-          ) : (
-            filtered.map((item, idx) => {
-              const Icon = item.icon;
-              const isSelected = idx === selectedIndex;
-
-              return (
-                <button
-                  key={item.id}
-                  type='button'
-                  onClick={() => {
-                    item.run();
-                    onClose();
-                  }}
-                  onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition ${
-                    isSelected
-                      ? 'bg-emerald-50 text-slate-900 ring-1 ring-emerald-500/50 shadow-sm dark:bg-slate-800/90 dark:text-white dark:ring-emerald-500/50 dark:shadow-md'
-                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/40'
-                  }`}
-                >
-                  <div className='flex items-center gap-3 min-w-0'>
-                    <span className={`grid size-8 shrink-0 place-items-center rounded-lg border ${item.color}`}>
-                      <Icon className='size-4 drop-shadow-[0_0_5px_currentColor]' />
-                    </span>
-                    <div className='truncate min-w-0'>
-                      <div className='truncate text-xs font-semibold text-slate-900 dark:text-slate-100'>
-                        {item.title}
-                      </div>
-                      <div className='truncate text-[11px] text-slate-500 dark:text-slate-400'>{item.subtitle}</div>
-                    </div>
-                  </div>
-
-                  <div className='flex items-center gap-2 shrink-0 pl-2'>
-                    <span className='rounded bg-slate-200 px-2 py-0.5 text-[10px] font-mono text-slate-800 border border-slate-300 dark:bg-slate-700 dark:text-slate-200 dark:border-slate-600'>
-                      {item.badge}
-                    </span>
-                    {isSelected && (
-                      <FiCornerDownLeft className='size-3.5 text-emerald-600 dark:text-emerald-400 drop-shadow-[0_0_4px_rgba(16,185,129,0.8)]' />
-                    )}
-                  </div>
-                </button>
-              );
-            })
           )}
+          {query && (
+            <button
+              type='button'
+              onClick={() => {
+                setQuery('');
+                setSelectedIndex(0);
+                inputRef.current?.focus();
+              }}
+              className='min-h-9 rounded-md px-2.5 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+            >
+              Clear
+            </button>
+          )}
+          <button
+            type='button'
+            onClick={close}
+            aria-label='Close search'
+            className='grid size-11 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white'
+          >
+            <FiX aria-hidden='true' className='size-4' />
+          </button>
         </div>
 
-        {/* Keyboard Footer Guide */}
-        <div className='flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2 text-[10px] text-slate-500 font-mono dark:border-slate-800/80 dark:bg-slate-950/80 dark:text-slate-400'>
-          <div className='flex items-center gap-3'>
-            <span>
-              <kbd className='rounded bg-slate-200 px-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300'>↑↓</kbd>{' '}
-              navigate
+        <div ref={listRef} className='max-h-[60vh] overflow-y-auto overscroll-contain p-2'>
+          <p aria-live='polite' className='sr-only'>
+            {liveMessage}
+          </p>
+          {noMatches && (
+            <p className='px-3 pb-1 pt-3 text-sm text-slate-700 dark:text-slate-300'>
+              Nothing matches &ldquo;{text || query}&rdquo;. Check the spelling, try fewer words, or create it:
+            </p>
+          )}
+          <ul id={listId} role='listbox' aria-label='Results' className='flex flex-col'>
+            {noMatches ? (
+              <li role='presentation'>
+                <ul role='group' aria-label='Create'>
+                  {fallbackOptions.map(renderOption)}
+                </ul>
+              </li>
+            ) : (
+              groups.map((group, gi) => (
+                <li
+                  key={group.id}
+                  role='presentation'
+                  className={`pb-1 ${gi ? 'mt-1 border-t border-slate-100 pt-1 dark:border-slate-800' : ''}`}
+                >
+                  <div
+                    id={`${uid}-g-${group.id}`}
+                    className='flex items-baseline gap-2 px-3 pb-1 pt-2 text-xs font-semibold text-slate-600 dark:text-slate-400'
+                  >
+                    {group.label}
+                    {group.count > 0 && (
+                      <span className='font-normal tabular-nums text-slate-500 dark:text-slate-400'>{group.count}</span>
+                    )}
+                    {group.source?.state === 'refreshing' && (
+                      <span className='font-normal text-slate-500 dark:text-slate-400'>updating…</span>
+                    )}
+                  </div>
+                  {group.source && renderSourceState(group)}
+                  {group.items.length > 0 &&
+                    (group.id === 'books' && bookLayout === 'grid' ? (
+                      <>
+                        <ul
+                          role='group'
+                          aria-labelledby={`${uid}-g-${group.id}`}
+                          className='grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 px-1 py-1'
+                        >
+                          {group.items.filter((it) => it.kind === 'book').map(renderBookGridCard)}
+                        </ul>
+                        {group.items.some((it) => it.kind !== 'book') && (
+                          <ul role='group' aria-label='More book results'>
+                            {group.items.filter((it) => it.kind !== 'book').map(renderOption)}
+                          </ul>
+                        )}
+                      </>
+                    ) : (
+                      <ul role='group' aria-labelledby={`${uid}-g-${group.id}`}>
+                        {group.items.map(renderOption)}
+                      </ul>
+                    ))}
+                </li>
+              ))
+            )}
+          </ul>
+        </div>
+
+        <div className='hidden items-center justify-between gap-4 border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600 pointer-fine:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'>
+          <span className='flex items-center gap-3'>
+            <span className='flex items-center gap-1'>
+              <Kbd>↑</Kbd>
+              <Kbd>↓</Kbd> move
             </span>
-            <span>
-              <kbd className='rounded bg-slate-200 px-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300'>↵</kbd>{' '}
-              select
+            <span className='flex items-center gap-1'>
+              <Kbd>Enter</Kbd> open
             </span>
-            <span>
-              <kbd className='rounded bg-slate-200 px-1 text-slate-700 dark:bg-slate-800 dark:text-slate-300'>esc</kbd>{' '}
-              dismiss
+            <span className='flex items-center gap-1'>
+              <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
+              <Kbd>Enter</Kbd> new tab
             </span>
-          </div>
-          <span className='text-emerald-600 font-semibold drop-shadow-[0_0_6px_rgba(16,185,129,0.3)] dark:text-emerald-400'>
-            SinghBuildsTech Omnisearch
+          </span>
+          <span>
+            Start with <span className='font-mono text-slate-700 dark:text-slate-300'>b:</span>{' '}
+            <span className='font-mono text-slate-700 dark:text-slate-300'>i:</span> or{' '}
+            <span className='font-mono text-slate-700 dark:text-slate-300'>a:</span> to search one area
           </span>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

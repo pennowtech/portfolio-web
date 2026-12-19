@@ -12,11 +12,15 @@ export default async function handler(req, res) {
   const session = await getServerSession(req, res, authOptions);
   if (!isAdminSession(session)) return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
 
-  const { provider, apiKey, baseUrl } = req.body || {};
+  const { provider, apiKey, baseUrl, connOpts } = req.body || {};
   if (typeof provider !== 'string') return res.status(400).json({ ok: false, message: 'A provider is required.' });
 
   try {
-    const models = await listModels(provider, { apiKey: typeof apiKey === 'string' ? apiKey.trim() : '', baseUrl });
+    const models = await listModels(provider, {
+      apiKey: typeof apiKey === 'string' ? apiKey.trim() : '',
+      baseUrl,
+      connOpts
+    });
     return res.status(200).json({ ok: true, models });
   } catch (error) {
     if (error instanceof AiProviderError) return res.status(200).json({ ok: false, message: error.message });

@@ -6,6 +6,8 @@ import AdminContextSidebar from './AdminContextSidebar';
 import AdminHorizonHeader from './AdminHorizonHeader';
 import AdminSpatialPalette from './AdminSpatialPalette';
 import QuickAddModal from './QuickAddModal';
+import BookAiPanel from './books/ai/BookAiPanel';
+import { openAdminSearch } from '@utils/admin/adminSearchData';
 
 export const AdminLayout = ({
   children,
@@ -15,13 +17,43 @@ export const AdminLayout = ({
   defaultSidebarExpanded = true,
   hideContextSidebar = false,
   hideHeader = false,
-  focusMode = false
+  focusMode = false,
+  // Optional live counts for the context sidebar's shelf links ({ all, technical, … }); hidden when absent.
+  shelfCounts = null,
+  // Optional real connection state for the sidebar footer: 'ok' | 'loading' | 'warning' | 'error'.
+  syncState = null
 }) => {
   const router = useRouter();
+  // The book assistant panel only makes sense where there's book data to
+  // ground it in -- gated on the route rather than a passed-in prop so it
+  // can't silently stop appearing if a call site's activeNav drifts.
+  const isBooksSection = router.pathname.startsWith('/admin/books');
   const [sidebarExpanded, setSidebarExpanded] = useState(defaultSidebarExpanded);
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddMode, setQuickAddMode] = useState('issue');
+  // Below the md breakpoint the context sidebar is an off-canvas drawer, closed by default; the
+  // saved preference only applies to the docked desktop sidebar.
+  const [isCompact, setIsCompact] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 767px)');
+    const update = () => setIsCompact(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+
+  // Close the drawer after navigating or on Escape.
+  useEffect(() => {
+    setDrawerOpen(false);
+  }, [router.asPath]);
+  useEffect(() => {
+    if (!drawerOpen) return undefined;
+    const onKey = (e) => e.key === 'Escape' && setDrawerOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen]);
 
   // Load sidebar preference from localStorage
   useEffect(() => {
@@ -36,6 +68,10 @@ export const AdminLayout = ({
   }, []);
 
   const handleToggleSidebar = () => {
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      setDrawerOpen((open) => !open);
+      return;
+    }
     setSidebarExpanded((prev) => {
       const next = !prev;
       try {
@@ -59,32 +95,12 @@ export const AdminLayout = ({
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // ⌘K or Ctrl+K -> Command Palette (Artefact 5)
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault();
-        setPaletteOpen((prev) => !prev);
-        return;
-      }
-
+      // Ctrl/⌘ K and Alt 1/2/3 are handled by AdminSpatialPalette.
       // ⌥B or Alt+B -> Toggle Context Sidebar
       if (e.altKey && (e.key === 'b' || e.key === 'B')) {
         e.preventDefault();
         handleToggleSidebar();
         return;
-      }
-
-      // ⌘1, ⌘2, ⌘3 -> Direct Domain Switches
-      if (e.metaKey || e.ctrlKey) {
-        if (e.key === '1') {
-          e.preventDefault();
-          router.push('/admin/articles/new');
-        } else if (e.key === '2') {
-          e.preventDefault();
-          router.push('/admin/issues');
-        } else if (e.key === '3') {
-          e.preventDefault();
-          router.push('/admin/books');
-        }
       }
     };
 
@@ -103,15 +119,40 @@ export const AdminLayout = ({
       {/* TIER 1: 54px Iconic Activity Rail (Artefact 3) */}
       {!focusMode && (
         <AdminActivityRail
-          sidebarExpanded={sidebarExpanded}
+          sidebarExpanded={isCompact ? drawerOpen : sidebarExpanded}
           onToggleSidebar={handleToggleSidebar}
           hideToggle={hideContextSidebar}
         />
       )}
 
-      {/* TIER 2: 230px Contextual Shelf & Sub-tree Drawer (Artefact 3) */}
-      {!focusMode && !hideContextSidebar && (
-        <AdminContextSidebar expanded={sidebarExpanded} onOpenQuickAdd={handleOpenQuickAdd} />
+      {/* TIER 2: 230px Contextual Shelf & Sub-tree Drawer (Artefact 3) — docked on desktop */}
+      {!focusMode && !hideContextSidebar && !isCompact && (
+        <AdminContextSidebar
+          expanded={sidebarExpanded}
+          onOpenQuickAdd={handleOpenQuickAdd}
+          shelfCounts={shelfCounts}
+          syncState={syncState}
+        />
+      )}
+
+      {/* Phones: the same sidebar as an off-canvas drawer over the content, closed by default */}
+      {!focusMode && !hideContextSidebar && isCompact && drawerOpen && (
+        <div className='fixed inset-0 z-40 flex' role='dialog' aria-modal='true' aria-label='Section navigation'>
+          <button
+            type='button'
+            aria-label='Close navigation'
+            onClick={() => setDrawerOpen(false)}
+            className='absolute inset-0 bg-slate-950/40'
+          />
+          <div className='relative ml-[54px] h-full shadow-[8px_0_24px_rgba(15,23,42,0.18)]'>
+            <AdminContextSidebar
+              expanded
+              onOpenQuickAdd={handleOpenQuickAdd}
+              shelfCounts={shelfCounts}
+              syncState={syncState}
+            />
+          </div>
+        </div>
       )}
 
       {/* MAIN VIEWPORT CANVAS */}
@@ -120,7 +161,7 @@ export const AdminLayout = ({
         {!focusMode && !hideHeader && (
           <AdminHorizonHeader
             adminEmail={adminEmail}
-            onOpenCommandPalette={() => setPaletteOpen(true)}
+            onOpenCommandPalette={openAdminSearch}
             onOpenQuickAdd={handleOpenQuickAdd}
           />
         )}
@@ -129,15 +170,14 @@ export const AdminLayout = ({
         <main className='relative flex-1 overflow-y-auto bg-slate-50/80 dark:bg-slate-950/60'>{children}</main>
       </div>
 
-      {/* SPATIAL COMMAND PALETTE & 3D SWITCHER MODAL (Artefact 5: ⌘K) */}
-      <AdminSpatialPalette
-        isOpen={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        onOpenQuickAdd={handleOpenQuickAdd}
-      />
+      {/* Search (Ctrl/⌘ K, Alt 1/2/3): portals itself over the page */}
+      <AdminSpatialPalette onOpenQuickAdd={handleOpenQuickAdd} />
 
       {/* UNIFIED QUICK ADD MODAL */}
       <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
+
+      {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
+      {isBooksSection && <BookAiPanel />}
     </div>
   );
 };

@@ -29,8 +29,10 @@ import {
 import { LuSparkles } from 'react-icons/lu';
 import { getBookCoverSrc, BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBook, updatePersistedBook } from '@utils/books/bookApi';
-import BookAskAiModal from '@components/admin/BookAskAiModal';
+import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
+import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
+import StudyBookReader from '@components/admin/books/study/StudyBookReader';
 
 // ─── Inline editable text component ────────────────────────────────────────
 const InlineText = ({
@@ -63,7 +65,12 @@ const InlineText = ({
       e.preventDefault();
       commit();
     }
+    if (multiline && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      commit();
+    }
     if (e.key === 'Escape') {
+      e.stopPropagation();
       setDraft(value || '');
       setEditing(false);
     }
@@ -74,10 +81,11 @@ const InlineText = ({
       ref,
       autoFocus: true,
       value: draft,
+      'aria-label': placeholder,
       onChange: (e) => setDraft(e.target.value),
       onBlur: commit,
       onKeyDown: handleKeyDown,
-      className: `bg-neutral-950 border border-amber-500 rounded-lg px-2 py-1 text-inherit font-inherit leading-inherit focus:outline-none w-full resize-none ring-1 ring-amber-500/30 ${inputClassName}`
+      className: `bg-white text-slate-900 dark:bg-neutral-950 dark:text-neutral-100 border border-amber-500 rounded-lg px-2.5 py-1 font-inherit leading-inherit focus:outline-none w-full resize-none ring-1 ring-amber-500/30 ${inputClassName}`
     };
     return multiline ? (
       <textarea {...shared} rows={Math.max(3, (draft.match(/\n/g) || []).length + 2)} />
@@ -95,26 +103,30 @@ const InlineText = ({
         setDraft(value || '');
         setEditing(true);
       }}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && setEditing(true)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          setDraft(value || '');
+          setEditing(true);
+        }
+      }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)}
       onBlur={() => setHovered(false)}
-      style={{
-        cursor: 'text',
-        borderBottom: hovered ? '1.5px dashed #f59e0b' : '1.5px dashed transparent',
-        borderRadius: '2px',
-        paddingBottom: '1px',
-        transition: 'border-color 0.15s'
-      }}
-      className={`relative inline-flex items-start gap-1 rounded transition-colors ${hovered ? 'bg-amber-500/8' : ''} ${className}`}
+      className={`relative inline-flex items-start gap-1 rounded-sm pb-[1px] cursor-text border-b-[1.5px] border-dashed transition-colors ${
+        hovered ? 'border-amber-500 bg-amber-500/10' : 'border-transparent'
+      } ${className}`}
     >
-      <span className={!value ? 'italic text-neutral-500' : 'w-full block'}>
+      <span className={!value ? 'italic text-slate-500 dark:text-neutral-400' : 'flex-1 min-w-0'}>
         {value ? (renderValue ? renderValue(value) : value) : placeholder}
       </span>
-      {hovered && (
-        <FiEdit2 style={{ marginLeft: 4, marginTop: 2, flexShrink: 0, color: '#f59e0b', width: 11, height: 11 }} />
-      )}
+      <FiEdit2
+        aria-hidden='true'
+        className={`ml-1 mt-1 size-3 shrink-0 text-amber-500 transition-opacity ${
+          hovered ? 'opacity-100' : 'opacity-0 sm:opacity-0'
+        }`}
+      />
     </span>
   );
 };
@@ -125,7 +137,6 @@ const InlineTagList = ({ tags, onSave, placeholder = 'Add item...' }) => {
   const [draftTag, setDraftTag] = useState('');
   const [addingNew, setAddingNew] = useState(false);
   const [newTagDraft, setNewTagDraft] = useState('');
-  const [hoveredTag, setHoveredTag] = useState(null);
 
   const commitEdit = async (idx) => {
     if (draftTag.trim() === '') {
@@ -155,8 +166,9 @@ const InlineTagList = ({ tags, onSave, placeholder = 'Add item...' }) => {
       {tags.map((tag, i) =>
         editingIdx === i ? (
           <input
-            key={i}
+            key={`${i}-${tag}`}
             autoFocus
+            aria-label={`Edit tag ${tag}`}
             value={draftTag}
             onChange={(e) => setDraftTag(e.target.value)}
             onBlur={() => commitEdit(i)}
@@ -169,44 +181,37 @@ const InlineTagList = ({ tags, onSave, placeholder = 'Add item...' }) => {
                 setEditingIdx(null);
               }
             }}
-            className='rounded-xl bg-amber-500/20 border border-amber-500 px-3 py-1.5 text-xs font-medium text-amber-300 focus:outline-none w-32'
+            className='rounded-xl bg-amber-50 border border-amber-500 px-3 py-1.5 text-xs font-medium text-amber-900 dark:bg-amber-500/20 dark:text-amber-300 focus:outline-none w-36'
           />
         ) : (
-          <span
-            key={i}
-            className='inline-flex items-center gap-1 cursor-pointer'
-            onMouseEnter={() => setHoveredTag(i)}
-            onMouseLeave={() => setHoveredTag(null)}
-            onClick={() => {
-              setDraftTag(tag);
-              setEditingIdx(i);
-            }}
-          >
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium text-amber-300 transition-all ${hoveredTag === i ? 'bg-amber-500/20 border-amber-500/40' : 'bg-amber-500/10 border-amber-500/20'}`}
+          <div key={`${i}-${tag}`} className='group inline-flex items-center gap-1'>
+            <button
+              type='button'
+              onClick={() => {
+                setDraftTag(tag);
+                setEditingIdx(i);
+              }}
+              className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-900 hover:bg-amber-100 hover:border-amber-300 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300 dark:hover:bg-amber-500/20 dark:hover:border-amber-500/40 transition-all'
             >
-              <span className='size-1.5 rounded-full bg-amber-400' />
+              <span className='size-1.5 rounded-full bg-amber-500 dark:bg-amber-400' />
               {tag}
-            </span>
-            {hoveredTag === i && (
-              <button
-                type='button'
-                onClick={(e) => {
-                  e.stopPropagation();
-                  removeTag(i);
-                }}
-                className='ml-0.5 flex items-center justify-center size-4 rounded-full bg-rose-500/20 text-rose-400 hover:bg-rose-500/40'
-                title='Remove'
-              >
-                <FiX className='size-2.5' />
-              </button>
-            )}
-          </span>
+            </button>
+            <button
+              type='button'
+              onClick={() => removeTag(i)}
+              aria-label={`Remove ${tag}`}
+              className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity'
+              title='Remove'
+            >
+              <FiX className='size-3.5' />
+            </button>
+          </div>
         )
       )}
       {addingNew ? (
         <input
           autoFocus
+          aria-label={placeholder}
           value={newTagDraft}
           onChange={(e) => setNewTagDraft(e.target.value)}
           onBlur={commitNew}
@@ -221,13 +226,13 @@ const InlineTagList = ({ tags, onSave, placeholder = 'Add item...' }) => {
             }
           }}
           placeholder={placeholder}
-          className='rounded-xl bg-neutral-900 border border-amber-500/60 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500 w-40'
+          className='rounded-xl bg-white border border-amber-500/60 px-3 py-1.5 text-xs text-slate-900 dark:bg-neutral-900 dark:text-white focus:outline-none focus:border-amber-500 w-40'
         />
       ) : (
         <button
           type='button'
           onClick={() => setAddingNew(true)}
-          className='inline-flex items-center gap-1 rounded-xl border border-dashed border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-500 hover:border-amber-500/50 hover:text-amber-400 transition-colors'
+          className='inline-flex min-h-9 items-center gap-1 rounded-xl border border-dashed border-slate-300 px-3 py-1.5 text-xs text-slate-600 hover:border-amber-500/60 hover:text-amber-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-amber-500/50 dark:hover:text-amber-400 transition-colors'
         >
           <FiPlus className='size-3' /> Add
         </button>
@@ -261,6 +266,7 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
   };
 
   const removeQuote = async (idx) => {
+    setEditingIdx(null);
     await onSave(quotes.filter((_, i) => i !== idx));
   };
 
@@ -268,10 +274,14 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
     <div className='space-y-3'>
       {quotes.map((quote, idx) =>
         editingIdx === idx ? (
-          <div key={idx} className='rounded-xl border border-amber-500/50 bg-neutral-950 p-3'>
+          <div
+            key={`${idx}-${quote.slice(0, 20)}`}
+            className='rounded-xl border border-amber-500/50 bg-white dark:bg-neutral-950 p-3'
+          >
             <textarea
               autoFocus
               rows={3}
+              aria-label='Edit quote'
               value={draftQuote}
               onChange={(e) => setDraftQuote(e.target.value)}
               onBlur={() => commitEdit(idx)}
@@ -280,20 +290,26 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
                   setEditingIdx(null);
                 }
               }}
-              className='w-full bg-transparent font-serif text-sm italic text-neutral-200 leading-relaxed focus:outline-none resize-none'
+              className='w-full bg-transparent font-serif text-sm italic text-slate-800 dark:text-neutral-200 leading-relaxed focus:outline-none resize-none'
             />
-            <div className='mt-2 flex justify-end gap-2'>
+            <div className='mt-2 flex justify-end gap-3'>
               <button
                 type='button'
-                onClick={() => removeQuote(idx)}
-                className='text-xs text-rose-400 hover:text-rose-300'
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  removeQuote(idx);
+                }}
+                className='min-h-8 px-2 text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300'
               >
                 Remove
               </button>
               <button
                 type='button'
-                onMouseDown={() => commitEdit(idx)}
-                className='text-xs text-amber-400 hover:text-amber-300'
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  commitEdit(idx);
+                }}
+                className='min-h-8 px-2 text-xs font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300'
               >
                 Save
               </button>
@@ -301,29 +317,41 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
           </div>
         ) : (
           <div
-            key={idx}
-            className='group relative cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950/80 p-4 transition-all hover:border-amber-500/40 hover:bg-neutral-950'
+            key={`${idx}-${quote.slice(0, 20)}`}
+            role='button'
+            tabIndex={0}
+            className='group relative cursor-pointer rounded-xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950/80 p-4 transition-all hover:border-amber-500/40 hover:bg-slate-50 dark:hover:bg-neutral-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500'
             onClick={() => {
               setDraftQuote(quote);
               setEditingIdx(idx);
             }}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                setDraftQuote(quote);
+                setEditingIdx(idx);
+              }
+            }}
           >
-            <p className='font-serif text-sm sm:text-base italic text-neutral-200 leading-relaxed'>
+            <p className='font-serif text-sm sm:text-base italic text-slate-800 dark:text-neutral-200 leading-relaxed'>
               &ldquo;{quote}&rdquo;
             </p>
-            <div className='mt-2 flex items-center justify-between text-xs text-neutral-500'>
-              <span className='text-[11px] font-medium text-amber-400/80'>&mdash; {author}</span>
+            <div className='mt-2 flex items-center justify-between text-xs text-slate-500 dark:text-neutral-400'>
+              <span className='text-[11px] font-medium text-amber-700 dark:text-amber-400/90'>
+                {author ? <>&mdash; {author}</> : ''}
+              </span>
               <div className='flex items-center gap-3'>
-                <span className='inline-flex items-center gap-1 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 text-neutral-400'>
+                <span className='inline-flex items-center gap-1 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 text-slate-500 dark:text-neutral-400'>
                   <FiEdit2 className='size-3' /> Edit
                 </span>
                 <button
                   type='button'
+                  aria-label='Copy quote'
                   onClick={(e) => {
                     e.stopPropagation();
                     onCopy(quote, idx);
                   }}
-                  className='inline-flex items-center gap-1 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 hover:text-amber-400'
+                  className='inline-flex min-h-8 items-center gap-1 px-1.5 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:text-amber-700 dark:hover:text-amber-400'
                 >
                   <FiCopy className='size-3' />
                   {copiedQuote === idx ? 'Copied!' : 'Copy'}
@@ -334,10 +362,11 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
         )
       )}
       {addingNew ? (
-        <div className='rounded-xl border border-amber-500/50 bg-neutral-950 p-3'>
+        <div className='rounded-xl border border-amber-500/50 bg-white dark:bg-neutral-950 p-3'>
           <textarea
             autoFocus
             rows={3}
+            aria-label='New quote'
             value={newQuoteDraft}
             onChange={(e) => setNewQuoteDraft(e.target.value)}
             onBlur={commitNew}
@@ -348,14 +377,37 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
               }
             }}
             placeholder='Type a notable quote...'
-            className='w-full bg-transparent font-serif text-sm italic text-neutral-200 placeholder:text-neutral-600 leading-relaxed focus:outline-none resize-none'
+            className='w-full bg-transparent font-serif text-sm italic text-slate-800 dark:text-neutral-200 placeholder:text-slate-400 dark:placeholder:text-neutral-500 leading-relaxed focus:outline-none resize-none'
           />
+          <div className='mt-2 flex justify-end gap-3'>
+            <button
+              type='button'
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setAddingNew(false);
+                setNewQuoteDraft('');
+              }}
+              className='min-h-8 px-2 text-xs text-slate-500 hover:text-slate-700 dark:text-neutral-400 dark:hover:text-neutral-200'
+            >
+              Cancel
+            </button>
+            <button
+              type='button'
+              onMouseDown={(e) => {
+                e.preventDefault();
+                commitNew();
+              }}
+              className='min-h-8 px-2 text-xs font-semibold text-amber-700 hover:text-amber-800 dark:text-amber-400 dark:hover:text-amber-300'
+            >
+              Save
+            </button>
+          </div>
         </div>
       ) : (
         <button
           type='button'
           onClick={() => setAddingNew(true)}
-          className='inline-flex items-center gap-1.5 rounded-xl border border-dashed border-neutral-700 px-3 py-2 text-xs text-neutral-500 hover:border-amber-500/50 hover:text-amber-400 transition-colors'
+          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-600 hover:border-amber-500/60 hover:text-amber-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-amber-500/50 dark:hover:text-amber-400 transition-colors'
         >
           <FiPlus className='size-3' /> Add Quote
         </button>
@@ -364,64 +416,48 @@ const InlineQuoteList = ({ quotes, onSave, author, copiedQuote, onCopy }) => {
   );
 };
 
-// ─── Audience card (needs own hover state) ──────────────────────────────────
-const AudienceCard = ({ audience, idx, onSave, onRemove }) => {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className='flex items-start gap-2.5 rounded-xl bg-neutral-950/60 border border-neutral-800/70 p-3 text-xs text-neutral-300 hover:border-cyan-500/30 transition-colors'
-    >
-      <div className='mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-cyan-500/10 text-cyan-400 font-bold'>
-        ✓
-      </div>
-      <InlineText
-        value={audience}
-        onSave={onSave}
-        className='leading-tight flex-1'
-        placeholder='Audience description...'
-      />
-      {hovered && (
-        <button
-          type='button'
-          onClick={onRemove}
-          className='flex items-center justify-center size-4 rounded-full bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 shrink-0'
-          title='Remove'
-        >
-          <FiX className='size-2.5' />
-        </button>
-      )}
+// ─── Audience card ──────────────────────────────────────────────────────────
+const AudienceCard = ({ audience, onSave, onRemove }) => (
+  <div className='group flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200 dark:bg-neutral-950/60 dark:border-neutral-800/70 p-3 text-xs text-slate-700 dark:text-neutral-300 hover:border-emerald-500/40 transition-colors'>
+    <div className='mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-bold'>
+      ✓
     </div>
-  );
-};
+    <InlineText
+      value={audience}
+      onSave={onSave}
+      className='leading-tight flex-1'
+      placeholder='Audience description...'
+    />
+    <button
+      type='button'
+      onClick={onRemove}
+      aria-label={`Remove ${audience || 'audience entry'}`}
+      className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0'
+      title='Remove'
+    >
+      <FiX className='size-3.5' />
+    </button>
+  </div>
+);
 
-// ─── Similar book card (needs own hover state) ───────────────────────────────
-const SimilarBookCard = ({ title, idx, onSave, onRemove }) => {
-  const [hovered, setHovered] = useState(false);
-  return (
-    <div
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-      className='flex items-center gap-3 rounded-xl bg-neutral-950/70 border border-neutral-800/80 p-3 text-xs text-neutral-200 hover:border-neutral-700 transition-colors'
-    >
-      <div className='flex size-7 shrink-0 items-center justify-center rounded-lg bg-neutral-900 text-amber-400 font-bold border border-neutral-800'>
-        {idx + 1}
-      </div>
-      <InlineText value={title} onSave={onSave} className='font-medium flex-1' placeholder='Book title...' />
-      {hovered && (
-        <button
-          type='button'
-          onClick={onRemove}
-          className='flex items-center justify-center size-4 rounded-full bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 shrink-0'
-          title='Remove'
-        >
-          <FiX className='size-2.5' />
-        </button>
-      )}
+// ─── Similar book card ──────────────────────────────────────────────────────
+const SimilarBookCard = ({ title, idx, onSave, onRemove }) => (
+  <div className='group flex items-center gap-3 rounded-xl bg-slate-50 border border-slate-200 dark:bg-neutral-950/70 dark:border-neutral-800/80 p-3 text-xs text-slate-800 dark:text-neutral-200 hover:border-slate-300 dark:hover:border-neutral-700 transition-colors'>
+    <div className='flex size-7 shrink-0 items-center justify-center rounded-lg bg-white text-amber-600 dark:bg-neutral-900 dark:text-amber-400 font-bold border border-slate-200 dark:border-neutral-800'>
+      {idx + 1}
     </div>
-  );
-};
+    <InlineText value={title} onSave={onSave} className='font-medium flex-1' placeholder='Book title...' />
+    <button
+      type='button'
+      onClick={onRemove}
+      aria-label={`Remove ${title || 'similar book'}`}
+      className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0'
+      title='Remove'
+    >
+      <FiX className='size-3.5' />
+    </button>
+  </div>
+);
 
 // ─── Main page ───────────────────────────────────────────────────────────────
 const BookDetailPage = ({ adminEmail }) => {
@@ -433,14 +469,61 @@ const BookDetailPage = ({ adminEmail }) => {
   const [currentPageInput, setCurrentPageInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
+  const [savingNotes, setSavingNotes] = useState(false);
   const [copiedQuote, setCopiedQuote] = useState(null);
   const [saveError, setSaveError] = useState('');
   const [saveFlash, setSaveFlash] = useState(false);
-  const [askAiOpen, setAskAiOpen] = useState(false);
+  const [coverError, setCoverError] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingBook, setDeletingBook] = useState(false);
+  const [addingAudience, setAddingAudience] = useState(false);
+  const [newAudienceDraft, setNewAudienceDraft] = useState('');
+  const [addingSimilar, setAddingSimilar] = useState(false);
+  const [newSimilarDraft, setNewSimilarDraft] = useState('');
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
+
+  const flashTimerRef = useRef(null);
+  const notesTimerRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      if (notesTimerRef.current) clearTimeout(notesTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  // The book assistant's agent loop runs server-side, so it writes straight
+  // to Supabase without going through this page's own setBook -- without
+  // this, an AI-made edit wouldn't show up here until a manual reload.
+  useEffect(() => {
+    const onBookAiChanged = (e) => {
+      const { book: updated, deletedId } = e.detail || {};
+      if (deletedId && deletedId === bookId) {
+        router.push('/admin/books');
+        return;
+      }
+      if (updated && updated.id === bookId) {
+        setBook((prev) => {
+          setNotesInput((currNotes) => (currNotes === (prev?.notes || '') ? updated.notes || '' : currNotes));
+          return updated;
+        });
+      }
+    };
+    window.addEventListener(BOOK_AI_CHANGED_EVENT, onBookAiChanged);
+    return () => window.removeEventListener(BOOK_AI_CHANGED_EVENT, onBookAiChanged);
+  }, [bookId, router]);
 
   useEffect(() => {
     if (!bookId) return;
     let cancelled = false;
+    setLoading(true);
+    setBook(null);
+    setSaveError('');
+    setNotesSaved(false);
+    setCoverError(false);
+    setConfirmDeleteOpen(false);
     const loadBook = async () => {
       try {
         const found = await fetchBook(String(bookId));
@@ -460,15 +543,31 @@ const BookDetailPage = ({ adminEmail }) => {
     };
   }, [bookId]);
 
-  const flashSaved = () => {
+  useEffect(() => {
+    setCoverError(false);
+  }, [book?.coverUrl, book?.coverLocalPath, book?.coverImage]);
+
+  useEffect(() => {
+    if (!confirmDeleteOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !deletingBook) setConfirmDeleteOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteOpen, deletingBook]);
+
+  const flashSaved = useCallback(() => {
     setSaveFlash(true);
-    setTimeout(() => setSaveFlash(false), 1800);
-  };
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = setTimeout(() => setSaveFlash(false), 1800);
+  }, []);
 
   const handleFieldSave = useCallback(
-    async (field, value) => {
-      if (!book) return;
-      const updated = await updatePersistedBook(book.id, { [field]: value }).catch((err) => {
+    async (fieldOrUpdates, value) => {
+      if (!book?.id) return;
+      setSaveError('');
+      const updates = typeof fieldOrUpdates === 'object' ? fieldOrUpdates : { [fieldOrUpdates]: value };
+      const updated = await updatePersistedBook(book.id, updates).catch((err) => {
         setSaveError(err.message);
         return null;
       });
@@ -477,12 +576,13 @@ const BookDetailPage = ({ adminEmail }) => {
         flashSaved();
       }
     },
-    [book]
+    [book, flashSaved]
   );
 
   const handleArrayFieldSave = useCallback(
     async (field, arr) => {
-      if (!book) return;
+      if (!book?.id) return;
+      setSaveError('');
       const updates = { [field]: arr };
       if (field === 'notableQuotes') updates.quotes = arr;
       if (field === 'quotes') updates.notableQuotes = arr;
@@ -495,11 +595,12 @@ const BookDetailPage = ({ adminEmail }) => {
         flashSaved();
       }
     },
-    [book]
+    [book, flashSaved]
   );
 
   const handleUpdateProgress = async (newPageVal) => {
     if (!book) return;
+    setSaveError('');
     const totalPgs = book.pages || book.totalPages || 300;
     const pages = Math.max(0, Math.min(totalPgs, Number(newPageVal) || 0));
     const updated = await updatePersistedBook(book.id, { currentPage: pages }).catch((error) => {
@@ -509,29 +610,40 @@ const BookDetailPage = ({ adminEmail }) => {
     if (updated) {
       setBook(updated);
       setCurrentPageInput(String(pages));
+      flashSaved();
     }
   };
 
   const handleUpdateRating = async (newRating) => {
     if (!book) return;
-    const updated = await updatePersistedBook(book.id, { rating: newRating }).catch((error) => {
+    setSaveError('');
+    const nextRating = book.rating === newRating ? 0 : newRating;
+    const updated = await updatePersistedBook(book.id, { rating: nextRating }).catch((error) => {
       setSaveError(error.message);
       return null;
     });
-    if (updated) setBook(updated);
+    if (updated) {
+      setBook(updated);
+      flashSaved();
+    }
   };
 
   const handleUpdateShelf = async (newShelf) => {
     if (!book) return;
+    setSaveError('');
     const updated = await updatePersistedBook(book.id, { shelf: newShelf }).catch((error) => {
       setSaveError(error.message);
       return null;
     });
-    if (updated) setBook(updated);
+    if (updated) {
+      setBook(updated);
+      flashSaved();
+    }
   };
 
   const handleUpdateStatus = async (newStatus) => {
     if (!book) return;
+    setSaveError('');
     const totalPgs = book.pages || book.totalPages || 300;
     const updates = { status: newStatus };
     if (newStatus === 'completed' && (book.currentPage || 0) < totalPgs) {
@@ -542,43 +654,55 @@ const BookDetailPage = ({ adminEmail }) => {
       setSaveError(error.message);
       return null;
     });
-    if (updated) setBook(updated);
+    if (updated) {
+      setBook(updated);
+      flashSaved();
+    }
   };
 
   const handleSaveNotes = async () => {
-    if (!book) return;
-    const updated = await updatePersistedBook(book.id, { notes: notesInput }).catch((error) => {
-      setSaveError(error.message);
-      return null;
-    });
-    if (updated) {
+    if (!book || savingNotes) return;
+    setSaveError('');
+    setSavingNotes(true);
+    try {
+      const updated = await updatePersistedBook(book.id, { notes: notesInput });
       setBook(updated);
       setNotesSaved(true);
-      setTimeout(() => setNotesSaved(false), 2500);
+      if (notesTimerRef.current) clearTimeout(notesTimerRef.current);
+      notesTimerRef.current = setTimeout(() => setNotesSaved(false), 2500);
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSavingNotes(false);
     }
   };
 
   const handleCopyQuote = (quoteText, index) => {
-    if (navigator?.clipboard) {
-      navigator.clipboard
-        .writeText(quoteText)
-        .then(() => {
-          setCopiedQuote(index);
-          setTimeout(() => setCopiedQuote(null), 2000);
-        })
-        .catch(() => setSaveError('Could not copy the quote.'));
+    if (!navigator?.clipboard) {
+      setSaveError('Clipboard access is unavailable in this browser.');
+      return;
     }
+    navigator.clipboard
+      .writeText(quoteText)
+      .then(() => {
+        setCopiedQuote(index);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedQuote(null), 2000);
+      })
+      .catch(() => setSaveError('Could not copy the quote.'));
   };
 
   const handleDeleteBook = async () => {
-    if (!book) return;
-    if (window.confirm(`Are you sure you want to remove "${book.title}" from your personal library?`)) {
-      try {
-        await deletePersistedBook(book.id);
-        router.push('/admin/books');
-      } catch (error) {
-        setSaveError(error.message);
-      }
+    if (!book || deletingBook) return;
+    setDeletingBook(true);
+    setSaveError('');
+    try {
+      await deletePersistedBook(book.id);
+      router.push('/admin/books');
+    } catch (error) {
+      setSaveError(error.message);
+      setDeletingBook(false);
+      setConfirmDeleteOpen(false);
     }
   };
 
@@ -587,8 +711,8 @@ const BookDetailPage = ({ adminEmail }) => {
       <AdminLayout adminEmail={adminEmail} activeNav='books'>
         <div className='flex min-h-[60vh] items-center justify-center'>
           <div className='flex flex-col items-center gap-3'>
-            <div className='size-8 animate-spin rounded-full border-2 border-amber-500 border-t-transparent' />
-            <p className='text-sm text-neutral-400'>Loading literary dossier...</p>
+            <div className='size-8 animate-spin motion-reduce:animate-none rounded-full border-2 border-amber-500 border-t-transparent' />
+            <p className='text-sm text-slate-600 dark:text-neutral-400'>Loading book record…</p>
           </div>
         </div>
       </AdminLayout>
@@ -598,24 +722,24 @@ const BookDetailPage = ({ adminEmail }) => {
   if (!book) {
     return (
       <AdminLayout adminEmail={adminEmail} activeNav='books'>
-        <div className='mx-auto max-w-xl py-24 text-center'>
-          <div className='mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400'>
+        <div className='mx-auto max-w-xl px-4 py-24 text-center'>
+          <div className='mx-auto mb-4 flex size-14 items-center justify-center rounded-2xl bg-white border border-slate-200 text-slate-500 dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-400'>
             <FiBookOpen className='size-7' />
           </div>
-          <h1 className='text-xl font-bold text-neutral-100'>
+          <h1 className='text-xl font-bold text-slate-900 dark:text-neutral-100'>
             {saveError ? 'Could not load book record' : 'Book Record Not Found'}
           </h1>
-          <p className='mt-2 text-sm text-neutral-400'>
+          <p className='mt-2 text-sm text-slate-600 dark:text-neutral-400'>
             {saveError || (
               <>
-                The book record with ID <code className='text-amber-400'>{bookId}</code> could not be located in your
-                library.
+                The book record with ID <code className='text-amber-600 dark:text-amber-400'>{bookId}</code> could not
+                be located in your library.
               </>
             )}
           </p>
           <Link
             href='/admin/books'
-            className='mt-6 inline-flex items-center gap-2 rounded-xl bg-neutral-800 px-4 py-2 text-sm font-semibold text-neutral-200 hover:bg-neutral-700'
+            className='mt-6 inline-flex min-h-10 items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
           >
             <FiArrowLeft className='size-4' /> Return to Library
           </Link>
@@ -625,594 +749,720 @@ const BookDetailPage = ({ adminEmail }) => {
   }
 
   const coverSrc = getBookCoverSrc(book);
-  const totalPages = book.pages || book.totalPages || 300;
+  const rawTotalPages = book.pages || book.totalPages || null;
+  const totalPages = rawTotalPages || 300;
   const progressPercent = Math.min(100, Math.round(((book.currentPage || 0) / totalPages) * 100));
   const currentShelfDef = BOOK_SHELVES.find((s) => s.id === book.shelf) || BOOK_SHELVES[1];
   const quotes = book.notableQuotes || book.quotes || [];
+  const notesDirty = notesInput !== (book.notes || '');
 
   return (
-    <AdminLayout adminEmail={adminEmail} activeNav='books'>
-      <Head>
-        <title>{book.title} | Book Dossier &amp; Studio</title>
-      </Head>
+    <BookAiProvider focusedBook={book}>
+      <AdminLayout adminEmail={adminEmail} activeNav='books'>
+        <Head>
+          <title>{book.title} | Book Record</title>
+        </Head>
 
-      <div className='mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8'>
-        {saveError && (
-          <div
-            role='alert'
-            className='mb-4 rounded-xl border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-200'
-          >
-            {saveError}
-          </div>
-        )}
-
-        {/* Navigation Breadcrumb Bar */}
-        <div className='mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-neutral-800/80 pb-4'>
-          <div className='flex items-center gap-3'>
-            <Link
-              href='/admin/books'
-              className='group inline-flex items-center gap-2 rounded-xl bg-neutral-900 border border-neutral-800 px-3.5 py-1.5 text-xs font-semibold text-neutral-300 transition-colors hover:border-neutral-700 hover:text-white'
+        <div className='mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8'>
+          {saveError && (
+            <div
+              role='alert'
+              className='mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
             >
-              <FiArrowLeft className='size-3.5 transition-transform group-hover:-translate-x-0.5' />
-              <span>Back to Library</span>
-            </Link>
-            <span className='text-xs text-neutral-600'>/</span>
-            <span className='inline-flex items-center gap-1.5 rounded-lg bg-neutral-900/60 px-2.5 py-1 text-xs font-medium text-neutral-400'>
-              <FiLayers className='size-3 text-amber-500' />
-              {currentShelfDef.label}
-            </span>
-          </div>
-
-          <div className='flex items-center gap-3'>
-            <span
-              className={`inline-flex items-center gap-1 text-xs font-medium transition-all duration-300 ${saveFlash ? 'text-emerald-400 opacity-100' : 'opacity-0 pointer-events-none'}`}
-            >
-              <FiCheck className='size-3.5' /> Saved
-            </span>
-            <button
-              type='button'
-              onClick={() => setAskAiOpen(true)}
-              className='inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-500 hover:to-purple-500 text-white font-bold px-3.5 py-1.5 text-xs shadow-md shadow-indigo-600/30 transition active:scale-95 font-sans'
-              title='Ask questions in context of this book'
-            >
-              <LuSparkles className='size-3.5 text-amber-300 animate-pulse' />
-              <span>Ask AI</span>
-            </button>
-            <span className='text-xs text-neutral-500 italic hidden sm:block'>Click any text to edit inline</span>
-            <button
-              type='button'
-              onClick={handleDeleteBook}
-              className='inline-flex items-center gap-1.5 rounded-xl bg-neutral-900 border border-neutral-800 px-3.5 py-1.5 text-xs font-semibold text-rose-400 transition-colors hover:border-rose-500/50 hover:bg-rose-500/10'
-            >
-              <FiTrash2 className='size-3.5' />
-              <span>Delete</span>
-            </button>
-          </div>
-        </div>
-
-        {/* 2-Column Workstation Layout */}
-        <div className='grid grid-cols-1 gap-8 lg:grid-cols-12'>
-          {/* ================= LEFT COLUMN ================= */}
-          <div className='lg:col-span-4 lg:sticky lg:top-24 space-y-6 self-start'>
-            {/* 3D Book Cover Card */}
-            <div className='relative flex flex-col items-center justify-center rounded-3xl border border-neutral-800/80 bg-gradient-to-b from-neutral-900/90 via-neutral-900/50 to-neutral-950 p-8 shadow-2xl backdrop-blur-xl'>
-              <div className='group relative perspective-1000'>
-                {coverSrc ? (
-                  <div className='relative overflow-hidden rounded-xl shadow-2xl transition-transform duration-500 group-hover:scale-[1.02] group-hover:-rotate-1'>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={coverSrc}
-                      alt={book.title}
-                      className='max-h-[380px] w-auto max-w-full rounded-xl object-contain shadow-2xl ring-1 ring-white/10'
-                      onError={(e) => {
-                        e.currentTarget.style.display = 'none';
-                      }}
-                    />
-                    <div className='pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-tr from-black/40 via-transparent to-white/10' />
-                  </div>
-                ) : (
-                  <div
-                    className={`flex h-[340px] w-[230px] flex-col justify-between rounded-xl bg-gradient-to-br ${book.coverColor || 'from-amber-700 to-indigo-950'} p-6 shadow-2xl ring-1 ring-white/10`}
-                  >
-                    <div>
-                      <span className='rounded bg-black/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-300'>
-                        {book.genre || 'Hardcover'}
-                      </span>
-                      <h3 className='mt-4 font-serif text-lg font-bold leading-snug text-white'>{book.title}</h3>
-                      <p className='mt-1 text-xs text-white/70'>{book.author}</p>
-                    </div>
-                    <div className='flex items-center justify-between border-t border-white/20 pt-4 text-[10px] text-white/60'>
-                      <span>{book.publishedYear}</span>
-                      <span>{totalPages} Pages</span>
-                    </div>
-                  </div>
-                )}
-                <div className='pointer-events-none -bottom-4 mx-auto h-4 w-3/4 rounded-full bg-amber-500/10 blur-xl' />
-              </div>
-
-              {/* Cover path — inline editable */}
-              <div className='mt-4 w-full'>
-                <p className='mb-1 text-[10px] uppercase tracking-wider text-neutral-500'>Cover URL / Local Path</p>
-                <InlineText
-                  value={book.coverLocalPath || book.coverUrl || ''}
-                  placeholder='Set cover path or URL...'
-                  onSave={async (v) => {
-                    const isUrl = v.startsWith('http');
-                    await handleFieldSave(isUrl ? 'coverUrl' : 'coverLocalPath', v);
-                  }}
-                  className='w-full text-[11px] font-sans text-neutral-400 block'
-                  inputClassName='font-sans text-[11px]'
-                />
-              </div>
-
-              {/* Status capsule */}
-              <div className='mt-4 flex items-center gap-2'>
-                {book.status === 'completed' && (
-                  <span className='inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-xs font-semibold text-emerald-400'>
-                    <FiCheckCircle className='size-3.5' /> Completed
-                  </span>
-                )}
-                {book.status === 'reading' && (
-                  <span className='inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-3 py-1 text-xs font-semibold text-amber-400'>
-                    <FiBookOpen className='size-3.5 animate-pulse' /> Currently Reading ({progressPercent}%)
-                  </span>
-                )}
-                {book.status === 'wishlist' && (
-                  <span className='inline-flex items-center gap-1.5 rounded-full bg-purple-500/10 border border-purple-500/30 px-3 py-1 text-xs font-semibold text-purple-300'>
-                    <FiClock className='size-3.5' /> Queued on Wishlist
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Reading Telemetry */}
-            <div className='rounded-2xl border border-neutral-800 bg-neutral-900/70 p-5 shadow-lg backdrop-blur-md'>
-              <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-400'>Reading Tracker</h2>
-
-              {/* Status Switcher */}
-              <div className='mt-3 grid grid-cols-3 gap-1 rounded-xl bg-neutral-950 p-1 border border-neutral-800/80'>
-                {['reading', 'completed', 'wishlist'].map((s) => (
-                  <button
-                    key={s}
-                    type='button'
-                    onClick={() => handleUpdateStatus(s)}
-                    className={`rounded-lg py-1.5 text-xs font-medium transition-colors capitalize ${
-                      book.status === s
-                        ? s === 'reading'
-                          ? 'bg-amber-500 text-neutral-950 font-bold shadow'
-                          : s === 'completed'
-                            ? 'bg-emerald-500 text-neutral-950 font-bold shadow'
-                            : 'bg-purple-500 text-neutral-950 font-bold shadow'
-                        : 'text-neutral-400 hover:text-white'
-                    }`}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
-
-              {/* Progress */}
-              <div className='mt-5 space-y-2'>
-                <div className='flex items-center justify-between text-xs text-neutral-400'>
-                  <span>Page Progress</span>
-                  <div className='flex items-center gap-1.5 font-sans text-neutral-200'>
-                    <input
-                      type='number'
-                      min='0'
-                      max={totalPages}
-                      value={currentPageInput}
-                      onChange={(e) => setCurrentPageInput(e.target.value)}
-                      onBlur={() => handleUpdateProgress(currentPageInput)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleUpdateProgress(currentPageInput)}
-                      className='w-14 rounded bg-neutral-950 px-1.5 py-0.5 text-center text-xs font-bold text-amber-400 border border-neutral-700 focus:border-amber-500 focus:outline-none'
-                    />
-                    <span>
-                      / {totalPages} ({progressPercent}%)
-                    </span>
-                  </div>
-                </div>
-                <div className='relative h-2 w-full overflow-hidden rounded-full bg-neutral-950 border border-neutral-800'>
-                  <div
-                    className='h-full bg-gradient-to-r from-amber-500 to-amber-400 transition-all duration-300'
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-                <input
-                  type='range'
-                  min='0'
-                  max={totalPages}
-                  value={book.currentPage || 0}
-                  onChange={(e) => handleUpdateProgress(e.target.value)}
-                  className='w-full accent-amber-500 cursor-pointer'
-                />
-              </div>
-
-              {/* Star Rating */}
-              <div className='mt-5 border-t border-neutral-800/80 pt-4'>
-                <div className='flex items-center justify-between'>
-                  <span className='text-xs text-neutral-400'>Personal Rating</span>
-                  <div className='flex items-center gap-1'>
-                    {[1, 2, 3, 4, 5].map((star) => (
-                      <button
-                        key={star}
-                        type='button'
-                        onClick={() => handleUpdateRating(star)}
-                        className='p-0.5 transition-transform hover:scale-125'
-                        title={`Rate ${star} star`}
-                      >
-                        <FiStar
-                          className={`size-4 ${
-                            star <= (book.rating || 0)
-                              ? 'fill-amber-400 text-amber-400'
-                              : 'text-neutral-600 hover:text-neutral-400'
-                          }`}
-                        />
-                      </button>
-                    ))}
-                    <span className='ml-1 font-sans text-xs font-bold text-amber-400'>
-                      {(book.rating || 0).toFixed(1)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Shelf */}
-              <div className='mt-4 border-t border-neutral-800/80 pt-4'>
-                <label className='block text-xs text-neutral-400 mb-1.5'>Assigned Shelf</label>
-                <select
-                  value={book.shelf || 'technical'}
-                  onChange={(e) => handleUpdateShelf(e.target.value)}
-                  className='w-full rounded-xl bg-neutral-950 px-3 py-2 text-xs font-semibold text-neutral-200 border border-neutral-800 focus:border-amber-500 focus:outline-none'
-                >
-                  {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* ================= RIGHT COLUMN ================= */}
-          <div className='lg:col-span-8 space-y-8'>
-            {/* Header: Title, Author */}
-            <div className='space-y-4'>
-              <div>
-                <h1 className='font-serif text-3xl sm:text-4xl font-extrabold tracking-tight text-neutral-100'>
-                  <InlineText
-                    value={book.title}
-                    onSave={(v) => handleFieldSave('title', v)}
-                    className='w-full'
-                    inputClassName='font-serif text-3xl font-extrabold tracking-tight'
-                    placeholder='Book title...'
-                  />
-                </h1>
-                <p className='mt-2 text-base sm:text-lg text-neutral-400 font-medium flex flex-wrap items-center gap-1'>
-                  <span>by</span>
-                  <InlineText
-                    value={book.author}
-                    onSave={(v) => handleFieldSave('author', v)}
-                    className='text-amber-400 font-semibold'
-                    placeholder='Author name...'
-                  />
-                  <span className='text-neutral-500'>(</span>
-                  <InlineText
-                    value={String(book.publishedYear || '')}
-                    onSave={(v) => handleFieldSave('publishedYear', Number(v) || book.publishedYear)}
-                    className='text-neutral-500 font-sans text-sm'
-                    inputClassName='w-16 text-center'
-                    placeholder='Year'
-                  />
-                  <span className='text-neutral-500'>)</span>
-                </p>
-              </div>
-
-              {/* Metadata Pills */}
-              <div className='flex flex-wrap items-center gap-2 pt-2'>
-                <span className='inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-3 py-1 text-xs font-medium text-neutral-300'>
-                  <FiGlobe className='size-3 text-cyan-400 shrink-0' />
-                  <InlineText
-                    value={book.language}
-                    onSave={(v) => handleFieldSave('language', v)}
-                    placeholder='Language'
-                    className='text-neutral-300'
-                    inputClassName='w-20'
-                  />
-                </span>
-                <span className='inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-3 py-1 text-xs font-medium text-neutral-300'>
-                  <FiTag className='size-3 text-amber-400 shrink-0' />
-                  <InlineText
-                    value={book.genre}
-                    onSave={(v) => handleFieldSave('genre', v)}
-                    placeholder='Genre'
-                    className='text-neutral-300'
-                    inputClassName='w-24'
-                  />
-                </span>
-                <span className='inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-3 py-1 text-xs font-medium text-neutral-300'>
-                  <FiLayers className='size-3 text-emerald-400 shrink-0' />
-                  <InlineText
-                    value={String(totalPages)}
-                    onSave={(v) => {
-                      const p = Number(v) || totalPages;
-                      handleFieldSave('pages', p);
-                      handleFieldSave('totalPages', p);
-                    }}
-                    placeholder='Pages'
-                    className='text-neutral-300'
-                    inputClassName='w-14 text-center'
-                  />
-                  <span className='text-neutral-400'>Pages</span>
-                </span>
-                <span className='inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-3 py-1 text-xs font-medium'>
-                  <span className='text-neutral-400'>Publisher:</span>
-                  <InlineText
-                    value={book.publisher || ''}
-                    onSave={(v) => handleFieldSave('publisher', v)}
-                    placeholder='Add publisher...'
-                    className='text-neutral-200'
-                    inputClassName='w-32'
-                  />
-                </span>
-                <span className='inline-flex items-center gap-1.5 rounded-full bg-neutral-900 border border-neutral-800 px-3 py-1 text-xs font-sans'>
-                  <span className='text-neutral-400'>ISBN:</span>
-                  <InlineText
-                    value={book.isbn13 || ''}
-                    onSave={(v) => handleFieldSave('isbn13', v)}
-                    placeholder='Add ISBN-13...'
-                    className='text-neutral-300'
-                    inputClassName='w-32 font-sans'
-                  />
-                </span>
-              </div>
-            </div>
-
-            {/* Description */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm backdrop-blur-sm'>
-              <h2 className='text-xs font-bold uppercase tracking-wider text-amber-500 mb-3'>
-                Synopsis &amp; Editorial Overview
-              </h2>
-              <InlineText
-                value={book.description || ''}
-                onSave={(v) => handleFieldSave('description', v)}
-                multiline
-                placeholder='Click to add a synopsis or editorial overview...'
-                className='w-full text-sm leading-relaxed text-neutral-300 sm:text-base font-normal block'
-                inputClassName='text-sm sm:text-base font-normal leading-relaxed'
-              />
-            </div>
-
-            {/* Why Read & Core Value Proposition */}
-            <div className='rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-gradient-to-br from-indigo-50/70 via-purple-50/40 to-transparent dark:from-indigo-500/10 dark:via-purple-500/5 dark:to-neutral-900/50 p-6 shadow-sm backdrop-blur-sm'>
-              <div className='flex items-center justify-between mb-3'>
-                <h2 className='text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 flex items-center gap-2'>
-                  <FiAward className='size-3.5 text-indigo-500 dark:text-indigo-400' />
-                  Why Read &amp; Core Value Proposition
-                </h2>
-              </div>
-              <InlineText
-                value={book.whyRead || book.notes || ''}
-                onSave={(v) => handleFieldSave('whyRead', v)}
-                multiline
-                renderValue={(val) => <WhyReadContent text={val} />}
-                placeholder='Why should one read this book, what value does it deliver, and is it really worth reading?...'
-                className='w-full text-sm leading-relaxed text-slate-800 dark:text-neutral-200 sm:text-base font-normal block'
-                inputClassName='text-sm sm:text-base font-normal leading-relaxed'
-              />
-            </div>
-
-            {/* Interactive Ask AI Companion Card */}
-            <div className='rounded-2xl border border-indigo-200 dark:border-indigo-500/30 bg-gradient-to-br from-indigo-50/80 via-purple-50/40 to-white dark:from-indigo-950/40 dark:via-purple-950/20 dark:to-neutral-900/60 p-5 shadow-sm dark:shadow-lg dark:shadow-indigo-950/20 backdrop-blur-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 font-sans'>
-              <div className='flex items-center gap-3.5 min-w-0'>
-                <div className='size-11 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 dark:bg-indigo-500/20 dark:border-indigo-500/40 flex items-center justify-center shrink-0 text-indigo-600 dark:text-indigo-400 shadow-sm dark:shadow-md dark:shadow-indigo-500/10'>
-                  <LuSparkles className='size-5 text-amber-500 dark:text-amber-300 animate-pulse' />
-                </div>
-                <div className='space-y-0.5 min-w-0'>
-                  <div className='flex items-center gap-2'>
-                    <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 dark:bg-indigo-500/20 dark:border-indigo-500/40 px-2.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300 font-sans leading-none'>
-                      Context-Aware Intelligence
-                    </span>
-                  </div>
-                  <h3 className='text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate font-sans'>
-                    Have questions about &ldquo;{book.title}&rdquo;?
-                  </h3>
-                  <p className='text-xs text-slate-600 dark:text-neutral-400 font-sans'>
-                    Ask for chapter breakdowns, critical trade-offs, actionable insights, or practical examples.
-                  </p>
-                </div>
-              </div>
-
+              <span>{saveError}</span>
               <button
                 type='button'
-                onClick={() => setAskAiOpen(true)}
-                className='inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white font-bold px-4 py-2.5 text-xs shadow-lg shadow-indigo-600/30 transition active:scale-95 shrink-0 font-sans'
+                onClick={() => setSaveError('')}
+                aria-label='Dismiss error'
+                className='grid size-8 place-items-center rounded-lg text-rose-600 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900/40'
               >
-                <LuSparkles className='size-3.5 text-amber-300' />
-                <span>Ask AI Companion</span>
+                <FiX className='size-4' />
               </button>
             </div>
+          )}
 
-            {/* Key Themes */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm'>
-              <div className='flex items-center justify-between mb-3'>
-                <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-400'>
-                  Key Themes &amp; Knowledge Pillars
-                </h2>
-                <span className='text-xs text-neutral-500'>{(book.keyThemes || []).length} Themes</span>
-              </div>
-              <InlineTagList
-                tags={book.keyThemes || []}
-                onSave={(arr) => handleArrayFieldSave('keyThemes', arr)}
-                placeholder='New theme...'
-              />
+          {/* Navigation Breadcrumb Bar */}
+          <div className='mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 dark:border-neutral-800/80 pb-4'>
+            <div className='flex items-center gap-3'>
+              <Link
+                href='/admin/books'
+                className='group inline-flex min-h-9 items-center gap-2 rounded-xl bg-white border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:text-slate-950 dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-300 dark:hover:border-neutral-700 dark:hover:text-white'
+              >
+                <FiArrowLeft className='size-3.5 transition-transform group-hover:-translate-x-0.5' />
+                <span>Back to Library</span>
+              </Link>
+              <span className='text-xs text-slate-400 dark:text-neutral-500'>/</span>
+              <span className='inline-flex items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 dark:bg-neutral-900/60 dark:text-neutral-400'>
+                <FiLayers className='size-3 text-amber-500' />
+                {currentShelfDef.label}
+              </span>
             </div>
 
-            {/* Target Audience */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm'>
-              <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-400 mb-3 flex items-center gap-2'>
-                <FiUsers className='size-3.5 text-cyan-400' />
-                Target Audience &amp; Intended Readership
-              </h2>
-              <div className='grid grid-cols-1 sm:grid-cols-2 gap-2.5'>
-                {(book.targetAudience || []).map((audience, i) => (
-                  <AudienceCard
-                    key={i}
-                    audience={audience}
-                    idx={i}
-                    onSave={async (v) => {
-                      const next = (book.targetAudience || []).map((a, j) => (j === i ? v : a)).filter(Boolean);
-                      await handleArrayFieldSave('targetAudience', next);
-                    }}
-                    onRemove={async () => {
-                      const next = (book.targetAudience || []).filter((_, j) => j !== i);
-                      await handleArrayFieldSave('targetAudience', next);
-                    }}
-                  />
-                ))}
-                <button
-                  type='button'
-                  onClick={async () => {
-                    const val = window.prompt('New audience entry:');
-                    if (val?.trim()) {
-                      await handleArrayFieldSave('targetAudience', [...(book.targetAudience || []), val.trim()]);
-                    }
-                  }}
-                  className='flex items-center gap-2 rounded-xl border border-dashed border-neutral-700 p-3 text-xs text-neutral-500 hover:border-cyan-500/50 hover:text-cyan-400 transition-colors'
-                >
-                  <FiPlus className='size-3.5' /> Add Audience Entry
-                </button>
-              </div>
+            <div className='flex flex-wrap items-center gap-3'>
+              <span
+                aria-live='polite'
+                className={`inline-flex items-center gap-1 text-xs font-medium transition-all duration-300 ${saveFlash ? 'text-emerald-600 dark:text-emerald-400 opacity-100' : 'opacity-0 pointer-events-none'}`}
+              >
+                <FiCheck className='size-3.5' /> Saved
+              </span>
+              <button
+                type='button'
+                onClick={() => openPanelForBook({ bookId: book.id, title: book.title })}
+                className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold px-3.5 py-1.5 text-xs shadow-sm transition active:scale-95 font-sans'
+                title='Ask questions in context of this book'
+              >
+                <LuSparkles className='size-3.5 text-amber-300' />
+                <span>Ask AI</span>
+              </button>
+              <span className='text-xs text-slate-500 dark:text-neutral-400 italic'>Click any text to edit inline</span>
+              <button
+                type='button'
+                onClick={() => setConfirmDeleteOpen(true)}
+                className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:border-rose-300 hover:bg-rose-50 dark:bg-neutral-900 dark:border-neutral-800 dark:text-rose-400 dark:hover:border-rose-500/50 dark:hover:bg-rose-500/10'
+              >
+                <FiTrash2 className='size-3.5' />
+                <span>Delete</span>
+              </button>
             </div>
+          </div>
 
-            {/* Notable Quotes */}
-            <div className='rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 via-neutral-900/60 to-neutral-900/40 p-6 shadow-sm'>
-              <div className='flex items-center justify-between mb-4'>
-                <h2 className='text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-2'>
-                  <span>&ldquo;</span> Notable Wisdom &amp; Quotes
-                </h2>
-                <span className='text-[10px] text-neutral-500 uppercase tracking-wider'>Click quote to edit</span>
-              </div>
-              <InlineQuoteList
-                quotes={quotes}
-                onSave={(arr) => handleArrayFieldSave('notableQuotes', arr)}
-                author={book.author}
-                copiedQuote={copiedQuote}
-                onCopy={handleCopyQuote}
-              />
-            </div>
+          {/* 2-Column Workstation Layout */}
+          <div className='grid grid-cols-1 gap-8 lg:grid-cols-12'>
+            {/* ================= LEFT COLUMN ================= */}
+            <div className='lg:col-span-4 lg:sticky lg:top-24 space-y-6 self-start'>
+              {/* 3D Book Cover Card */}
+              <div className='relative flex flex-col items-center justify-center rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-neutral-800/80 dark:bg-gradient-to-b dark:from-neutral-900/90 dark:via-neutral-900/50 dark:to-neutral-950 dark:shadow-2xl'>
+                <div className='group relative perspective-1000'>
+                  {coverSrc && !coverError ? (
+                    <div className='relative overflow-hidden rounded-xl shadow-xl transition-transform duration-500 group-hover:scale-[1.02] group-hover:-rotate-1'>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={coverSrc}
+                        alt={book.title}
+                        className='max-h-[380px] w-auto max-w-full rounded-xl object-contain shadow-2xl ring-1 ring-black/10 dark:ring-white/10'
+                        onError={() => setCoverError(true)}
+                      />
+                      <div className='pointer-events-none absolute inset-0 rounded-xl bg-gradient-to-tr from-black/25 via-transparent to-white/10' />
+                    </div>
+                  ) : (
+                    <div
+                      className={`flex h-[340px] w-[230px] flex-col justify-between rounded-xl bg-gradient-to-br ${book.coverColor || 'from-amber-700 to-stone-950'} p-6 shadow-2xl ring-1 ring-white/10`}
+                    >
+                      <div>
+                        <span className='rounded bg-black/40 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-neutral-200'>
+                          {book.genre || 'Hardcover'}
+                        </span>
+                        <h3 className='mt-4 font-serif text-lg font-bold leading-snug text-white'>{book.title}</h3>
+                        <p className='mt-1 text-xs text-white/80'>{book.author}</p>
+                      </div>
+                      <div className='flex items-center justify-between border-t border-white/20 pt-4 text-[10px] text-white/75'>
+                        <span>{book.publishedYear || '—'}</span>
+                        <span>{rawTotalPages ? `${rawTotalPages} Pages` : 'Pages unset'}</span>
+                      </div>
+                    </div>
+                  )}
+                  <div className='pointer-events-none -bottom-4 mx-auto h-4 w-3/4 rounded-full bg-amber-500/10 blur-xl' />
+                </div>
 
-            {/* Cultural Legacy */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm'>
-              <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-400 mb-2.5 flex items-center gap-2'>
-                <FiAward className='size-3.5 text-amber-400' />
-                Literary Legacy &amp; Historical Impact
-              </h2>
-              <InlineText
-                value={book.legacy || ''}
-                onSave={(v) => handleFieldSave('legacy', v)}
-                multiline
-                placeholder='Click to add cultural legacy and historical impact...'
-                className='w-full text-xs sm:text-sm text-neutral-300 leading-relaxed font-normal block'
-                inputClassName='text-xs sm:text-sm leading-relaxed'
-              />
-              {book.sales && (
-                <p className='mt-3 text-xs text-neutral-500'>
-                  <span className='text-neutral-400 font-semibold'>Worldwide Circulation:</span>{' '}
+                {/* Cover path — inline editable */}
+                <div className='mt-4 w-full'>
+                  <p className='mb-1 text-[10px] uppercase tracking-wider text-slate-500 dark:text-neutral-400'>
+                    Cover URL / Local Path
+                  </p>
                   <InlineText
-                    value={book.sales}
-                    onSave={(v) => handleFieldSave('sales', v)}
-                    className='text-neutral-400'
-                    inputClassName='w-32'
-                  />
-                </p>
-              )}
-            </div>
-
-            {/* Similar Books */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm'>
-              <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-400 mb-3 flex items-center gap-2'>
-                <FiTrendingUp className='size-3.5 text-emerald-400' />
-                Similar &amp; Recommended Works
-              </h2>
-              <div className='grid grid-cols-1 sm:grid-cols-2 gap-2.5'>
-                {(book.similarBooks || []).map((simTitle, idx) => (
-                  <SimilarBookCard
-                    key={idx}
-                    title={simTitle}
-                    idx={idx}
+                    value={book.coverLocalPath || book.coverUrl || ''}
+                    placeholder='Set cover path or URL...'
                     onSave={async (v) => {
-                      const next = (book.similarBooks || []).map((s, j) => (j === idx ? v : s)).filter(Boolean);
-                      await handleArrayFieldSave('similarBooks', next);
+                      const isUrl = v.startsWith('http');
+                      await handleFieldSave(isUrl ? 'coverUrl' : 'coverLocalPath', v);
                     }}
-                    onRemove={async () => {
-                      const next = (book.similarBooks || []).filter((_, j) => j !== idx);
-                      await handleArrayFieldSave('similarBooks', next);
-                    }}
+                    className='w-full text-[11px] font-sans text-slate-600 dark:text-neutral-400'
+                    inputClassName='font-sans text-[11px]'
                   />
-                ))}
-                <button
-                  type='button'
-                  onClick={async () => {
-                    const val = window.prompt('Add similar/recommended book:');
-                    if (val?.trim()) {
-                      await handleArrayFieldSave('similarBooks', [...(book.similarBooks || []), val.trim()]);
-                    }
-                  }}
-                  className='flex items-center gap-2 rounded-xl border border-dashed border-neutral-700 p-3 text-xs text-neutral-500 hover:border-emerald-500/50 hover:text-emerald-400 transition-colors'
-                >
-                  <FiPlus className='size-3.5' /> Add Similar Book
-                </button>
+                </div>
+
+                {/* Status capsule */}
+                <div className='mt-4 flex items-center gap-2'>
+                  {book.status === 'completed' && (
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200 px-3 py-1 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/10 dark:border-emerald-500/30 dark:text-emerald-400'>
+                      <FiCheckCircle className='size-3.5' /> Completed
+                    </span>
+                  )}
+                  {book.status === 'reading' && (
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-3 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-400'>
+                      <FiBookOpen className='size-3.5' /> Currently Reading ({progressPercent}%)
+                    </span>
+                  )}
+                  {(book.status === 'wishlist' || book.status === 'queued') && (
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300'>
+                      <FiClock className='size-3.5' /> Queued
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Reading Telemetry */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 dark:shadow-lg'>
+                <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400'>
+                  Reading Tracker
+                </h2>
+
+                {/* Status Switcher */}
+                <div className='mt-3 grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 border border-slate-200 dark:bg-neutral-950 dark:border-neutral-800/80'>
+                  {['reading', 'completed', 'wishlist'].map((s) => (
+                    <button
+                      key={s}
+                      type='button'
+                      aria-pressed={book.status === s}
+                      onClick={() => handleUpdateStatus(s)}
+                      className={`min-h-9 rounded-lg py-1.5 text-xs font-medium transition-colors capitalize ${
+                        book.status === s
+                          ? s === 'reading'
+                            ? 'bg-amber-500 text-neutral-950 font-bold shadow'
+                            : s === 'completed'
+                              ? 'bg-emerald-600 text-white font-bold shadow'
+                              : 'bg-slate-800 text-white dark:bg-neutral-700 font-bold shadow'
+                          : 'text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white'
+                      }`}
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Progress */}
+                <div className='mt-5 space-y-2'>
+                  <div className='flex items-center justify-between text-xs text-slate-600 dark:text-neutral-400'>
+                    <label htmlFor='book-page-progress-input'>Page Progress</label>
+                    <div className='flex items-center gap-1.5 font-sans text-slate-800 dark:text-neutral-200'>
+                      <input
+                        id='book-page-progress-input'
+                        type='number'
+                        min='0'
+                        max={totalPages}
+                        value={currentPageInput}
+                        onChange={(e) => setCurrentPageInput(e.target.value)}
+                        onBlur={() => handleUpdateProgress(currentPageInput)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleUpdateProgress(currentPageInput)}
+                        className='w-16 rounded bg-slate-50 px-1.5 py-1 text-center text-xs font-bold text-amber-700 border border-slate-300 focus:border-amber-500 focus:outline-none dark:bg-neutral-950 dark:text-amber-400 dark:border-neutral-700'
+                      />
+                      <span>
+                        / {rawTotalPages || '?'} ({progressPercent}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div className='relative h-2 w-full overflow-hidden rounded-full bg-slate-200 border border-slate-300 dark:bg-neutral-950 dark:border-neutral-800'>
+                    <div
+                      className='h-full bg-gradient-to-r from-amber-500 to-amber-400 transition-all duration-300'
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                  <input
+                    type='range'
+                    aria-label='Reading progress slider'
+                    min='0'
+                    max={totalPages}
+                    value={Number(currentPageInput) || 0}
+                    onChange={(e) => setCurrentPageInput(e.target.value)}
+                    onMouseUp={(e) => handleUpdateProgress(e.currentTarget.value)}
+                    onTouchEnd={(e) => handleUpdateProgress(e.currentTarget.value)}
+                    onKeyUp={(e) => handleUpdateProgress(e.currentTarget.value)}
+                    className='w-full accent-amber-500 cursor-pointer'
+                  />
+                </div>
+
+                {/* Star Rating */}
+                <div className='mt-5 border-t border-slate-200 dark:border-neutral-800/80 pt-4'>
+                  <div className='flex items-center justify-between'>
+                    <span className='text-xs text-slate-600 dark:text-neutral-400'>Personal Rating</span>
+                    <div className='flex items-center gap-0.5'>
+                      {[1, 2, 3, 4, 5].map((star) => {
+                        const isSelected = star <= (book.rating || 0);
+                        return (
+                          <button
+                            key={star}
+                            type='button'
+                            aria-label={`Rate ${star} out of 5 stars`}
+                            aria-pressed={book.rating === star}
+                            onClick={() => handleUpdateRating(star)}
+                            className='grid size-8 place-items-center rounded-lg transition-transform hover:scale-110'
+                            title={book.rating === star ? 'Clear rating' : `Rate ${star} star`}
+                          >
+                            <FiStar
+                              className={`size-4 ${
+                                isSelected
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-300 hover:text-slate-500 dark:text-neutral-600 dark:hover:text-neutral-400'
+                              }`}
+                            />
+                          </button>
+                        );
+                      })}
+                      <span className='ml-1 font-sans text-xs font-bold text-amber-600 dark:text-amber-400'>
+                        {(book.rating || 0).toFixed(1)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Shelf */}
+                <div className='mt-4 border-t border-slate-200 dark:border-neutral-800/80 pt-4'>
+                  <label
+                    htmlFor='book-assigned-shelf'
+                    className='block text-xs text-slate-600 dark:text-neutral-400 mb-1.5'
+                  >
+                    Assigned Shelf
+                  </label>
+                  <select
+                    id='book-assigned-shelf'
+                    value={book.shelf || 'technical'}
+                    onChange={(e) => handleUpdateShelf(e.target.value)}
+                    className='w-full min-h-10 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 border border-slate-300 focus:border-amber-500 focus:outline-none dark:bg-neutral-950 dark:text-neutral-200 dark:border-neutral-800'
+                  >
+                    {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
-            {/* Personal Notes */}
-            <div className='rounded-2xl border border-neutral-800/80 bg-neutral-900/50 p-6 shadow-sm'>
-              <div className='flex items-center justify-between mb-3'>
-                <h2 className='text-xs font-bold uppercase tracking-wider text-neutral-300 flex items-center gap-2'>
-                  <FiEdit2 className='size-3 text-amber-400' /> Personal Study Notes &amp; Key Takeaways
-                </h2>
-                {notesSaved && (
-                  <span className='inline-flex items-center gap-1 text-xs text-emerald-400 font-semibold'>
-                    <FiCheck className='size-3.5' /> Saved
+            {/* ================= RIGHT COLUMN ================= */}
+            <div className='lg:col-span-8 space-y-6'>
+              {/* Header: Title, Author */}
+              <div className='space-y-4'>
+                <div>
+                  <h1 className='font-serif text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-neutral-100'>
+                    <InlineText
+                      value={book.title}
+                      onSave={(v) => handleFieldSave('title', v)}
+                      className='w-full'
+                      inputClassName='font-serif text-3xl font-extrabold tracking-tight'
+                      placeholder='Book title...'
+                    />
+                  </h1>
+                  <p className='mt-2 text-base sm:text-lg text-slate-600 dark:text-neutral-400 font-medium flex flex-wrap items-center gap-1'>
+                    <span>by</span>
+                    <InlineText
+                      value={book.author}
+                      onSave={(v) => handleFieldSave('author', v)}
+                      className='text-amber-700 dark:text-amber-400 font-semibold'
+                      placeholder='Author name...'
+                    />
+                    <span className='text-slate-400 dark:text-neutral-500'>(</span>
+                    <InlineText
+                      value={String(book.publishedYear || '')}
+                      onSave={(v) => handleFieldSave('publishedYear', Number(v) || book.publishedYear)}
+                      className='text-slate-500 dark:text-neutral-400 font-sans text-sm'
+                      inputClassName='w-16 text-center'
+                      placeholder='Year'
+                    />
+                    <span className='text-slate-400 dark:text-neutral-500'>)</span>
+                  </p>
+                </div>
+
+                {/* Primary Genre & Pages + Collapsible Bibliographic Details */}
+                <div className='flex flex-wrap items-center gap-2 pt-1'>
+                  <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-300'>
+                    <FiTag className='size-3 text-amber-500 shrink-0' />
+                    <InlineText
+                      value={book.genre}
+                      onSave={(v) => handleFieldSave('genre', v)}
+                      placeholder='Genre'
+                      className='text-slate-700 dark:text-neutral-300'
+                      inputClassName='w-28'
+                    />
                   </span>
+                  <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-300'>
+                    <FiLayers className='size-3 text-emerald-600 dark:text-emerald-400 shrink-0' />
+                    <InlineText
+                      value={rawTotalPages ? String(rawTotalPages) : ''}
+                      onSave={(v) => {
+                        const p = Number(v);
+                        if (!isNaN(p) && p > 0) {
+                          handleFieldSave({ pages: p, totalPages: p });
+                        }
+                      }}
+                      placeholder='Set pages'
+                      className='text-slate-700 dark:text-neutral-300'
+                      inputClassName='w-16 text-center'
+                    />
+                    <span className='text-slate-500 dark:text-neutral-400'>Pages</span>
+                  </span>
+                  <button
+                    type='button'
+                    aria-expanded={detailsExpanded}
+                    onClick={() => setDetailsExpanded((v) => !v)}
+                    className='inline-flex min-h-8 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-neutral-800 dark:bg-neutral-900/60 dark:text-neutral-400 dark:hover:text-neutral-200 transition-colors'
+                  >
+                    {detailsExpanded ? 'Hide bibliographic details' : 'Bibliographic details'}
+                  </button>
+                </div>
+
+                {detailsExpanded && (
+                  <div className='flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 dark:border-neutral-800 dark:bg-neutral-900/40'>
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-medium text-slate-700 dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-300'>
+                      <FiGlobe className='size-3 text-emerald-600 dark:text-emerald-400 shrink-0' />
+                      <InlineText
+                        value={book.language}
+                        onSave={(v) => handleFieldSave('language', v)}
+                        placeholder='Language'
+                        className='text-slate-700 dark:text-neutral-300'
+                        inputClassName='w-20'
+                      />
+                    </span>
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-medium dark:bg-neutral-900 dark:border-neutral-800'>
+                      <span className='text-slate-500 dark:text-neutral-400'>Publisher:</span>
+                      <InlineText
+                        value={book.publisher || ''}
+                        onSave={(v) => handleFieldSave('publisher', v)}
+                        placeholder='Add publisher...'
+                        className='text-slate-800 dark:text-neutral-200'
+                        inputClassName='w-32'
+                      />
+                    </span>
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-sans dark:bg-neutral-900 dark:border-neutral-800'>
+                      <span className='text-slate-500 dark:text-neutral-400'>ISBN:</span>
+                      <InlineText
+                        value={book.isbn13 || ''}
+                        onSave={(v) => handleFieldSave('isbn13', v)}
+                        placeholder='Add ISBN-13...'
+                        className='text-slate-700 dark:text-neutral-300'
+                        inputClassName='w-32 font-sans'
+                      />
+                    </span>
+                    <span className='inline-flex items-center gap-1.5 rounded-full bg-white border border-slate-200 px-3 py-1 text-xs font-sans dark:bg-neutral-900 dark:border-neutral-800'>
+                      <span className='text-slate-500 dark:text-neutral-400'>Circulation:</span>
+                      <InlineText
+                        value={book.sales || ''}
+                        onSave={(v) => handleFieldSave('sales', v)}
+                        placeholder='Add circulation...'
+                        className='text-slate-700 dark:text-neutral-300'
+                        inputClassName='w-32'
+                      />
+                    </span>
+                  </div>
                 )}
               </div>
-              <textarea
-                rows={4}
-                value={notesInput}
-                onChange={(e) => setNotesInput(e.target.value)}
-                placeholder='Record your architectural reflections, mental models, and personal insights from this book...'
-                className='w-full rounded-xl bg-neutral-950 border border-neutral-800 p-3 text-xs sm:text-sm text-neutral-200 placeholder:text-neutral-600 focus:border-amber-500 focus:outline-none'
-              />
-              <div className='mt-2.5 flex justify-end'>
-                <button
-                  type='button'
-                  onClick={handleSaveNotes}
-                  className='inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-md shadow-amber-600/20 hover:bg-amber-500'
-                >
-                  <FiSave className='size-3.5' /> Save Notes
-                </button>
+
+              {/* Personal Study Book Chapters (only for study_book records) */}
+              {book.bookKind === 'study_book' && <StudyBookReader bookId={book.id} />}
+
+              {/* Description */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <h2 className='text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-500 mb-3'>
+                  Synopsis &amp; Editorial Overview
+                </h2>
+                <InlineText
+                  value={book.description || ''}
+                  onSave={(v) => handleFieldSave('description', v)}
+                  multiline
+                  placeholder='Click to add a synopsis or editorial overview...'
+                  className='w-full text-sm leading-relaxed text-slate-700 dark:text-neutral-300 sm:text-base font-normal'
+                  inputClassName='text-sm sm:text-base font-normal leading-relaxed'
+                />
+              </div>
+
+              {/* Why Read & Core Value Proposition */}
+              <div className='rounded-2xl border border-emerald-200 dark:border-emerald-500/30 bg-gradient-to-br from-emerald-50/70 via-amber-50/20 to-white dark:from-emerald-500/10 dark:via-neutral-900/60 dark:to-neutral-900/50 p-6 shadow-sm'>
+                <div className='flex items-center justify-between mb-3'>
+                  <h2 className='text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-400 flex items-center gap-2'>
+                    <FiAward className='size-3.5 text-emerald-600 dark:text-emerald-400' />
+                    Why Read &amp; Core Value Proposition
+                  </h2>
+                  <span className='text-[11px] text-slate-500 dark:text-neutral-400'>
+                    Supports <code className='font-mono'>Topic: Detail</code> lines
+                  </span>
+                </div>
+                <InlineText
+                  value={book.whyRead || ''}
+                  onSave={(v) => handleFieldSave('whyRead', v)}
+                  multiline
+                  renderValue={(val) => <WhyReadContent text={val} />}
+                  placeholder='Why read this book? Tip: write "Topic: Detail" on each line for structured bullets...'
+                  className='w-full text-sm leading-relaxed text-slate-800 dark:text-neutral-200 sm:text-base font-normal'
+                  inputClassName='text-sm sm:text-base font-normal leading-relaxed'
+                />
+              </div>
+
+              {/* Key Themes */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <div className='flex items-center justify-between mb-3'>
+                  <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400'>
+                    Key Themes &amp; Knowledge Pillars
+                  </h2>
+                  <span className='text-xs text-slate-500 dark:text-neutral-400'>
+                    {(book.keyThemes || []).length} Themes
+                  </span>
+                </div>
+                <InlineTagList
+                  tags={book.keyThemes || []}
+                  onSave={(arr) => handleArrayFieldSave('keyThemes', arr)}
+                  placeholder='New theme...'
+                />
+              </div>
+
+              {/* Target Audience */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 mb-3 flex items-center gap-2'>
+                  <FiUsers className='size-3.5 text-emerald-600 dark:text-emerald-400' />
+                  Target Audience &amp; Intended Readership
+                </h2>
+                <div className='grid grid-cols-1 sm:grid-cols-2 gap-2.5'>
+                  {(book.targetAudience || []).map((audience, i) => (
+                    <AudienceCard
+                      key={`${i}-${audience}`}
+                      audience={audience}
+                      onSave={async (v) => {
+                        const next = (book.targetAudience || []).map((a, j) => (j === i ? v : a)).filter(Boolean);
+                        await handleArrayFieldSave('targetAudience', next);
+                      }}
+                      onRemove={async () => {
+                        const next = (book.targetAudience || []).filter((_, j) => j !== i);
+                        await handleArrayFieldSave('targetAudience', next);
+                      }}
+                    />
+                  ))}
+                  {addingAudience ? (
+                    <input
+                      autoFocus
+                      aria-label='New audience entry'
+                      value={newAudienceDraft}
+                      onChange={(e) => setNewAudienceDraft(e.target.value)}
+                      onBlur={async () => {
+                        if (newAudienceDraft.trim()) {
+                          await handleArrayFieldSave('targetAudience', [
+                            ...(book.targetAudience || []),
+                            newAudienceDraft.trim()
+                          ]);
+                        }
+                        setAddingAudience(false);
+                        setNewAudienceDraft('');
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                        if (e.key === 'Escape') {
+                          setAddingAudience(false);
+                          setNewAudienceDraft('');
+                        }
+                      }}
+                      placeholder='e.g. Distributed Systems Engineers...'
+                      className='rounded-xl border border-emerald-500 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none dark:bg-neutral-950 dark:text-white'
+                    />
+                  ) : (
+                    <button
+                      type='button'
+                      onClick={() => setAddingAudience(true)}
+                      className='flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-emerald-500/50 dark:hover:text-emerald-400 transition-colors'
+                    >
+                      <FiPlus className='size-3.5' /> Add Audience Entry
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Notable Quotes */}
+              <div className='rounded-2xl border border-amber-200 bg-amber-50/40 p-6 shadow-sm dark:border-amber-500/20 dark:bg-gradient-to-br dark:from-amber-500/5 dark:via-neutral-900/60 dark:to-neutral-900/40'>
+                <div className='flex items-center justify-between mb-4'>
+                  <h2 className='text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-2'>
+                    <span>&ldquo;</span> Notable Wisdom &amp; Quotes
+                  </h2>
+                  <span className='text-[10px] text-slate-500 dark:text-neutral-400 uppercase tracking-wider'>
+                    Click quote to edit
+                  </span>
+                </div>
+                <InlineQuoteList
+                  quotes={quotes}
+                  onSave={(arr) => handleArrayFieldSave('notableQuotes', arr)}
+                  author={book.author}
+                  copiedQuote={copiedQuote}
+                  onCopy={handleCopyQuote}
+                />
+              </div>
+
+              {/* Cultural Legacy */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 mb-2.5 flex items-center gap-2'>
+                  <FiAward className='size-3.5 text-amber-500 dark:text-amber-400' />
+                  Literary Legacy &amp; Historical Impact
+                </h2>
+                <InlineText
+                  value={book.legacy || ''}
+                  onSave={(v) => handleFieldSave('legacy', v)}
+                  multiline
+                  placeholder='Click to add cultural legacy and historical impact...'
+                  className='w-full text-xs sm:text-sm text-slate-700 dark:text-neutral-300 leading-relaxed font-normal'
+                  inputClassName='text-xs sm:text-sm leading-relaxed'
+                />
+              </div>
+
+              {/* Similar Books */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 mb-3 flex items-center gap-2'>
+                  <FiTrendingUp className='size-3.5 text-emerald-600 dark:text-emerald-400' />
+                  Similar &amp; Recommended Works
+                </h2>
+                <div className='grid grid-cols-1 sm:grid-cols-2 gap-2.5'>
+                  {(book.similarBooks || []).map((simTitle, idx) => (
+                    <SimilarBookCard
+                      key={`${idx}-${simTitle}`}
+                      title={simTitle}
+                      idx={idx}
+                      onSave={async (v) => {
+                        const next = (book.similarBooks || []).map((s, j) => (j === idx ? v : s)).filter(Boolean);
+                        await handleArrayFieldSave('similarBooks', next);
+                      }}
+                      onRemove={async () => {
+                        const next = (book.similarBooks || []).filter((_, j) => j !== idx);
+                        await handleArrayFieldSave('similarBooks', next);
+                      }}
+                    />
+                  ))}
+                  {addingSimilar ? (
+                    <input
+                      autoFocus
+                      aria-label='New similar book title'
+                      value={newSimilarDraft}
+                      onChange={(e) => setNewSimilarDraft(e.target.value)}
+                      onBlur={async () => {
+                        if (newSimilarDraft.trim()) {
+                          await handleArrayFieldSave('similarBooks', [
+                            ...(book.similarBooks || []),
+                            newSimilarDraft.trim()
+                          ]);
+                        }
+                        setAddingSimilar(false);
+                        setNewSimilarDraft('');
+                      }}
+                      onKeyDown={async (e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                        if (e.key === 'Escape') {
+                          setAddingSimilar(false);
+                          setNewSimilarDraft('');
+                        }
+                      }}
+                      placeholder='e.g. Database Internals...'
+                      className='rounded-xl border border-emerald-500 bg-white px-3 py-2.5 text-xs text-slate-900 focus:outline-none dark:bg-neutral-950 dark:text-white'
+                    />
+                  ) : (
+                    <button
+                      type='button'
+                      onClick={() => setAddingSimilar(true)}
+                      className='flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-slate-300 p-3 text-xs text-slate-600 hover:border-emerald-500/60 hover:text-emerald-700 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-emerald-500/50 dark:hover:text-emerald-400 transition-colors'
+                    >
+                      <FiPlus className='size-3.5' /> Add Similar Book
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Personal Notes */}
+              <div className='rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-neutral-800/80 dark:bg-neutral-900/50'>
+                <div className='flex items-center justify-between mb-3'>
+                  <label
+                    htmlFor='personal-study-notes'
+                    className='text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-neutral-300 flex items-center gap-2'
+                  >
+                    <FiEdit2 className='size-3 text-amber-500 dark:text-amber-400' /> Personal Study Notes &amp; Key
+                    Takeaways
+                  </label>
+                  <div className='flex items-center gap-2' aria-live='polite'>
+                    {notesDirty && (
+                      <span className='text-[11px] font-medium text-amber-700 dark:text-amber-400'>
+                        Unsaved changes
+                      </span>
+                    )}
+                    {notesSaved && (
+                      <span className='inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400 font-semibold'>
+                        <FiCheck className='size-3.5' /> Saved
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  id='personal-study-notes'
+                  rows={4}
+                  value={notesInput}
+                  onChange={(e) => setNotesInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 's' && (e.metaKey || e.ctrlKey)) {
+                      e.preventDefault();
+                      handleSaveNotes();
+                    }
+                  }}
+                  placeholder='Record your architectural reflections, mental models, and personal insights from this book...'
+                  className='w-full rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none dark:bg-neutral-950 dark:border-neutral-800 dark:text-neutral-200 dark:placeholder:text-neutral-500'
+                />
+                <div className='mt-2.5 flex items-center justify-between'>
+                  <span className='text-[11px] text-slate-500 dark:text-neutral-400'>
+                    Tip: Press{' '}
+                    <kbd className='rounded border border-slate-300 px-1 dark:border-neutral-700'>Ctrl+S</kbd> to save
+                  </span>
+                  <button
+                    type='button'
+                    disabled={savingNotes || !notesDirty}
+                    onClick={handleSaveNotes}
+                    className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-amber-500 disabled:opacity-50 disabled:cursor-not-allowed'
+                  >
+                    <FiSave className='size-3.5' /> {savingNotes ? 'Saving…' : 'Save Notes'}
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* ASK AI MODAL (CONTEXT-GROUNDED TO THIS BOOK) */}
-      <BookAskAiModal
-        isOpen={askAiOpen}
-        onClose={() => setAskAiOpen(false)}
-        book={book}
-        onSaveNote={async (noteAppend) => {
-          const nextNotes = (book.notes || '').trim()
-            ? `${(book.notes || '').trim()}\n\n${noteAppend.trim()}`
-            : noteAppend.trim();
-          await handleFieldSave('notes', nextNotes);
-          setNotesInput(nextNotes);
-        }}
-      />
-    </AdminLayout>
+        {/* Delete Confirmation Dialog */}
+        {confirmDeleteOpen && (
+          <div
+            role='dialog'
+            aria-modal='true'
+            aria-labelledby='delete-book-confirm-title'
+            className='fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm dark:bg-black/80'
+            onClick={() => !deletingBook && setConfirmDeleteOpen(false)}
+          >
+            <div
+              className='w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 space-y-4'
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 id='delete-book-confirm-title' className='text-base font-bold text-slate-900 dark:text-white'>
+                Remove book from library?
+              </h3>
+              <p className='text-xs leading-relaxed text-slate-600 dark:text-neutral-300'>
+                Are you sure you want to remove <strong>{book.title}</strong> from your personal library? This action
+                cannot be undone.
+              </p>
+              <div className='flex justify-end gap-2 pt-2'>
+                <button
+                  type='button'
+                  disabled={deletingBook}
+                  onClick={() => setConfirmDeleteOpen(false)}
+                  className='min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
+                >
+                  Cancel
+                </button>
+                <button
+                  type='button'
+                  disabled={deletingBook}
+                  onClick={handleDeleteBook}
+                  className='min-h-10 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-60'
+                >
+                  {deletingBook ? 'Removing…' : 'Remove book'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </AdminLayout>
+    </BookAiProvider>
   );
 };
 

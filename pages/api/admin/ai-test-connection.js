@@ -12,14 +12,22 @@ export default async function handler(req, res) {
   const session = await getServerSession(req, res, authOptions);
   if (!isAdminSession(session)) return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
 
-  const { provider, apiKey, baseUrl } = req.body || {};
+  const { provider, apiKey, baseUrl, connOpts } = req.body || {};
   if (typeof provider !== 'string') return res.status(400).json({ ok: false, message: 'A provider is required.' });
 
   try {
     // Listing models is a cheap, read-only call that proves the key and base
     // URL actually work, without spending real completion tokens.
-    const models = await listModels(provider, { apiKey: typeof apiKey === 'string' ? apiKey.trim() : '', baseUrl });
-    return res.status(200).json({ ok: true, message: `Connected. ${models.length} model(s) available.` });
+    const models = await listModels(provider, {
+      apiKey: typeof apiKey === 'string' ? apiKey.trim() : '',
+      baseUrl,
+      connOpts
+    });
+    return res.status(200).json({
+      ok: true,
+      message: `Connected${models.length ? ` \u00b7 ${models.length} model${models.length === 1 ? '' : 's'}` : ''}`,
+      models
+    });
   } catch (error) {
     if (error instanceof AiProviderError) return res.status(200).json({ ok: false, message: error.message });
     return res.status(502).json({ ok: false, message: error.message || 'Connection test failed.' });

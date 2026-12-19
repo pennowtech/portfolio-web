@@ -1,14 +1,16 @@
 import { useMemo, useRef, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown as markdownLanguage } from '@codemirror/lang-markdown';
+import { languages } from '@codemirror/language-data';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
-import { EditorView } from '@codemirror/view';
+import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import remarkGfm from 'remark-gfm';
 import MarkdownToolbar from '@components/MarkdownToolbar';
 import { articleMarkdownComponents } from '@components/Article';
+import { articleSlashCommands } from '@components/admin/articleSlashCommands';
 import Code from '@components/Code';
 
 const IssuePreviewImage = ({ node, ...props }) => (
@@ -53,21 +55,63 @@ const markdownCodeStyle = HighlightStyle.define([
   { tag: tags.monospace, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }
 ]);
 
-const MarkdownEditor = ({ value, onChange, placeholder, minHeight = 'min-h-32', ariaLabel = 'Markdown editor' }) => {
+const formatShortcut = (marker) => (view) => {
+  const selection = view.state.selection.main;
+  const selected = view.state.sliceDoc(selection.from, selection.to);
+  const wrapped =
+    selection.from >= marker.length &&
+    view.state.sliceDoc(selection.from - marker.length, selection.from) === marker &&
+    view.state.sliceDoc(selection.to, selection.to + marker.length) === marker;
+  if (wrapped) {
+    view.dispatch({
+      changes: [
+        { from: selection.from - marker.length, to: selection.from, insert: '' },
+        { from: selection.to, to: selection.to + marker.length, insert: '' }
+      ],
+      selection: { anchor: selection.from - marker.length, head: selection.to - marker.length }
+    });
+  } else {
+    const text = selected || 'text';
+    view.dispatch({
+      changes: { from: selection.from, to: selection.to, insert: `${marker}${text}${marker}` },
+      selection: { anchor: selection.from + marker.length, head: selection.from + marker.length + text.length }
+    });
+  }
+  return true;
+};
+
+const MarkdownEditor = ({
+  value,
+  onChange,
+  placeholder,
+  minHeight = 'min-h-32',
+  ariaLabel = 'Markdown editor',
+  studio = false
+}) => {
   const [tab, setTab] = useState('write');
   const [showLineNumbers, setShowLineNumbers] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const editorViewRef = useRef(null);
   const extensions = useMemo(
-    () => [markdownLanguage(), EditorView.lineWrapping, issueEditorTheme, syntaxHighlighting(markdownCodeStyle)],
+    () => [
+      markdownLanguage({ codeLanguages: languages }),
+      articleSlashCommands,
+      EditorView.lineWrapping,
+      issueEditorTheme,
+      syntaxHighlighting(markdownCodeStyle),
+      keymap.of([
+        { key: 'Mod-b', run: formatShortcut('**') },
+        { key: 'Mod-i', run: formatShortcut('*') }
+      ])
+    ],
     []
   );
   const height = editorHeight[minHeight] || '128px';
 
   return (
-    <div className='issueboard-markdown overflow-hidden rounded-xl border border-slate-300 bg-white [font-family:inherit] dark:border-slate-700 dark:bg-slate-950'>
+    <div className='issueboard-markdown editor overflow-hidden rounded-xl border border-slate-300 bg-white [font-family:inherit] dark:border-slate-700 dark:bg-slate-950'>
       <div className='flex flex-wrap items-center border-b border-slate-200 bg-slate-50 px-1 dark:border-slate-800 dark:bg-slate-900'>
-        <div className='flex shrink-0'>
+        <div className='flex shrink-0 border-r border-slate-200 dark:border-slate-800 pr-1 mr-1'>
           {['write', 'preview'].map((item) => (
             <button
               key={item}
@@ -82,19 +126,20 @@ const MarkdownEditor = ({ value, onChange, placeholder, minHeight = 'min-h-32', 
         {tab === 'write' && (
           <MarkdownToolbar
             getEditorView={() => editorViewRef.current}
-            markdown={value}
+            markdown={value || ''}
             onHelp={() => setHelpOpen((open) => !open)}
             showLineNumbers={showLineNumbers}
             onToggleLineNumbers={() => setShowLineNumbers((current) => !current)}
-            compact
+            studio={studio}
           />
         )}
       </div>
       {tab === 'write' ? (
         <>
           {helpOpen && (
-            <p className='border-b border-slate-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-slate-800 dark:bg-emerald-950 dark:text-emerald-100'>
-              Use GitHub-flavored Markdown for headings, links, lists, task lists, tables, quotes, and code.
+            <p className='border-b border-slate-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-slate-800 dark:bg-emerald-950 dark:text-emerald-100 font-sans'>
+              Type <code className='rounded bg-emerald-200 dark:bg-emerald-900 px-1 font-mono font-bold'>/</code> in the
+              editor for block commands (headings, lists, code, quotes, tables, notes, dividers, embeds).
             </p>
           )}
           <CodeMirror

@@ -8,6 +8,21 @@
 // both pickers.
 export const AI_PERSONAS = [
   {
+    id: 'humanizer',
+    label: 'Humanizer',
+    desc: 'Casual, direct, anti-AI engineering rewrite',
+    instruction:
+      'Rewrite in a casual, conversational, and direct engineer-to-engineer tone as a professional blog editor. ' +
+      'Eliminate all robotic AI signatures, overused buzzwords, predictable sentence structures, academic throat-clearing, and robotic transitions (e.g., delete "It is imperative that", "in today\'s digital landscape", "delve", "moreover", "furthermore", "testament", "crucial framework"). ' +
+      'Pass an intensive anti-AI behavioral check: ' +
+      '1. Sound like an experienced engineer explaining technical topics to a teammate in plain, straightforward language. ' +
+      "2. Use natural contractions (we'll, don't, it's, we're). " +
+      '3. Retain all absolute technical facts, numbers, algorithms, and compliance targets (e.g., AES-256, MFA, RBAC) exactly as they are without diluting actual controls. ' +
+      '4. Use active, direct engineering phrasing while preserving mandatory compliance terms (MUST, SHALL, SHOULD). ' +
+      '5. Mix sentence lengths (punchy 4-7 word sentences combined with complex ones). ' +
+      '6. Omit abstract introductory filler and start directly with the main point or hook.'
+  },
+  {
     id: 'architecture',
     label: 'Architecture & Trade-offs',
     desc: 'Rigorous engineering depth with ADR style',

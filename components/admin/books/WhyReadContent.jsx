@@ -38,8 +38,8 @@ export default function WhyReadContent({ text, className = '' }) {
     return (
       <ul className={`space-y-2.5 my-1 font-sans ${className}`}>
         {parsedItems.map((item, idx) => (
-          <li key={idx} className='flex items-start gap-2.5 group'>
-            <span className='shrink-0 mt-1.5 size-2 rounded-full bg-indigo-500/40 dark:bg-indigo-400/50 ring-2 ring-indigo-500/20 dark:ring-indigo-400/20 group-hover:scale-125 transition-transform' />
+          <li key={`${idx}-${item.title || item.description.slice(0, 24)}`} className='flex items-start gap-2.5 group'>
+            <span className='shrink-0 mt-1.5 size-2 rounded-full bg-emerald-500/45 dark:bg-emerald-400/50 ring-2 ring-emerald-500/20 dark:ring-emerald-400/20 group-hover:scale-125 transition-transform' />
             <div className='text-xs sm:text-sm leading-relaxed text-slate-800 dark:text-neutral-200 min-w-0 font-sans'>
               {item.title ? (
                 <>
