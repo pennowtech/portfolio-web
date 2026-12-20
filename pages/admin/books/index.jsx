@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
+import MobileBookshelf, { rememberBook } from '@components/admin/books/MobileBookshelf';
+import mobileStyles from '@components/admin/books/MobileBookshelf.module.css';
 import AdminLayout from '@components/admin/AdminLayout';
 import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
 import { authOptions, isAdminSession } from '@utils/authOptions';
@@ -58,6 +60,13 @@ import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
+
+const statusShelves = [
+  { id: 'reading', label: 'Reading' },
+  { id: 'available', label: 'Readable' },
+  { id: 'completed', label: 'Finished' }
+];
+const filterShelves = [...BOOK_SHELVES, ...statusShelves];
 
 const SHELF_DEFINITIONS = [
   {
@@ -925,11 +934,11 @@ const TABLE_COLUMNS = [
 
 const shelfLabelOf = (id) => BOOK_SHELVES.find((s) => s.id === id)?.label || id || '—';
 
-/** Cover sources in order of preference: the saved local file, then the online URL, then an inline image. */
+/** Cover sources in order of preference: the online URL, then the saved local file, then an inline image. */
 const coverSourcesOf = (book) =>
   [
-    book?.coverLocalPath ? `/api/admin/books/covers/${encodeURIComponent(book.coverLocalPath)}` : null,
     book?.coverUrl || null,
+    book?.coverLocalPath ? `/api/admin/books/covers/${encodeURIComponent(book.coverLocalPath)}` : null,
     book?.coverImage || null
   ].filter(Boolean);
 
@@ -963,16 +972,20 @@ const ReadLink = ({ book, className, children, preferCloud = Boolean(book.cloudK
 
 const BooksPage = ({ adminEmail }) => {
   const router = useRouter();
+  const [mobile, setMobile] = useState(false);
+  const [search, setSearch] = useState('');
   const [books, setBooks] = useState([]);
   const [booksLoading, setBooksLoading] = useState(true);
   const [booksError, setBooksError] = useState('');
   const [lastLoadedAt, setLastLoadedAt] = useState(null);
   const [activeShelf, setActiveShelf] = useState('all');
-  const [viewMode, setViewMode] = useState('shelves'); // 'shelves' default on opening
+  const [viewMode, setViewMode] = useState('shelves');
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addModalInitialMode, setAddModalInitialMode] = useState('book');
   const [editingBook, setEditingBook] = useState(null);
   const [updatePageInput, setUpdatePageInput] = useState('');
+  const [progressError, setProgressError] = useState('');
+  const [savingProgress, setSavingProgress] = useState(false);
   const [activeDetailBook, setActiveDetailBook] = useState(null); // Studio Editorial Modal
   const [detailEditMode, setDetailEditMode] = useState(false);
   const [detailSnapshot, setDetailSnapshot] = useState(null);
@@ -993,6 +1006,19 @@ const BooksPage = ({ adminEmail }) => {
   const metadataFileInputRef = useRef(null);
   const headerMenuRef = useRef(null);
   const shelfMenuRef = useRef(null);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const sync = () => {
+      setMobile(media.matches);
+      setSearch('');
+      setEditingBook(null);
+      setSelectedIds(new Set());
+    };
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
 
   // The book assistant's agent loop runs server-side, so it writes straight
   // to Supabase without going through this page's own setBooks -- without
@@ -1166,9 +1192,8 @@ const BooksPage = ({ adminEmail }) => {
 
   // Sync with router query param if set (e.g. ?shelf=technical)
   useEffect(() => {
-    if (router.query.shelf) {
-      setActiveShelf(String(router.query.shelf));
-    }
+    const id = String(router.query.shelf || 'all');
+    setActiveShelf(filterShelves.some((group) => group.id === id) ? id : 'all');
   }, [router.query.shelf]);
 
   // Shelf, view and search live in the URL (shareable, survive reload); the last view is also
@@ -1181,15 +1206,18 @@ const BooksPage = ({ adminEmail }) => {
     router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
   };
   const changeView = (mode) => {
+    setEditingBook(null);
+    setSelectedIds(new Set());
     setViewMode(mode);
     try {
-      window.localStorage.setItem('sb_books_view', mode);
+      window.localStorage.setItem(mobile ? 'sb_books_phone_view' : 'sb_books_view', mode);
     } catch {
-      // ignore: the view just won't be remembered
+      // The selected view still applies to this page.
     }
-    updateUrl({ view: mode === 'shelves' ? '' : mode });
+    updateUrl({ view: mode });
   };
   const changeShelf = (shelfId) => {
+    setEditingBook(null);
     setActiveShelf(shelfId);
     setSelectedIds(new Set());
     updateUrl({ shelf: shelfId === 'all' ? '' : shelfId });
@@ -1197,17 +1225,24 @@ const BooksPage = ({ adminEmail }) => {
   useEffect(() => {
     if (!router.isReady) return;
     const fromUrl = String(router.query.view || '');
-    const fromStorage = window.localStorage.getItem('sb_books_view') || '';
-    const mode = [fromUrl, fromStorage].find((m) => ['shelves', 'grid', 'table'].includes(m));
-    if (mode) setViewMode(mode);
+    let fromStorage = '';
+    try {
+      fromStorage = window.localStorage.getItem(mobile ? 'sb_books_phone_view' : 'sb_books_view') || '';
+    } catch {
+      /* Storage unavailable */
+    }
+    const mode = [fromUrl, fromStorage].find(
+      (m) => ['shelves', 'grid', 'table'].includes(m) || (mobile && m === 'list')
+    );
+    setViewMode(mode || (mobile ? 'grid' : 'shelves'));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read the URL once when it becomes available
-  }, [router.isReady]);
+  }, [router.isReady, mobile]);
 
   // Keyboard shortcuts: "/" search (Ctrl+K scoped to books), "n" new book, 1/2/3 switch view. Ignored while typing or in a dialog.
   const anyDialogOpen = Boolean(activeDetailBook || addModalOpen || confirmDeleteBook);
   useEffect(() => {
     const onKey = (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || anyDialogOpen) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || anyDialogOpen || document.querySelector('dialog[open]')) return;
       const el = e.target;
       if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (e.key === '/') {
@@ -1265,7 +1300,7 @@ const BooksPage = ({ adminEmail }) => {
     let cancelled = false;
     fetch('/api/admin/books/library/availability', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
       body: JSON.stringify({ paths: filePathsKey.split('\n') })
     })
       .then((r) => r.json())
@@ -1281,16 +1316,23 @@ const BooksPage = ({ adminEmail }) => {
     };
   }, [filePathsKey]);
 
-  // Filter books
-  const filteredBooks = books.filter((b) => {
-    if (activeShelf === 'reading') {
-      return b.status === 'reading';
-    }
-    if (activeShelf !== 'all' && b.shelf !== activeShelf) {
-      return false;
-    }
-    return true;
-  });
+  const matchesShelf = (book, id) => {
+    if (id === 'available') return canRead(book);
+    if (id === 'reading' || id === 'completed') return book.status === id;
+    return id === 'all' || book.shelf === id;
+  };
+  const term = mobile ? search.trim().toLowerCase() : '';
+  const filteredBooks = books.filter(
+    (book) =>
+      matchesShelf(book, activeShelf) &&
+      (!term ||
+        [book.title, book.author, book.genre].some((text) =>
+          String(text || '')
+            .toLowerCase()
+            .includes(term)
+        ))
+  );
+  const statusFilter = statusShelves.some((group) => group.id === activeShelf);
 
   // Telemetry Metrics
   const totalBooksCount = books.length;
@@ -1346,10 +1388,18 @@ const BooksPage = ({ adminEmail }) => {
   const displayGenres =
     otherGenresCount > 0 ? [...topGenres, [`+${otherGenresDistinct} more`, otherGenresCount]] : topGenres;
 
+  const startProgress = (book) => {
+    setProgressError('');
+    setEditingBook(book.id);
+    setUpdatePageInput(String(book.currentPage || 0));
+  };
   const handleUpdateProgress = async (bookId) => {
+    if (savingProgress) return;
     const page = Number(updatePageInput);
     if (isNaN(page) || page < 0) return;
     const target = books.find((book) => book.id === bookId);
+    setProgressError('');
+    setSavingProgress(true);
     const safePage = Math.min(page, target?.totalPages || target?.pages || page);
     try {
       const updated = await updatePersistedBook(bookId, { currentPage: safePage });
@@ -1357,9 +1407,11 @@ const BooksPage = ({ adminEmail }) => {
       setEditingBook(null);
       setUpdatePageInput('');
       if (activeDetailBook?.id === bookId) setActiveDetailBook(updated);
-      showToast({ message: `Progress saved: page ${updated.currentPage} of ${updated.totalPages}.` });
+      showToast({ message: `Progress saved to page ${updated.currentPage}.` });
     } catch (error) {
-      setBooksError(error.message);
+      setProgressError('Couldn’t save this page. Check your connection and try again.');
+    } finally {
+      setSavingProgress(false);
     }
   };
 
@@ -1389,7 +1441,7 @@ const BooksPage = ({ adminEmail }) => {
             }
       );
     } catch (error) {
-      setBooksError(error.message);
+      showToast({ message: `Couldn't change the status of “${before.title}”. Try again.` });
     }
   };
 
@@ -1425,7 +1477,9 @@ const BooksPage = ({ adminEmail }) => {
       });
       setConfirmDeleteBook(null);
     } catch (error) {
-      setBooksError(error.message || 'Could not delete book.');
+      if (activeDetailBook) setDetailSaveError('Couldn’t remove this book. Check your connection and try again.');
+      else setBooksError('Could not finish removing books. Reload the library to check which books remain.');
+      setConfirmDeleteBook(null);
     } finally {
       setDeletingBook(false);
     }
@@ -1457,7 +1511,9 @@ const BooksPage = ({ adminEmail }) => {
       showToast({ message: 'Changes saved.' });
       return true;
     } catch (error) {
-      setDetailSaveError(error.message || 'Could not save changes.');
+      setDetailSaveError(
+        'Couldn’t save this book. Your edits are still here. Check your connection and try Save again.'
+      );
       return false;
     } finally {
       setDetailSaving(false);
@@ -1480,7 +1536,7 @@ const BooksPage = ({ adminEmail }) => {
       }
       const response = await fetch('/api/admin/books/sync-metadata', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ books: booksToImport })
       });
       const payload = await response.json().catch(() => null);
@@ -1490,7 +1546,13 @@ const BooksPage = ({ adminEmail }) => {
       );
       await refreshBooks();
     } catch (error) {
-      setBooksError(error instanceof SyntaxError ? 'The selected file is not valid JSON.' : error.message);
+      setBooksError(
+        error instanceof SyntaxError
+          ? 'The selected file is not valid JSON.'
+          : error instanceof TypeError
+            ? 'Import failed. Check your connection and choose the file again.'
+            : error.message
+      );
     } finally {
       setImportingMetadata(false);
     }
@@ -1622,7 +1684,7 @@ const BooksPage = ({ adminEmail }) => {
         }
       });
     } catch (error) {
-      setBooksError(error.message);
+      setBooksError('Some status changes failed. Reload the library before trying again.');
     }
   };
 
@@ -1645,7 +1707,7 @@ const BooksPage = ({ adminEmail }) => {
     const pages = pageCountOf(book);
     return (
       <form
-        className='flex w-full items-center gap-1.5'
+        className='flex flex-wrap w-full items-center gap-1.5'
         onSubmit={(e) => {
           e.preventDefault();
           handleUpdateProgress(book.id);
@@ -1656,6 +1718,9 @@ const BooksPage = ({ adminEmail }) => {
         </label>
         <input
           id={`progress-${book.id}`}
+          required
+          inputMode='numeric'
+          disabled={savingProgress}
           type='number'
           min='0'
           max={pages || undefined}
@@ -1673,18 +1738,25 @@ const BooksPage = ({ adminEmail }) => {
         {pages > 0 && <span className='text-xs text-stone-600 dark:text-stone-400'>of {pages}</span>}
         <button
           type='submit'
-          className='ml-auto min-h-11 rounded-lg bg-amber-500 px-3 text-xs font-bold text-black hover:bg-amber-400'
+          disabled={savingProgress}
+          className='ml-auto min-h-11 rounded-lg bg-emerald-800 px-3 text-sm font-bold text-white disabled:opacity-60'
         >
-          Save
+          {savingProgress ? 'Saving…' : progressError ? 'Retry' : 'Save'}
         </button>
         <button
           type='button'
           onClick={() => setEditingBook(null)}
+          disabled={savingProgress}
           aria-label='Cancel progress update'
           className='grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'
         >
           <FiX className='size-4' />
         </button>
+        {progressError && (
+          <p className='w-full text-sm text-rose-800 dark:text-rose-300' role='alert'>
+            {progressError}
+          </p>
+        )}
       </form>
     );
   };
@@ -1708,24 +1780,23 @@ const BooksPage = ({ adminEmail }) => {
         </button>
         <button
           type='button'
-          onClick={() => {
-            setEditingBook(book.id);
-            setUpdatePageInput(String(book.currentPage || 0));
-          }}
+          onClick={() => startProgress(book)}
           className={actionClass}
           aria-label={compact ? `Update progress for ${book.title}` : undefined}
         >
           <FiEdit2 className='size-3.5' aria-hidden='true' /> {!compact && 'Progress'}
         </button>
-        <button
-          type='button'
-          onClick={() => handleDelete(book.id, book.title)}
-          aria-label={`Delete ${book.title}`}
-          title='Delete book'
-          className={`grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-rose-50 hover:text-rose-700 dark:text-stone-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 ${compact ? '' : 'ml-auto'}`}
-        >
-          <FiTrash2 className='size-3.5' />
-        </button>
+        {!mobile && (
+          <button
+            type='button'
+            onClick={() => handleDelete(book.id, book.title)}
+            aria-label={`Delete ${book.title}`}
+            title='Delete book'
+            className={`grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-rose-50 hover:text-rose-700 dark:text-stone-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 ${compact ? '' : 'ml-auto'}`}
+          >
+            <FiTrash2 className='size-3.5' />
+          </button>
+        )}
       </div>
     );
   };
@@ -1788,6 +1859,135 @@ const BooksPage = ({ adminEmail }) => {
 
   const getBookGlowClass = () => 'hover:shadow-[0_8px_24px_rgba(28,25,23,0.12)]';
 
+  const stats = libraryReady && books.length > 0 && (
+    <div
+      className={
+        mobile
+          ? 'grid gap-3'
+          : '-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:pb-0 [&>*]:min-w-[85%] [&>*]:snap-start md:[&>*]:min-w-0'
+      }
+    >
+      {/* Reading goal (all-time completions; records have no completion date) */}
+      <div className='rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 dark:border-amber-500/20 dark:bg-stone-950/60'>
+        <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
+          <span className='text-xs font-bold text-stone-800 dark:text-stone-200'>Reading goal</span>
+          {editingGoal ? (
+            <form
+              className='flex items-center gap-1'
+              onSubmit={(e) => {
+                e.preventDefault();
+                saveGoal();
+              }}
+            >
+              <label htmlFor='reading-goal-input' className='sr-only'>
+                Books to complete
+              </label>
+              <input
+                id='reading-goal-input'
+                type='number'
+                min='1'
+                max='1000'
+                autoFocus
+                value={goalDraft}
+                onChange={(e) => setGoalDraft(e.target.value)}
+                onKeyDown={(e) => e.key === 'Escape' && setEditingGoal(false)}
+                className='h-8 w-16 rounded-md border border-amber-400 bg-white px-2 text-xs tabular-nums text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:bg-stone-900 dark:text-stone-100'
+              />
+              <button
+                type='submit'
+                className='h-8 rounded-md bg-amber-500 px-2.5 text-[11px] font-bold text-black hover:bg-amber-400'
+              >
+                Save
+              </button>
+            </form>
+          ) : (
+            <button
+              type='button'
+              onClick={() => {
+                setGoalDraft(String(readingGoal));
+                setEditingGoal(true);
+              }}
+              className='rounded-md px-1.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/10'
+              title='Change your reading goal'
+            >
+              <strong className='tabular-nums'>{completedCount}</strong> of{' '}
+              <span className='tabular-nums'>{readingGoal}</span> completed · Edit
+            </button>
+          )}
+        </div>
+        <div
+          className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden'
+          role='progressbar'
+          aria-label='Reading goal progress'
+          aria-valuemin={0}
+          aria-valuemax={readingGoal}
+          aria-valuenow={Math.min(completedCount, readingGoal)}
+        >
+          <div className='h-full rounded-full bg-amber-500' style={{ width: `${goalPercentage}%` }} />
+        </div>
+        <p className='mt-1.5 truncate text-xs text-stone-600 dark:text-stone-400'>
+          {readingNow
+            ? `Reading now: ${readingNow.title}`
+            : nextBook
+              ? `Up next: ${nextBook.title}`
+              : 'Nothing queued yet'}
+        </p>
+      </div>
+
+      {/* Genres */}
+      <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
+        <div className='flex items-center justify-between gap-2 text-xs'>
+          <span className='font-bold text-stone-800 dark:text-stone-200'>Genres</span>
+          <span className='text-[11px] text-stone-600 dark:text-stone-400 tabular-nums'>
+            {Object.keys(genreCounts).length} genres
+          </span>
+        </div>
+        <div className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex'>
+          {displayGenres.map(([name, count], index) => (
+            <div
+              key={name}
+              className={`h-full ${genreColors[index]}`}
+              style={{ width: `${genreTagTotal > 0 ? (count / genreTagTotal) * 100 : 0}%` }}
+              title={`${name}: ${count}`}
+            />
+          ))}
+        </div>
+        <ul className='mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-stone-700 dark:text-stone-300'>
+          {displayGenres.map(([name, count], index) => (
+            <li key={name} className='inline-flex items-center gap-1'>
+              <span className={`size-1.5 rounded-full ${genreColors[index]} shrink-0`} aria-hidden='true' />
+              <span className='truncate max-w-[110px]'>{name}</span>
+              {!name.startsWith('+') && <span className='font-semibold tabular-nums'>{count}</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* Formats */}
+      <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
+        <div className='flex items-center justify-between gap-2 text-xs'>
+          <span className='font-bold text-stone-800 dark:text-stone-200'>Formats</span>
+          <span className='text-[11px] text-stone-600 dark:text-stone-400 tabular-nums'>{totalBooksCount} books</span>
+        </div>
+        <div className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex'>
+          <div className='h-full bg-amber-500' style={{ width: `${physicalPercent}%` }} />
+          <div className='h-full bg-stone-400' style={{ width: `${ebookPercent}%` }} />
+        </div>
+        <div className='mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-stone-700 dark:text-stone-300'>
+          <span className='inline-flex items-center gap-1'>
+            <FiBook className='size-3 text-amber-700 dark:text-amber-400' aria-hidden='true' />
+            Physical <strong className='tabular-nums'>{physicalCount}</strong>
+            <span className='text-stone-600 dark:text-stone-400 tabular-nums'>({physicalPercent}%)</span>
+          </span>
+          <span className='inline-flex items-center gap-1'>
+            <FiTablet className='size-3 text-stone-500 dark:text-stone-400' aria-hidden='true' />
+            E-books <strong className='tabular-nums'>{ebookCount}</strong>
+            <span className='text-stone-600 dark:text-stone-400 tabular-nums'>({ebookPercent}%)</span>
+          </span>
+        </div>
+      </div>
+    </div>
+  );
   return (
     <BookAiProvider books={books}>
       <AdminLayout
@@ -1795,12 +1995,14 @@ const BooksPage = ({ adminEmail }) => {
         title='Book Records & Library | SinghBuildsTech Admin'
         description='Personal book catalog, reading progress, and mental model notes.'
         activeNav='books'
+        focusMode={mobile}
+        hideBookAiLauncher={mobile}
         shelfCounts={shelfCounts}
         syncState={
           booksError && books.length === 0 ? 'error' : booksLoading ? 'loading' : booksError ? 'warning' : 'ok'
         }
       >
-        <div className='mx-auto max-w-7xl p-4 sm:p-8 space-y-6'>
+        <div className={mobile ? mobileStyles.canvas : 'mx-auto max-w-7xl p-4 sm:p-8 space-y-6'}>
           <a
             href='#library-books'
             className='sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-lg focus:bg-amber-500 focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-black'
@@ -1883,428 +2085,337 @@ const BooksPage = ({ adminEmail }) => {
           )}
 
           {/* ============================================================== */}
-          {/* HEADER: title, actions and a compact stats strip               */}
-          {/* ============================================================== */}
-          <div className='space-y-4'>
-            <div className='flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3'>
-              <div className='min-w-0'>
-                <h1 className='text-2xl font-black tracking-tight text-balance text-stone-900 dark:text-white sm:text-3xl'>
-                  Library
-                </h1>
-                <p className='mt-1 text-xs text-stone-600 dark:text-stone-400'>
-                  {libraryReady && books.length > 0 ? `${books.length} books` : 'Books, shelves and reading log'}
-                  {lastLoadedAt && (
-                    <>
-                      {' · '}
-                      <time dateTime={lastLoadedAt.toISOString()}>
-                        updated {lastLoadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-                      </time>
-                    </>
-                  )}
-                  <span className='hidden lg:inline'>
-                    {' · '}Shortcuts: <kbd className='font-sans'>/</kbd> search, <kbd className='font-sans'>n</kbd> add,{' '}
-                    <kbd className='font-sans'>1</kbd>–<kbd className='font-sans'>3</kbd> layout
-                  </span>
-                </p>
-              </div>
+          <input
+            ref={metadataFileInputRef}
+            type='file'
+            accept='application/json,.json'
+            onChange={handleImportMetadata}
+            className='sr-only'
+            aria-label='Select book metadata JSON file'
+          />
 
-              <div className='flex w-full flex-wrap items-center gap-2 lg:w-auto'>
-                <div ref={headerMenuRef} className='relative flex-1 sm:flex-none'>
-                  <button
-                    type='button'
-                    onClick={() => setHeaderMenuOpen((open) => !open)}
-                    aria-expanded={headerMenuOpen}
-                    aria-haspopup='menu'
-                    className='inline-flex w-full min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800 transition'
-                  >
-                    <FiLayers className='size-4' /> Import &amp; Devices
-                  </button>
-                  {headerMenuOpen && (
-                    <div
-                      role='menu'
-                      className='absolute right-0 mt-2 w-60 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl z-50 dark:border-stone-700 dark:bg-stone-900'
-                    >
-                      <button
-                        type='button'
-                        role='menuitem'
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          setAddModalInitialMode('batch');
-                          setAddModalOpen(true);
-                        }}
-                        className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
-                      >
-                        <FiLayers className='size-4 text-stone-500 shrink-0' />
-                        <span>Batch Import (CSV / ISBN)</span>
-                      </button>
-                      <button
-                        type='button'
-                        role='menuitem'
-                        disabled={importingMetadata}
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          metadataFileInputRef.current?.click();
-                        }}
-                        className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-60 dark:text-stone-200 dark:hover:bg-stone-800'
-                        title='Import a books metadata JSON file'
-                      >
-                        <FiUploadCloud className='size-4 text-stone-500 shrink-0' />
-                        <span>
-                          {importingMetadata ? 'Importing…' : 'Import metadata JSON'}
-                          <span className='block text-[11px] font-normal text-stone-600 dark:text-stone-400'>
-                            A list of books, or {'{ "books": [...] }'}, with title and author
-                          </span>
-                        </span>
-                      </button>
-                      <button
-                        type='button'
-                        role='menuitem'
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          router.push('/admin/books/scan');
-                        }}
-                        className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
-                      >
-                        <FiHardDrive className='size-4 text-stone-500 shrink-0' />
-                        <span>Scan Devices &amp; Folders</span>
-                      </button>
-                      <button
-                        type='button'
-                        role='menuitem'
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          router.push('/admin/books/devices');
-                        }}
-                        className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
-                      >
-                        <FiSmartphone className='size-4 text-stone-500 shrink-0' />
-                        <span>On My Devices</span>
-                      </button>
-                      <button
-                        type='button'
-                        role='menuitem'
-                        onClick={() => {
-                          setHeaderMenuOpen(false);
-                          router.push('/admin/books/add-from-device');
-                        }}
-                        className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
-                      >
-                        <FiUploadCloud className='size-4 text-stone-500 shrink-0' />
-                        <span>
-                          Add from this device
-                          <span className='block text-[11px] font-normal text-stone-600 dark:text-stone-400'>
-                            Pick books on your phone, iPad or computer
-                          </span>
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <button
-                  type='button'
-                  onClick={() => router.push('/admin/books/study')}
-                  className='inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition'
-                  title='Open AI Study Studio to learn from PDFs, EPUBs, or pictures and author Study Books'
-                >
-                  <LuSparkles className='size-4' /> Study Studio
-                </button>
-                <input
-                  ref={metadataFileInputRef}
-                  type='file'
-                  accept='application/json,.json'
-                  onChange={handleImportMetadata}
-                  className='sr-only'
-                  aria-label='Select book metadata JSON file'
-                />
-                <button
-                  type='button'
-                  onClick={() => {
-                    setAddModalInitialMode('book');
-                    setAddModalOpen(true);
-                  }}
-                  title='Add a book (N)'
-                  aria-keyshortcuts='n'
-                  className='inline-flex flex-1 min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-4 text-xs font-bold text-black shadow-sm hover:bg-amber-400 transition active:scale-95 sm:flex-none'
-                >
-                  <FiPlus className='size-4' /> Add Book
-                  <kbd className='ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] font-semibold leading-4 pointer-fine:inline'>
-                    N
-                  </kbd>
-                </button>
-              </div>
-            </div>
+          {mobile ? (
+            <MobileBookshelf
+              books={books}
+              filtered={filteredBooks}
+              statusShelves={statusShelves}
+              shelf={activeShelf}
+              onShelf={changeShelf}
+              view={viewMode}
+              onView={changeView}
+              query={search}
+              onQuery={(query) => {
+                setSelectedIds(new Set());
+                setEditingBook(null);
+                setSearch(query);
+              }}
+              onAdd={(mode) => {
+                setAddModalInitialMode(mode);
+                setAddModalOpen(true);
+              }}
+              onImport={() => metadataFileInputRef.current?.click()}
+              onDetail={openBookDetail}
+              onProgress={startProgress}
+              editingBook={editingBook}
+              progressForm={renderProgressForm}
+              canRead={canRead}
+              readerHref={readerHref}
+              progressOf={progressOf}
+              renderCover={renderCardCover}
+              stats={stats}
+              loading={booksLoading}
+              failed={loadFailed}
+            />
+          ) : (
+            <>
+              {/* HEADER: title, actions and a compact stats strip               */}
+              {/* ============================================================== */}
+              <div className='space-y-4'>
+                <div className='flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3'>
+                  <div className='min-w-0'>
+                    <h1 className='text-2xl font-black tracking-tight text-balance text-stone-900 dark:text-white sm:text-3xl'>
+                      Library
+                    </h1>
+                    <p className='mt-1 text-xs text-stone-600 dark:text-stone-400'>
+                      {libraryReady && books.length > 0 ? `${books.length} books` : 'Books, shelves and reading log'}
+                      {lastLoadedAt && (
+                        <>
+                          {' · '}
+                          <time dateTime={lastLoadedAt.toISOString()}>
+                            updated {lastLoadedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
+                          </time>
+                        </>
+                      )}
+                      <span className='hidden lg:inline'>
+                        {' · '}Shortcuts: <kbd className='font-sans'>/</kbd> search, <kbd className='font-sans'>n</kbd>{' '}
+                        add, <kbd className='font-sans'>1</kbd>–<kbd className='font-sans'>3</kbd> layout
+                      </span>
+                    </p>
+                  </div>
 
-            {/* Compact stats strip: only once real data is loaded (no zeros while loading or after a failure). */}
-            {libraryReady && books.length > 0 && (
-              <div className='-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-1 md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 md:pb-0 [&>*]:min-w-[85%] [&>*]:snap-start md:[&>*]:min-w-0'>
-                {/* Reading goal (all-time completions; records have no completion date) */}
-                <div className='rounded-xl border border-amber-200 bg-amber-50/60 px-3.5 py-3 dark:border-amber-500/20 dark:bg-stone-950/60'>
-                  <div className='flex flex-wrap items-center justify-between gap-x-2 gap-y-1'>
-                    <span className='text-xs font-bold text-stone-800 dark:text-stone-200'>Reading goal</span>
-                    {editingGoal ? (
-                      <form
-                        className='flex items-center gap-1'
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          saveGoal();
-                        }}
+                  <div className='flex w-full flex-wrap items-center gap-2 lg:w-auto'>
+                    <div ref={headerMenuRef} className='relative flex-1 sm:flex-none'>
+                      <button
+                        type='button'
+                        onClick={() => setHeaderMenuOpen((open) => !open)}
+                        aria-expanded={headerMenuOpen}
+                        aria-haspopup='menu'
+                        className='inline-flex w-full min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-300 bg-white px-4 text-xs font-bold text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800 transition'
                       >
-                        <label htmlFor='reading-goal-input' className='sr-only'>
-                          Books to complete
-                        </label>
-                        <input
-                          id='reading-goal-input'
-                          type='number'
-                          min='1'
-                          max='1000'
-                          autoFocus
-                          value={goalDraft}
-                          onChange={(e) => setGoalDraft(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Escape' && setEditingGoal(false)}
-                          className='h-8 w-16 rounded-md border border-amber-400 bg-white px-2 text-xs tabular-nums text-stone-900 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:bg-stone-900 dark:text-stone-100'
-                        />
-                        <button
-                          type='submit'
-                          className='h-8 rounded-md bg-amber-500 px-2.5 text-[11px] font-bold text-black hover:bg-amber-400'
+                        <FiLayers className='size-4' /> Import &amp; Devices
+                      </button>
+                      {headerMenuOpen && (
+                        <div
+                          role='menu'
+                          className='absolute right-0 mt-2 w-60 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl z-50 dark:border-stone-700 dark:bg-stone-900'
                         >
-                          Save
-                        </button>
-                      </form>
-                    ) : (
-                      <button
-                        type='button'
-                        onClick={() => {
-                          setGoalDraft(String(readingGoal));
-                          setEditingGoal(true);
-                        }}
-                        className='rounded-md px-1.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:text-amber-200 dark:hover:bg-amber-500/10'
-                        title='Change your reading goal'
-                      >
-                        <strong className='tabular-nums'>{completedCount}</strong> of{' '}
-                        <span className='tabular-nums'>{readingGoal}</span> completed · Edit
-                      </button>
-                    )}
-                  </div>
-                  <div
-                    className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden'
-                    role='progressbar'
-                    aria-label='Reading goal progress'
-                    aria-valuemin={0}
-                    aria-valuemax={readingGoal}
-                    aria-valuenow={Math.min(completedCount, readingGoal)}
-                  >
-                    <div className='h-full rounded-full bg-amber-500' style={{ width: `${goalPercentage}%` }} />
-                  </div>
-                  <p className='mt-1.5 truncate text-xs text-stone-600 dark:text-stone-400'>
-                    {readingNow
-                      ? `Reading now: ${readingNow.title}`
-                      : nextBook
-                        ? `Up next: ${nextBook.title}`
-                        : 'Nothing queued yet'}
-                  </p>
-                </div>
-
-                {/* Genres */}
-                <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
-                  <div className='flex items-center justify-between gap-2 text-xs'>
-                    <span className='font-bold text-stone-800 dark:text-stone-200'>Genres</span>
-                    <span className='text-[11px] text-stone-600 dark:text-stone-400 tabular-nums'>
-                      {Object.keys(genreCounts).length} genres
-                    </span>
-                  </div>
-                  <div className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex'>
-                    {displayGenres.map(([name, count], index) => (
-                      <div
-                        key={name}
-                        className={`h-full ${genreColors[index]}`}
-                        style={{ width: `${genreTagTotal > 0 ? (count / genreTagTotal) * 100 : 0}%` }}
-                        title={`${name}: ${count}`}
-                      />
-                    ))}
-                  </div>
-                  <ul className='mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-stone-700 dark:text-stone-300'>
-                    {displayGenres.map(([name, count], index) => (
-                      <li key={name} className='inline-flex items-center gap-1'>
-                        <span className={`size-1.5 rounded-full ${genreColors[index]} shrink-0`} aria-hidden='true' />
-                        <span className='truncate max-w-[110px]'>{name}</span>
-                        {!name.startsWith('+') && <span className='font-semibold tabular-nums'>{count}</span>}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                {/* Formats */}
-                <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
-                  <div className='flex items-center justify-between gap-2 text-xs'>
-                    <span className='font-bold text-stone-800 dark:text-stone-200'>Formats</span>
-                    <span className='text-[11px] text-stone-600 dark:text-stone-400 tabular-nums'>
-                      {totalBooksCount} books
-                    </span>
-                  </div>
-                  <div className='mt-2 h-1.5 w-full rounded-full bg-stone-200 dark:bg-stone-800 overflow-hidden flex'>
-                    <div className='h-full bg-amber-500' style={{ width: `${physicalPercent}%` }} />
-                    <div className='h-full bg-stone-400' style={{ width: `${ebookPercent}%` }} />
-                  </div>
-                  <div className='mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-stone-700 dark:text-stone-300'>
-                    <span className='inline-flex items-center gap-1'>
-                      <FiBook className='size-3 text-amber-700 dark:text-amber-400' aria-hidden='true' />
-                      Physical <strong className='tabular-nums'>{physicalCount}</strong>
-                      <span className='text-stone-600 dark:text-stone-400 tabular-nums'>({physicalPercent}%)</span>
-                    </span>
-                    <span className='inline-flex items-center gap-1'>
-                      <FiTablet className='size-3 text-stone-500 dark:text-stone-400' aria-hidden='true' />
-                      E-books <strong className='tabular-nums'>{ebookCount}</strong>
-                      <span className='text-stone-600 dark:text-stone-400 tabular-nums'>({ebookPercent}%)</span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Toolbar: Shelf Filters, Search, View Mode Toggle */}
-          {!loadFailed && (
-            <div className='flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3'>
-              {/* Shelf Filter Dropdown */}
-              {(() => {
-                const getShelfCount = (id) =>
-                  id === 'all'
-                    ? books.length
-                    : id === 'reading'
-                      ? books.filter((b) => b.status === 'reading').length
-                      : books.filter((b) => b.shelf === id).length;
-
-                const currentShelfObj = BOOK_SHELVES.find((s) => s.id === activeShelf) || BOOK_SHELVES[0];
-                const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
-                const CurrentIcon = currentShelfDef?.icon || FiLayers;
-                const currentCount = getShelfCount(currentShelfObj.id);
-
-                return (
-                  <div ref={shelfMenuRef} className='relative'>
+                          <button
+                            type='button'
+                            role='menuitem'
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              setAddModalInitialMode('batch');
+                              setAddModalOpen(true);
+                            }}
+                            className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
+                          >
+                            <FiLayers className='size-4 text-stone-500 shrink-0' />
+                            <span>Batch Import (CSV / ISBN)</span>
+                          </button>
+                          <button
+                            type='button'
+                            role='menuitem'
+                            disabled={importingMetadata}
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              metadataFileInputRef.current?.click();
+                            }}
+                            className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 disabled:opacity-60 dark:text-stone-200 dark:hover:bg-stone-800'
+                            title='Import a books metadata JSON file'
+                          >
+                            <FiUploadCloud className='size-4 text-stone-500 shrink-0' />
+                            <span>
+                              {importingMetadata ? 'Importing…' : 'Import metadata JSON'}
+                              <span className='block text-[11px] font-normal text-stone-600 dark:text-stone-400'>
+                                A list of books, or {'{ "books": [...] }'}, with title and author
+                              </span>
+                            </span>
+                          </button>
+                          <button
+                            type='button'
+                            role='menuitem'
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              router.push('/admin/books/scan');
+                            }}
+                            className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
+                          >
+                            <FiHardDrive className='size-4 text-stone-500 shrink-0' />
+                            <span>Scan Devices &amp; Folders</span>
+                          </button>
+                          <button
+                            type='button'
+                            role='menuitem'
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              router.push('/admin/books/devices');
+                            }}
+                            className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
+                          >
+                            <FiSmartphone className='size-4 text-stone-500 shrink-0' />
+                            <span>On My Devices</span>
+                          </button>
+                          <button
+                            type='button'
+                            role='menuitem'
+                            onClick={() => {
+                              setHeaderMenuOpen(false);
+                              router.push('/admin/books/add-from-device');
+                            }}
+                            className='flex w-full min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-semibold text-stone-700 hover:bg-stone-100 dark:text-stone-200 dark:hover:bg-stone-800'
+                          >
+                            <FiUploadCloud className='size-4 text-stone-500 shrink-0' />
+                            <span>
+                              Add from this device
+                              <span className='block text-[11px] font-normal text-stone-600 dark:text-stone-400'>
+                                Pick books on your phone, iPad or computer
+                              </span>
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                     <button
                       type='button'
-                      onClick={() => setShelfMenuOpen((open) => !open)}
-                      aria-haspopup='listbox'
-                      aria-expanded={shelfMenuOpen}
-                      aria-label='Filter by shelf'
-                      className='inline-flex min-h-10 w-full sm:w-auto items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:border-amber-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-amber-500/40 dark:hover:bg-slate-800/80 transition'
+                      onClick={() => router.push('/admin/books/study')}
+                      className='inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition'
+                      title='Open AI Study Studio to learn from PDFs, EPUBs, or pictures and author Study Books'
                     >
-                      <span className='inline-flex items-center gap-2 min-w-0'>
-                        <CurrentIcon
-                          className={`size-3.5 shrink-0 ${currentShelfDef?.accentColor || 'text-amber-600 dark:text-amber-400'}`}
-                          aria-hidden='true'
-                        />
-                        <span className='truncate'>{currentShelfObj.label}</span>
-                        <span className='rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-800 dark:text-amber-300'>
-                          {currentCount}
-                        </span>
-                      </span>
-                      <FiChevronDown
-                        className={`size-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${shelfMenuOpen ? 'rotate-180' : ''}`}
-                        aria-hidden='true'
-                      />
+                      <LuSparkles className='size-4' /> Study Studio
                     </button>
+                    <button
+                      type='button'
+                      onClick={() => {
+                        setAddModalInitialMode('book');
+                        setAddModalOpen(true);
+                      }}
+                      title='Add a book (N)'
+                      aria-keyshortcuts='n'
+                      className='inline-flex flex-1 min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-4 text-xs font-bold text-black shadow-sm hover:bg-amber-400 transition active:scale-95 sm:flex-none'
+                    >
+                      <FiPlus className='size-4' /> Add Book
+                      <kbd className='ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] font-semibold leading-4 pointer-fine:inline'>
+                        N
+                      </kbd>
+                    </button>
+                  </div>
+                </div>
 
-                    {shelfMenuOpen && (
-                      <div
-                        role='listbox'
-                        aria-label='Shelves'
-                        className='absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-40 dark:border-slate-700 dark:bg-slate-900'
-                      >
-                        {BOOK_SHELVES.map((shelf) => {
-                          const isSelected = activeShelf === shelf.id;
-                          const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
-                          const ShelfIcon = def?.icon || FiLayers;
-                          const count = getShelfCount(shelf.id);
+                {stats}
+              </div>
 
-                          return (
-                            <button
-                              key={shelf.id}
-                              type='button'
-                              role='option'
-                              aria-selected={isSelected}
-                              onClick={() => {
-                                changeShelf(shelf.id);
-                                setShelfMenuOpen(false);
-                              }}
-                              className={`flex w-full min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
-                                isSelected
-                                  ? 'bg-amber-500/15 font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
-                                  : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                              }`}
-                            >
-                              <span className='inline-flex items-center gap-2.5 min-w-0'>
-                                <ShelfIcon
-                                  className={`size-3.5 shrink-0 ${
+              {/* Toolbar: Shelf Filters, Search, View Mode Toggle */}
+              {!loadFailed && (
+                <div className='flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3'>
+                  {/* Shelf Filter Dropdown */}
+                  {(() => {
+                    const getShelfCount = (id) => books.filter((book) => matchesShelf(book, id)).length;
+                    const currentShelfObj = filterShelves.find((s) => s.id === activeShelf) || BOOK_SHELVES[0];
+                    const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
+                    const CurrentIcon = currentShelfDef?.icon || FiLayers;
+                    const currentCount = getShelfCount(currentShelfObj.id);
+
+                    return (
+                      <div ref={shelfMenuRef} className='relative'>
+                        <button
+                          type='button'
+                          onClick={() => setShelfMenuOpen((open) => !open)}
+                          aria-haspopup='listbox'
+                          aria-expanded={shelfMenuOpen}
+                          aria-label='Filter by shelf'
+                          className='inline-flex min-h-10 w-full sm:w-auto items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:border-amber-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-amber-500/40 dark:hover:bg-slate-800/80 transition'
+                        >
+                          <span className='inline-flex items-center gap-2 min-w-0'>
+                            <CurrentIcon
+                              className={`size-3.5 shrink-0 ${currentShelfDef?.accentColor || 'text-amber-600 dark:text-amber-400'}`}
+                              aria-hidden='true'
+                            />
+                            <span className='truncate'>{currentShelfObj.label}</span>
+                            <span className='rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-800 dark:text-amber-300'>
+                              {currentCount}
+                            </span>
+                          </span>
+                          <FiChevronDown
+                            className={`size-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${shelfMenuOpen ? 'rotate-180' : ''}`}
+                            aria-hidden='true'
+                          />
+                        </button>
+
+                        {shelfMenuOpen && (
+                          <div
+                            role='listbox'
+                            aria-label='Shelves'
+                            className='absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-40 dark:border-slate-700 dark:bg-slate-900'
+                          >
+                            {filterShelves.map((shelf) => {
+                              const isSelected = activeShelf === shelf.id;
+                              const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
+                              const ShelfIcon = def?.icon || FiLayers;
+                              const count = getShelfCount(shelf.id);
+
+                              return (
+                                <button
+                                  key={shelf.id}
+                                  type='button'
+                                  role='option'
+                                  aria-selected={isSelected}
+                                  onClick={() => {
+                                    changeShelf(shelf.id);
+                                    setShelfMenuOpen(false);
+                                  }}
+                                  className={`flex w-full min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
                                     isSelected
-                                      ? 'text-amber-600 dark:text-amber-400'
-                                      : def?.accentColor || 'text-slate-500 dark:text-slate-400'
-                                  }`}
-                                  aria-hidden='true'
-                                />
-                                <span className='truncate'>{shelf.label}</span>
-                              </span>
-                              <span className='inline-flex items-center gap-2 shrink-0'>
-                                <span
-                                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                                    isSelected
-                                      ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200'
-                                      : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                      ? 'bg-amber-500/15 font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
+                                      : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
                                   }`}
                                 >
-                                  {count}
-                                </span>
-                                {isSelected && (
-                                  <FiCheck className='size-3.5 text-amber-600 dark:text-amber-400' aria-hidden='true' />
-                                )}
-                              </span>
-                            </button>
-                          );
-                        })}
+                                  <span className='inline-flex items-center gap-2.5 min-w-0'>
+                                    <ShelfIcon
+                                      className={`size-3.5 shrink-0 ${
+                                        isSelected
+                                          ? 'text-amber-600 dark:text-amber-400'
+                                          : def?.accentColor || 'text-slate-500 dark:text-slate-400'
+                                      }`}
+                                      aria-hidden='true'
+                                    />
+                                    <span className='truncate'>{shelf.label}</span>
+                                  </span>
+                                  <span className='inline-flex items-center gap-2 shrink-0'>
+                                    <span
+                                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                                        isSelected
+                                          ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200'
+                                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                      }`}
+                                    >
+                                      {count}
+                                    </span>
+                                    {isSelected && (
+                                      <FiCheck
+                                        className='size-3.5 text-amber-600 dark:text-amber-400'
+                                        aria-hidden='true'
+                                      />
+                                    )}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                );
-              })()}
+                    );
+                  })()}
 
-              {/* View Mode Switcher */}
-              <div className='flex items-center gap-2'>
-                <div
-                  role='group'
-                  aria-label='Layout'
-                  className='flex items-center rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900'
-                >
-                  {[
-                    { id: 'shelves', label: 'Shelves', Icon: FiLayers, key: '1' },
-                    { id: 'grid', label: 'Grid', Icon: FiGrid, key: '2' },
-                    { id: 'table', label: 'Table', Icon: FiList, key: '3' }
-                  ].map(({ id, label, Icon, key }) => (
-                    <button
-                      key={id}
-                      type='button'
-                      onClick={() => changeView(id)}
-                      aria-pressed={viewMode === id}
-                      aria-keyshortcuts={key}
-                      title={`${label} (${key})`}
-                      className={`flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition ${
-                        viewMode === id
-                          ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                          : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                      }`}
+                  {/* View Mode Switcher */}
+                  <div className='flex items-center gap-2'>
+                    <div
+                      role='group'
+                      aria-label='Layout'
+                      className='flex items-center rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900'
                     >
-                      <Icon className='size-3.5' aria-hidden='true' />
-                      <span className='sr-only sm:not-sr-only'>{label}</span>
-                    </button>
-                  ))}
+                      {[
+                        { id: 'shelves', label: 'Shelves', Icon: FiLayers, key: '1' },
+                        { id: 'grid', label: 'Grid', Icon: FiGrid, key: '2' },
+                        { id: 'table', label: 'Table', Icon: FiList, key: '3' }
+                      ].map(({ id, label, Icon, key }) => (
+                        <button
+                          key={id}
+                          type='button'
+                          onClick={() => changeView(id)}
+                          aria-pressed={viewMode === id}
+                          aria-keyshortcuts={key}
+                          title={`${label} (${key})`}
+                          className={`flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition ${
+                            viewMode === id
+                              ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          <Icon className='size-3.5' aria-hidden='true' />
+                          <span className='sr-only sm:not-sr-only'>{label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          )}
+              )}
 
-          {/* ============================================================== */}
+              {/* ============================================================== */}
+            </>
+          )}
           {/* SHARED EMPTY STATE (NO LIBRARY BOOKS OR NO FILTER MATCHES)     */}
           {/* ============================================================== */}
-          {libraryReady && !booksLoading && filteredBooks.length === 0 && (
+          {!mobile && libraryReady && !booksLoading && filteredBooks.length === 0 && (
             <div className='rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900/60 space-y-3'>
               <div className='mx-auto grid size-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-400'>
                 <FiBookOpen className='size-6' />
@@ -2345,9 +2456,13 @@ const BooksPage = ({ adminEmail }) => {
           {/* ============================================================== */}
           {/* VIEW 1: BOOKS GROUPED BY SHELF                                 */}
           {/* ============================================================== */}
-          {viewMode === 'shelves' && filteredBooks.length > 0 && (
+          {!mobile && viewMode === 'shelves' && filteredBooks.length > 0 && (
             <div id='library-books' tabIndex={-1} className='space-y-8 focus:outline-none'>
-              {SHELF_DEFINITIONS.filter((def) => activeShelf === 'all' || activeShelf === def.id).map((shelfDef) => {
+              {SHELF_DEFINITIONS.filter(
+                (def) =>
+                  activeShelf === 'all' ||
+                  (statusFilter ? filteredBooks.some((b) => b.shelf === def.id) : activeShelf === def.id)
+              ).map((shelfDef) => {
                 const shelfBooks = filteredBooks.filter((b) => b.shelf === shelfDef.id);
                 const ShelfIcon = shelfDef.icon;
 
@@ -2389,7 +2504,7 @@ const BooksPage = ({ adminEmail }) => {
           {/* ============================================================== */}
           {/* VIEW 2: COVER GRID                                             */}
           {/* ============================================================== */}
-          {viewMode === 'grid' && filteredBooks.length > 0 && (
+          {!mobile && viewMode === 'grid' && filteredBooks.length > 0 && (
             <div
               id='library-books'
               tabIndex={-1}
@@ -2449,7 +2564,7 @@ const BooksPage = ({ adminEmail }) => {
                 </div>
               )}
 
-              <div className='overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900/90'>
+              <div className='relative overflow-x-auto rounded-2xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 dark:bg-stone-900/90'>
                 <table className='w-full min-w-[860px] text-left text-xs'>
                   <caption className='sr-only'>Books, sortable by column</caption>
                   <thead className='border-b border-stone-200 bg-stone-50 text-xs text-stone-700 dark:border-stone-800 dark:bg-stone-950/70 dark:text-stone-300'>
@@ -2622,7 +2737,8 @@ const BooksPage = ({ adminEmail }) => {
                         {canRead(activeDetailBook) && (
                           <a
                             href={readerHref(activeDetailBook)}
-                            target='_blank'
+                            onClick={() => rememberBook(activeDetailBook)}
+                            target={mobile ? '_self' : '_blank'}
                             rel='noopener noreferrer'
                             className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
                             title={
@@ -2678,15 +2794,29 @@ const BooksPage = ({ adminEmail }) => {
                           Full editor
                           <FiArrowRight className='size-3.5' aria-hidden='true' />
                         </button>
-                        <button
-                          type='button'
-                          onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}
-                          aria-label={`Delete ${activeDetailBook.title}`}
-                          className='inline-grid min-h-9 min-w-9 place-items-center rounded-xl border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 transition dark:border-rose-900/50 dark:bg-neutral-900 dark:text-rose-400 dark:hover:bg-rose-950/40'
-                          title='Delete book'
-                        >
-                          <FiTrash2 className='size-3.5' />
-                        </button>
+                        {mobile ? (
+                          <details className='w-full'>
+                            <summary className='cursor-pointer py-3 text-sm font-medium'>More actions</summary>
+                            <button
+                              type='button'
+                              className='flex items-center gap-2 min-h-11 text-sm text-rose-700 dark:text-rose-300'
+                              onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}
+                            >
+                              <FiTrash2 />
+                              Remove from library
+                            </button>
+                          </details>
+                        ) : (
+                          <button
+                            type='button'
+                            onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}
+                            aria-label={`Delete ${activeDetailBook.title}`}
+                            className='inline-grid min-h-9 min-w-9 place-items-center rounded-xl border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 transition dark:border-rose-900/50 dark:bg-neutral-900 dark:text-rose-400 dark:hover:bg-rose-950/40'
+                            title='Delete book'
+                          >
+                            <FiTrash2 className='size-3.5' />
+                          </button>
+                        )}
                       </>
                     ) : (
                       <>
@@ -2751,7 +2881,7 @@ const BooksPage = ({ adminEmail }) => {
                   {/* LEFT COLUMN: 3D Hardcover Cover with Glow & Progress Card (4 Cols) */}
                   <div className='lg:col-span-4 space-y-6 flex flex-col items-center'>
                     {/* 3D Hardcover with ambient teal glow */}
-                    <div className='relative w-64 flex justify-center pt-2'>
+                    <div className='relative w-64 max-w-full flex justify-center pt-2'>
                       <div className='w-56 rounded-xl relative overflow-hidden ring-1 ring-stone-900/10 shadow-[0_10px_24px_rgba(28,25,23,0.22)] dark:ring-white/10'>
                         {coverSourcesOf(activeDetailBook).some((src) => !brokenCovers.has(src)) ? (
                           renderCardCover(activeDetailBook, 'h-80')
@@ -2820,8 +2950,12 @@ const BooksPage = ({ adminEmail }) => {
                             setBooks((current) => current.map((b) => (b.id === activeDetailBook.id ? updated : b)));
                             setActiveDetailBook(updated);
                             setDetailPageInput(String(updated?.currentPage || 0));
+                            setDetailSaveError('');
+                            showToast({ message: 'Reading progress saved.' });
                           } catch (err) {
-                            setDetailSaveError(err.message || 'Could not update page progress.');
+                            setDetailSaveError(
+                              'Could not save your reading progress. Check your connection and tap Update page again.'
+                            );
                           }
                         }}
                         className='flex items-center gap-2 pt-1'
@@ -2836,7 +2970,7 @@ const BooksPage = ({ adminEmail }) => {
                           max={activeDetailBook.pages || activeDetailBook.totalPages || undefined}
                           value={detailPageInput}
                           onChange={(e) => setDetailPageInput(e.target.value)}
-                          className='w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-sans text-slate-900 outline-none focus:border-stone-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
+                          className='min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-base font-sans text-slate-900 outline-none focus:border-stone-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
                         />
                         <button
                           type='submit'
@@ -3395,11 +3529,11 @@ const BooksPage = ({ adminEmail }) => {
           {/* Confirmation toast with optional Undo; announced to screen readers */}
           <div
             aria-live='polite'
-            className='pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4'
+            className='pointer-events-none fixed inset-x-0 bottom-24 md:bottom-4 z-[60] flex justify-center px-4'
           >
             {toast && (
               <div className='pointer-events-auto flex max-w-lg items-center gap-3 rounded-xl border border-stone-700 bg-stone-900 px-4 py-2.5 text-sm text-stone-100 shadow-[0_8px_24px_rgba(28,25,23,0.28)] dark:border-stone-600 dark:bg-stone-100 dark:text-stone-900'>
-                <span className='min-w-0 truncate'>{toast.message}</span>
+                <span className='min-w-0 break-words'>{toast.message}</span>
                 {toast.undo && (
                   <button
                     type='button'

@@ -25,7 +25,8 @@ export const AdminLayout = ({
   // A page that embeds its own BookAiPanel inline (e.g. Study Studio) sets
   // this so the floating docked one doesn't also appear -- otherwise the
   // same chat would have two separate on-screen entry points.
-  hideBookAiPanel = false
+  hideBookAiPanel = false,
+  hideBookAiLauncher = false
 }) => {
   const router = useRouter();
   // The book assistant panel only makes sense where there's book data to
@@ -113,7 +114,7 @@ export const AdminLayout = ({
   }, [router]);
 
   return (
-    <div className='flex h-screen w-screen overflow-hidden bg-slate-100 font-sans text-slate-900 antialiased selection:bg-emerald-500/30 selection:text-emerald-700 dark:bg-slate-950 dark:text-slate-100 dark:selection:text-emerald-200'>
+    <div className='flex h-dvh w-screen overflow-hidden bg-slate-100 font-sans text-slate-900 antialiased selection:bg-emerald-500/30 selection:text-emerald-700 dark:bg-slate-950 dark:text-slate-100 dark:selection:text-emerald-200'>
       <Head>
         <title>{title}</title>
         <meta name='description' content={description} />
@@ -181,7 +182,7 @@ export const AdminLayout = ({
       <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
 
       {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
-      {isBooksSection && !hideBookAiPanel && <BookAiPanel />}
+      {isBooksSection && !hideBookAiPanel && <BookAiPanel hideLauncher={hideBookAiLauncher} />}
     </div>
   );
 };

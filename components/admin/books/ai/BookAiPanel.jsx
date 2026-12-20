@@ -447,7 +447,7 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
 // the page's own layout instead of as the floating docked panel -- same
 // component, same chatStore state, just a different shell around it, so a
 // page that wants "its own chat box" never reimplements the chat itself.
-export const BookAiPanel = ({ embedded = false } = {}) => {
+export const BookAiPanel = ({ embedded = false, hideLauncher = false } = {}) => {
   const { focusedBook, getReadingPosition } = useBookAiContext();
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats();
@@ -565,6 +565,7 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
   };
 
   if (!embedded && !isOpen) {
+    if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />;
     return (
       <>
         <button
