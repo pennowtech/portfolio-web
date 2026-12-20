@@ -18,16 +18,15 @@ const AddFromDevicePage = ({ adminEmail }) => (
       <header className='space-y-2'>
         <Link
           href='/admin/books'
-          className='inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-950 dark:text-stone-300 dark:hover:text-white'
+          className='hidden md:inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-stone-700 hover:text-stone-950 dark:text-stone-300 dark:hover:text-white'
         >
           <FiArrowLeft aria-hidden='true' /> Library
         </Link>
         <h1 className='text-2xl font-black tracking-tight text-stone-900 dark:text-white sm:text-3xl'>
-          Add books from this device
+          Add from this device
         </h1>
         <p className='max-w-prose text-sm text-stone-600 dark:text-stone-400'>
-          Pick the e-books on the phone, tablet or computer you’re using now. Their details are read here, looked up
-          online, and saved under the location name you choose.
+          Review the book details, then tap Save. Leave cloud upload on to save a copy to R2 and read on other devices.
         </p>
       </header>
       <DeviceBookPicker />

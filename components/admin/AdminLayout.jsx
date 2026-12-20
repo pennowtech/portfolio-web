@@ -6,6 +6,9 @@ import AdminContextSidebar from './AdminContextSidebar';
 import AdminHorizonHeader from './AdminHorizonHeader';
 import AdminSpatialPalette from './AdminSpatialPalette';
 import QuickAddModal from './QuickAddModal';
+import BookNavigation from './books/BookNavigation';
+import usePhoneLayout from './books/usePhoneLayout';
+import mobileStyles from './books/MobileBookshelf.module.css';
 import BookAiPanel from './books/ai/BookAiPanel';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 
@@ -38,16 +41,11 @@ export const AdminLayout = ({
   const [quickAddMode, setQuickAddMode] = useState('issue');
   // Below the md breakpoint the context sidebar is an off-canvas drawer, closed by default; the
   // saved preference only applies to the docked desktop sidebar.
-  const [isCompact, setIsCompact] = useState(false);
+  const isCompact = usePhoneLayout();
+  const phoneLibrary = isBooksSection && isCompact;
+  const showAdminNav = !focusMode && !phoneLibrary;
+  const secondaryPage = phoneLibrary && router.pathname !== '/admin/books';
   const [drawerOpen, setDrawerOpen] = useState(false);
-
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 767px)');
-    const update = () => setIsCompact(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
 
   // Close the drawer after navigating or on Escape.
   useEffect(() => {
@@ -113,6 +111,12 @@ export const AdminLayout = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [router]);
 
+  if (isBooksSection && isCompact === null)
+    return (
+      <div className={mobileStyles.loading} role='status'>
+        Opening library…
+      </div>
+    );
   return (
     <div className='flex h-dvh w-screen overflow-hidden bg-slate-100 font-sans text-slate-900 antialiased selection:bg-emerald-500/30 selection:text-emerald-700 dark:bg-slate-950 dark:text-slate-100 dark:selection:text-emerald-200'>
       <Head>
@@ -122,7 +126,7 @@ export const AdminLayout = ({
       </Head>
 
       {/* TIER 1: 54px Iconic Activity Rail (Artefact 3) */}
-      {!focusMode && (
+      {showAdminNav && (
         <AdminActivityRail
           sidebarExpanded={isCompact ? drawerOpen : sidebarExpanded}
           onToggleSidebar={handleToggleSidebar}
@@ -131,7 +135,7 @@ export const AdminLayout = ({
       )}
 
       {/* TIER 2: 230px Contextual Shelf & Sub-tree Drawer (Artefact 3) — docked on desktop */}
-      {!focusMode && !hideContextSidebar && !isCompact && (
+      {showAdminNav && !hideContextSidebar && !isCompact && (
         <AdminContextSidebar
           expanded={sidebarExpanded}
           onOpenQuickAdd={handleOpenQuickAdd}
@@ -141,7 +145,7 @@ export const AdminLayout = ({
       )}
 
       {/* Phones: the same sidebar as an off-canvas drawer over the content, closed by default */}
-      {!focusMode && !hideContextSidebar && isCompact && drawerOpen && (
+      {showAdminNav && !hideContextSidebar && isCompact && drawerOpen && (
         <div className='fixed inset-0 z-40 flex' role='dialog' aria-modal='true' aria-label='Section navigation'>
           <button
             type='button'
@@ -163,7 +167,7 @@ export const AdminLayout = ({
       {/* MAIN VIEWPORT CANVAS */}
       <div className='flex min-w-0 flex-1 flex-col overflow-hidden bg-slate-100 dark:bg-slate-950'>
         {/* TOP: Horizon Glass Panoramic Header (Artefact 4) */}
-        {!focusMode && !hideHeader && (
+        {showAdminNav && !hideHeader && (
           <AdminHorizonHeader
             adminEmail={adminEmail}
             onOpenCommandPalette={openAdminSearch}
@@ -172,7 +176,16 @@ export const AdminLayout = ({
         )}
 
         {/* CONTENT CANVAS */}
-        <main className='relative flex-1 overflow-y-auto bg-slate-50/80 dark:bg-slate-950/60'>{children}</main>
+        <main className='relative flex-1 overflow-y-auto bg-slate-50/80 dark:bg-slate-950/60'>
+          {secondaryPage ? (
+            <div className={mobileStyles.subpage}>
+              {children}
+              <BookNavigation />
+            </div>
+          ) : (
+            children
+          )}
+        </main>
       </div>
 
       {/* Search (Ctrl/⌘ K, Alt 1/2/3): portals itself over the page */}
@@ -182,7 +195,9 @@ export const AdminLayout = ({
       <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
 
       {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
-      {isBooksSection && !hideBookAiPanel && <BookAiPanel hideLauncher={hideBookAiLauncher} />}
+      {isBooksSection && !hideBookAiPanel && router.pathname !== '/admin/books/study' && (
+        <BookAiPanel hideLauncher={hideBookAiLauncher || phoneLibrary} />
+      )}
     </div>
   );
 };

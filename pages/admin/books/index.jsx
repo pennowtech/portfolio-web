@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/router';
-import MobileBookshelf, { rememberBook } from '@components/admin/books/MobileBookshelf';
+import usePhoneLayout from '@components/admin/books/usePhoneLayout';
+import MobileBookshelf, { rememberBook, views } from '@components/admin/books/MobileBookshelf';
 import mobileStyles from '@components/admin/books/MobileBookshelf.module.css';
 import AdminLayout from '@components/admin/AdminLayout';
 import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
@@ -66,7 +67,6 @@ const statusShelves = [
   { id: 'available', label: 'Readable' },
   { id: 'completed', label: 'Finished' }
 ];
-const filterShelves = [...BOOK_SHELVES, ...statusShelves];
 
 const SHELF_DEFINITIONS = [
   {
@@ -119,6 +119,7 @@ const SHELF_DEFINITIONS = [
 // ─── Inline editable text component ────────────────────────────────────────
 const InlineText = ({
   value,
+  displayValue = value,
   onSave,
   onChange,
   className = '',
@@ -162,8 +163,7 @@ const InlineText = ({
     }
     if (e.key === 'Escape') {
       e.stopPropagation();
-      setDraft(value || '');
-      setEditing(false);
+      commit();
     }
   };
 
@@ -203,7 +203,7 @@ const InlineText = ({
       role='button'
       tabIndex={0}
       title={label ? `Edit ${label.toLowerCase()}` : 'Click to edit'}
-      aria-label={label ? `${label}: ${value || 'empty'}. Edit` : undefined}
+      aria-label={label ? `${label}: ${displayValue || 'empty'}. Edit` : undefined}
       onClick={() => {
         setDraft(value || '');
         setEditing(true);
@@ -229,8 +229,10 @@ const InlineText = ({
         transition: 'border-color 0.15s'
       }}
     >
-      {showLabel && label && <span className='text-stone-600 dark:text-stone-400'>{label}:</span>}
-      <span className={!value ? 'italic text-stone-600 dark:text-stone-400' : ''}>{value || placeholder}</span>
+      {showLabel && label && value && <span className='text-stone-600 dark:text-stone-400'>{label}:</span>}
+      <span className={!value ? 'italic text-stone-600 dark:text-stone-400' : ''}>
+        {value ? displayValue : showLabel ? `Add ${label.toLowerCase()}` : placeholder}
+      </span>
     </span>
   );
 };
@@ -395,7 +397,7 @@ const InlineTagList = ({
                   removeTag(i);
                 }}
                 className='flex items-center justify-center size-5 rounded-full bg-rose-500/20 text-rose-400 hover:bg-rose-500/40 shrink-0'
-                title='Remove'
+                aria-label={`Remove ${tag}`}
               >
                 <FiX className='size-2.5' />
               </button>
@@ -487,7 +489,7 @@ const InlineTagList = ({
                 removeTag(i);
               }}
               className='ml-0.5 flex items-center justify-center size-4 rounded-full bg-rose-500/20 text-rose-400 hover:bg-rose-500/40'
-              title='Remove'
+              aria-label={`Remove ${tag}`}
             >
               <FiX className='size-2.5' />
             </button>
@@ -686,7 +688,6 @@ const AudienceCard = ({ audience, idx, onSave, onRemove }) => (
       onClick={onRemove}
       aria-label={`Remove ${audience || 'audience item'}`}
       className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0'
-      title='Remove'
     >
       <FiX className='size-3.5' />
     </button>
@@ -711,7 +712,6 @@ const SimilarBookCard = ({ title, idx, onSave, onRemove }) => (
       onClick={onRemove}
       aria-label={`Remove ${title || 'similar book'}`}
       className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0'
-      title='Remove'
     >
       <FiX className='size-3.5' />
     </button>
@@ -972,7 +972,8 @@ const ReadLink = ({ book, className, children, preferCloud = Boolean(book.cloudK
 
 const BooksPage = ({ adminEmail }) => {
   const router = useRouter();
-  const [mobile, setMobile] = useState(false);
+  const mobile = usePhoneLayout();
+  const [status, setStatus] = useState('all');
   const [search, setSearch] = useState('');
   const [books, setBooks] = useState([]);
   const [booksLoading, setBooksLoading] = useState(true);
@@ -988,8 +989,14 @@ const BooksPage = ({ adminEmail }) => {
   const [savingProgress, setSavingProgress] = useState(false);
   const [activeDetailBook, setActiveDetailBook] = useState(null); // Studio Editorial Modal
   const [detailEditMode, setDetailEditMode] = useState(false);
+  // A delayed response must never reopen a closed book or replace a new draft.
+  const viewingBook = useRef(null);
+  useEffect(() => {
+    viewingBook.current = detailEditMode ? null : activeDetailBook?.id;
+  }, [activeDetailBook?.id, detailEditMode]);
   const [detailSnapshot, setDetailSnapshot] = useState(null);
   const [detailSaving, setDetailSaving] = useState(false);
+  const discardDialog = useRef(null);
   const [detailSaveError, setDetailSaveError] = useState('');
   const [detailPageInput, setDetailPageInput] = useState('');
   const [similarPage, setSimilarPage] = useState(0);
@@ -1008,17 +1015,10 @@ const BooksPage = ({ adminEmail }) => {
   const shelfMenuRef = useRef(null);
 
   useEffect(() => {
-    const media = window.matchMedia('(max-width: 767px)');
-    const sync = () => {
-      setMobile(media.matches);
-      setSearch('');
-      setEditingBook(null);
-      setSelectedIds(new Set());
-    };
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
+    setSearch('');
+    setEditingBook(null);
+    setSelectedIds(new Set());
+  }, [mobile]);
 
   // The book assistant's agent loop runs server-side, so it writes straight
   // to Supabase without going through this page's own setBooks -- without
@@ -1035,11 +1035,11 @@ const BooksPage = ({ adminEmail }) => {
       setBooks((curr) =>
         curr.some((b) => b.id === book.id) ? curr.map((b) => (b.id === book.id ? book : b)) : [...curr, book]
       );
-      setActiveDetailBook((curr) => (curr?.id === book.id ? book : curr));
+      if (!detailEditMode) setActiveDetailBook((curr) => (curr?.id === book.id ? book : curr));
     };
     window.addEventListener(BOOK_AI_CHANGED_EVENT, onBookAiChanged);
     return () => window.removeEventListener(BOOK_AI_CHANGED_EVENT, onBookAiChanged);
-  }, []);
+  }, [detailEditMode]);
 
   // Reading goal: set by the owner, remembered in this browser.
   const [readingGoal, setReadingGoal] = useState(25);
@@ -1086,16 +1086,44 @@ const BooksPage = ({ adminEmail }) => {
     setSimilarPage(0);
   }, []);
 
+  const dirty = Boolean(
+    detailEditMode && detailSnapshot && JSON.stringify(activeDetailBook) !== JSON.stringify(detailSnapshot)
+  );
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   const closeBookDetail = useCallback(() => {
-    if (detailEditMode && detailSnapshot && JSON.stringify(activeDetailBook) !== JSON.stringify(detailSnapshot)) {
-      setDetailSaveError('You have unsaved edits. Save or Cancel before closing.');
+    if (detailSaving) return;
+    if (dirty) {
+      discardDialog.current?.showModal();
       return;
     }
     setActiveDetailBook(null);
     setDetailEditMode(false);
     setDetailSnapshot(null);
     setDetailSaveError('');
-  }, [detailEditMode, detailSnapshot, activeDetailBook]);
+  }, [dirty, detailSaving]);
+  const editDetail = () => {
+    setDetailSnapshot(activeDetailBook);
+    setDetailSaveError('');
+    setDetailEditMode(true);
+    detailDialogRef.current?.scrollTo(0, 0);
+  };
+  const cancelEdit = () => {
+    if (dirty) {
+      discardDialog.current?.showModal();
+      return;
+    }
+    setDetailEditMode(false);
+    setDetailSnapshot(null);
+    setDetailSaveError('');
+  };
 
   // Record dialog focus: move focus in on open, keep Tab inside, return focus on close.
   const detailDialogRef = useRef(null);
@@ -1114,7 +1142,7 @@ const BooksPage = ({ adminEmail }) => {
     if (!detailOpenId) return undefined;
     const onTab = (e) => {
       // Nested dialogs (delete confirm) manage their own focus.
-      if (e.key !== 'Tab' || confirmDeleteBook || !detailDialogRef.current) return;
+      if (discardDialog.current?.open || e.key !== 'Tab' || confirmDeleteBook || !detailDialogRef.current) return;
       const focusable = [
         ...detailDialogRef.current.querySelectorAll(
           'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -1146,20 +1174,14 @@ const BooksPage = ({ adminEmail }) => {
           setConfirmDeleteBook(null);
           return;
         }
-        if (detailEditMode) {
-          if (detailSnapshot) setActiveDetailBook(detailSnapshot);
-          setDetailEditMode(false);
-          setDetailSnapshot(null);
-          setDetailSaveError('');
-          return;
-        }
-        setActiveDetailBook(null);
-        setDetailSaveError('');
+        if (discardDialog.current?.open || e.defaultPrevented) return;
+        e.preventDefault();
+        closeBookDetail();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeDetailBook, detailEditMode, detailSnapshot, confirmDeleteBook]);
+  }, [activeDetailBook, closeBookDetail, confirmDeleteBook]);
 
   useEffect(() => {
     if (!headerMenuOpen) return;
@@ -1193,8 +1215,11 @@ const BooksPage = ({ adminEmail }) => {
   // Sync with router query param if set (e.g. ?shelf=technical)
   useEffect(() => {
     const id = String(router.query.shelf || 'all');
-    setActiveShelf(filterShelves.some((group) => group.id === id) ? id : 'all');
-  }, [router.query.shelf]);
+    const legacyStatus = statusShelves.some((group) => group.id === id);
+    const requestedStatus = legacyStatus ? id : String(router.query.status || 'all');
+    setStatus(statusShelves.some((group) => group.id === requestedStatus) ? requestedStatus : 'all');
+    setActiveShelf(BOOK_SHELVES.some((group) => group.id === id) ? id : 'all');
+  }, [router.query.shelf, router.query.status]);
 
   // Shelf, view and search live in the URL (shareable, survive reload); the last view is also
   // remembered in this browser for visits without a ?view.
@@ -1216,12 +1241,16 @@ const BooksPage = ({ adminEmail }) => {
     }
     updateUrl({ view: mode });
   };
-  const changeShelf = (shelfId) => {
+  const changeFilters = (shelfId, nextStatus) => {
     setEditingBook(null);
-    setActiveShelf(shelfId);
     setSelectedIds(new Set());
-    updateUrl({ shelf: shelfId === 'all' ? '' : shelfId });
+    setActiveShelf(shelfId);
+    setStatus(nextStatus);
+    updateUrl({ shelf: shelfId === 'all' ? '' : shelfId, status: nextStatus === 'all' ? '' : nextStatus });
   };
+  const changeShelf = (id) => changeFilters(id, status);
+  const changeStatus = (id) => changeFilters(activeShelf, id);
+  const resetFilters = () => changeFilters('all', 'all');
   useEffect(() => {
     if (!router.isReady) return;
     const fromUrl = String(router.query.view || '');
@@ -1247,13 +1276,18 @@ const BooksPage = ({ adminEmail }) => {
       if (el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (e.key === '/') {
         e.preventDefault();
-        openAdminSearch({ query: 'b: ' });
+        if (mobile) document.getElementById('library-search-trigger')?.click();
+        else openAdminSearch({ query: 'b: ' });
       } else if (e.key === 'n') {
         e.preventDefault();
-        setAddModalInitialMode('book');
-        setAddModalOpen(true);
-      } else if (['1', '2', '3'].includes(e.key)) {
-        changeView(['shelves', 'grid', 'table'][Number(e.key) - 1]);
+        if (mobile) document.getElementById('library-add-trigger')?.click();
+        else {
+          setAddModalInitialMode('book');
+          setAddModalOpen(true);
+        }
+      } else if (/^[1-4]$/.test(e.key)) {
+        const mode = (mobile ? views.map(([key]) => key) : ['shelves', 'grid', 'table'])[Number(e.key) - 1];
+        if (mode) changeView(mode);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -1277,7 +1311,7 @@ const BooksPage = ({ adminEmail }) => {
       setBooks(await fetchBooks());
       setLastLoadedAt(new Date());
     } catch (error) {
-      setBooksError(error.message || 'Could not load the library.');
+      setBooksError('Check your connection and reload the library. Your saved books are unchanged.');
     } finally {
       setBooksLoading(false);
     }
@@ -1325,6 +1359,7 @@ const BooksPage = ({ adminEmail }) => {
   const filteredBooks = books.filter(
     (book) =>
       matchesShelf(book, activeShelf) &&
+      matchesShelf(book, status) &&
       (!term ||
         [book.title, book.author, book.genre].some((text) =>
           String(text || '')
@@ -1332,7 +1367,7 @@ const BooksPage = ({ adminEmail }) => {
             .includes(term)
         ))
   );
-  const statusFilter = statusShelves.some((group) => group.id === activeShelf);
+  const statusFilter = status !== 'all';
 
   // Telemetry Metrics
   const totalBooksCount = books.length;
@@ -1406,7 +1441,7 @@ const BooksPage = ({ adminEmail }) => {
       setBooks((current) => current.map((book) => (book.id === bookId ? updated : book)));
       setEditingBook(null);
       setUpdatePageInput('');
-      if (activeDetailBook?.id === bookId) setActiveDetailBook(updated);
+      if (viewingBook.current === bookId) setActiveDetailBook(updated);
       showToast({ message: `Progress saved to page ${updated.currentPage}.` });
     } catch (error) {
       setProgressError('Couldn’t save this page. Check your connection and try again.');
@@ -1431,7 +1466,7 @@ const BooksPage = ({ adminEmail }) => {
     try {
       const updated = await updatePersistedBook(bookId, { status: newStatus });
       setBooks((current) => current.map((book) => (book.id === bookId ? updated : book)));
-      if (activeDetailBook?.id === bookId) setActiveDetailBook(updated);
+      if (viewingBook.current === bookId) setActiveDetailBook(updated);
       showToast(
         isUndo
           ? { message: `Status restored to ${STATUS_LABELS[updated.status] || updated.status}.` }
@@ -1498,11 +1533,25 @@ const BooksPage = ({ adminEmail }) => {
   };
 
   const handleDetailSave = async () => {
-    if (!activeDetailBook) return false;
+    if (!activeDetailBook || detailSaving) return false;
+    if (!activeDetailBook.title?.trim() || !activeDetailBook.author?.trim()) {
+      setDetailSaveError('Enter both a title and an author before saving.');
+      return false;
+    }
     setDetailSaving(true);
     setDetailSaveError('');
     try {
-      const updated = await updatePersistedBook(activeDetailBook.id, activeDetailBook);
+      // Preserve unrelated updates made while this record was open.
+      const edits = Object.fromEntries(
+        Object.entries(activeDetailBook).filter(
+          ([key, value]) => JSON.stringify(value) !== JSON.stringify(detailSnapshot?.[key])
+        )
+      );
+      if (!Object.keys(edits).length) {
+        cancelEdit();
+        return true;
+      }
+      const updated = await updatePersistedBook(activeDetailBook.id, edits);
       setBooks((current) => current.map((book) => (book.id === activeDetailBook.id ? updated : book)));
       setActiveDetailBook(updated);
       setDetailPageInput(String(updated?.currentPage || 0));
@@ -1511,6 +1560,7 @@ const BooksPage = ({ adminEmail }) => {
       showToast({ message: 'Changes saved.' });
       return true;
     } catch (error) {
+      detailDialogRef.current?.scrollTo(0, 0);
       setDetailSaveError(
         'Couldn’t save this book. Your edits are still here. Check your connection and try Save again.'
       );
@@ -1741,7 +1791,7 @@ const BooksPage = ({ adminEmail }) => {
           disabled={savingProgress}
           className='ml-auto min-h-11 rounded-lg bg-emerald-800 px-3 text-sm font-bold text-white disabled:opacity-60'
         >
-          {savingProgress ? 'Saving…' : progressError ? 'Retry' : 'Save'}
+          {savingProgress ? 'Saving…' : progressError ? 'Retry' : 'Save page'}
         </button>
         <button
           type='button'
@@ -1859,6 +1909,20 @@ const BooksPage = ({ adminEmail }) => {
 
   const getBookGlowClass = () => 'hover:shadow-[0_8px_24px_rgba(28,25,23,0.12)]';
 
+  const refreshDetail = activeDetailBook && (
+    <RefreshDetailsButton
+      label={mobile ? 'Refresh details' : ''}
+      book={activeDetailBook}
+      onApply={async (updates) => {
+        const updated = await updatePersistedBook(activeDetailBook.id, updates);
+        setBooks((current) => current.map((b) => (b.id === updated.id ? updated : b)));
+        if (viewingBook.current !== updated.id) return;
+        setActiveDetailBook(updated);
+        setDetailPageInput(String(updated?.currentPage || 0));
+      }}
+      onNotify={(message) => showToast({ message })}
+    />
+  );
   const stats = libraryReady && books.length > 0 && (
     <div
       className={
@@ -1995,8 +2059,6 @@ const BooksPage = ({ adminEmail }) => {
         title='Book Records & Library | SinghBuildsTech Admin'
         description='Personal book catalog, reading progress, and mental model notes.'
         activeNav='books'
-        focusMode={mobile}
-        hideBookAiLauncher={mobile}
         shelfCounts={shelfCounts}
         syncState={
           booksError && books.length === 0 ? 'error' : booksLoading ? 'loading' : booksError ? 'warning' : 'ok'
@@ -2053,7 +2115,7 @@ const BooksPage = ({ adminEmail }) => {
                     The page couldn’t reach book storage, so no books are shown. This doesn’t change or remove any saved
                     books. Try again in a moment.
                   </p>
-                  <p className='text-xs text-rose-800 dark:text-rose-300'>Error: {booksError}</p>
+
                   <button
                     type='button'
                     onClick={refreshBooks}
@@ -2099,6 +2161,9 @@ const BooksPage = ({ adminEmail }) => {
               books={books}
               filtered={filteredBooks}
               statusShelves={statusShelves}
+              status={status}
+              onStatus={changeStatus}
+              onReset={resetFilters}
               shelf={activeShelf}
               onShelf={changeShelf}
               view={viewMode}
@@ -2277,10 +2342,26 @@ const BooksPage = ({ adminEmail }) => {
               {/* Toolbar: Shelf Filters, Search, View Mode Toggle */}
               {!loadFailed && (
                 <div className='flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3'>
+                  <label className='flex items-center gap-2 text-sm'>
+                    Status
+                    <select
+                      className='rounded-lg border border-stone-300 bg-white p-2 dark:bg-stone-900'
+                      value={status}
+                      onChange={(e) => changeStatus(e.target.value)}
+                    >
+                      <option value='all'>All books</option>
+                      {statusShelves.map((group) => (
+                        <option key={group.id} value={group.id}>
+                          {group.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   {/* Shelf Filter Dropdown */}
                   {(() => {
-                    const getShelfCount = (id) => books.filter((book) => matchesShelf(book, id)).length;
-                    const currentShelfObj = filterShelves.find((s) => s.id === activeShelf) || BOOK_SHELVES[0];
+                    const getShelfCount = (id) =>
+                      books.filter((book) => matchesShelf(book, id) && matchesShelf(book, status)).length;
+                    const currentShelfObj = BOOK_SHELVES.find((s) => s.id === activeShelf) || BOOK_SHELVES[0];
                     const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
                     const CurrentIcon = currentShelfDef?.icon || FiLayers;
                     const currentCount = getShelfCount(currentShelfObj.id);
@@ -2317,7 +2398,7 @@ const BooksPage = ({ adminEmail }) => {
                             aria-label='Shelves'
                             className='absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-40 dark:border-slate-700 dark:bg-slate-900'
                           >
-                            {filterShelves.map((shelf) => {
+                            {BOOK_SHELVES.map((shelf) => {
                               const isSelected = activeShelf === shelf.id;
                               const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
                               const ShelfIcon = def?.icon || FiLayers;
@@ -2429,10 +2510,10 @@ const BooksPage = ({ adminEmail }) => {
                   : 'No books on this shelf yet.'}
               </p>
               <div className='pt-1 flex justify-center gap-2'>
-                {books.length > 0 && activeShelf !== 'all' ? (
+                {books.length > 0 && (activeShelf !== 'all' || statusFilter) ? (
                   <button
                     type='button'
-                    onClick={() => changeShelf('all')}
+                    onClick={resetFilters}
                     className='inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
                   >
                     Show all shelves
@@ -2460,8 +2541,8 @@ const BooksPage = ({ adminEmail }) => {
             <div id='library-books' tabIndex={-1} className='space-y-8 focus:outline-none'>
               {SHELF_DEFINITIONS.filter(
                 (def) =>
-                  activeShelf === 'all' ||
-                  (statusFilter ? filteredBooks.some((b) => b.shelf === def.id) : activeShelf === def.id)
+                  (activeShelf === 'all' || activeShelf === def.id) &&
+                  (!statusFilter || filteredBooks.some((b) => b.shelf === def.id))
               ).map((shelfDef) => {
                 const shelfBooks = filteredBooks.filter((b) => b.shelf === shelfDef.id);
                 const ShelfIcon = shelfDef.icon;
@@ -2715,98 +2796,183 @@ const BooksPage = ({ adminEmail }) => {
               role='dialog'
               aria-modal='true'
               aria-labelledby='book-detail-modal-title'
-              className='fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[15px] dark:bg-black/80'
+              className={
+                mobile
+                  ? mobileStyles.recordBackdrop
+                  : 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[15px] dark:bg-black/80'
+              }
               onClick={closeBookDetail}
             >
               <div
                 ref={detailDialogRef}
-                className='relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl border border-stone-300 bg-white shadow-[0_24px_64px_rgba(28,25,23,0.28)] text-left dark:border-neutral-800 dark:bg-[#0d0f12] dark:shadow-2xl'
+                className={
+                  mobile
+                    ? mobileStyles.record
+                    : 'relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl border border-stone-300 bg-white shadow-[0_24px_64px_rgba(28,25,23,0.28)] text-left dark:border-neutral-800 dark:bg-[#0d0f12] dark:shadow-2xl'
+                }
                 onClick={(e) => e.stopPropagation()}
               >
-                {/* Top Bar with Title & Close */}
-                <div className='flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-6 py-4 bg-stone-50/80 dark:border-neutral-800/80 dark:bg-neutral-950/80'>
-                  <div className='flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-700 font-sans dark:text-neutral-300'>
-                    <FiBookOpen className='size-4 shrink-0 text-stone-700 dark:text-stone-400' />
-                    <span id='book-detail-modal-title' className='truncate'>
-                      Book record<span className='sr-only'>: {activeDetailBook.title}</span>
-                    </span>
-                  </div>
-                  <div className='flex flex-wrap items-center gap-2'>
-                    {!detailEditMode ? (
-                      <>
-                        {canRead(activeDetailBook) && (
-                          <a
-                            href={readerHref(activeDetailBook)}
-                            onClick={() => rememberBook(activeDetailBook)}
-                            target={mobile ? '_self' : '_blank'}
-                            rel='noopener noreferrer'
-                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
-                            title={
-                              activeDetailBook.bookKind === 'study_book'
-                                ? 'Read chapters'
-                                : `Open ${activeDetailBook.filePath}`
-                            }
-                          >
-                            <FiBookOpen className='size-3.5' />
-                            {activeDetailBook.bookKind === 'study_book' ? 'Read Chapters' : 'Read file'}
-                          </a>
-                        )}
-                        <button
-                          type='button'
-                          onClick={() =>
-                            openPanelForBook({ bookId: activeDetailBook.id, title: activeDetailBook.title })
-                          }
-                          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-bold text-stone-800 hover:bg-stone-100 transition dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800'
-                          title='Ask questions in context of this book'
-                        >
-                          <LuSparkles className='size-3.5 text-amber-700 dark:text-amber-400' aria-hidden='true' />
-                          Ask AI
-                        </button>
-                        <RefreshDetailsButton
-                          book={activeDetailBook}
-                          onApply={async (updates) => {
-                            const updated = await updatePersistedBook(activeDetailBook.id, updates);
-                            setBooks((current) => current.map((b) => (b.id === updated.id ? updated : b)));
-                            setActiveDetailBook(updated);
-                            setDetailPageInput(String(updated?.currentPage || 0));
-                          }}
-                          onNotify={(message) => showToast({ message })}
-                        />
-                        <button
-                          type='button'
-                          onClick={() => {
-                            setDetailSnapshot(JSON.parse(JSON.stringify(activeDetailBook)));
-                            setDetailSaveError('');
-                            setDetailEditMode(true);
-                          }}
-                          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-neutral-950 hover:bg-amber-400 transition shadow-sm'
-                          title='Enable inline editing'
-                        >
-                          <FiEdit2 className='size-3.5' />
-                          Edit
-                        </button>
-                        <button
-                          type='button'
-                          onClick={() => router.push(`/admin/books/${activeDetailBook.id}`)}
-                          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
-                          title='Open full editor'
-                        >
-                          Full editor
-                          <FiArrowRight className='size-3.5' aria-hidden='true' />
-                        </button>
-                        {mobile ? (
-                          <details className='w-full'>
-                            <summary className='cursor-pointer py-3 text-sm font-medium'>More actions</summary>
-                            <button
-                              type='button'
-                              className='flex items-center gap-2 min-h-11 text-sm text-rose-700 dark:text-rose-300'
-                              onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}
-                            >
-                              <FiTrash2 />
-                              Remove from library
+                <dialog
+                  className={mobileStyles.discard}
+                  ref={discardDialog}
+                  aria-labelledby='discard-title'
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <h2 id='discard-title'>Keep your changes?</h2>
+                  <p>Your edits to {activeDetailBook.title || 'this book'} haven’t been saved.</p>
+                  <button type='button' onClick={() => discardDialog.current.close()}>
+                    Keep editing
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      discardDialog.current.close();
+                      setActiveDetailBook(detailSnapshot);
+                      setDetailEditMode(false);
+                      setDetailSnapshot(null);
+                      setDetailSaveError('');
+                    }}
+                  >
+                    Discard changes
+                  </button>
+                </dialog>
+                {mobile ? (
+                  <header className={mobileStyles.recordHead} data-editing={detailEditMode}>
+                    <div className={mobileStyles.recordBar}>
+                      <span>{detailEditMode ? 'Editing book' : 'Book details'}</span>
+                      <button type='button' data-autofocus aria-label='Close book record' onClick={closeBookDetail}>
+                        <FiX />
+                      </button>
+                    </div>
+                    {!detailEditMode && (
+                      <div className={mobileStyles.identity}>
+                        <div className={mobileStyles.cover}>{renderCardCover(activeDetailBook, 'h-full')}</div>
+                        <div>
+                          <h2 id='book-detail-modal-title'>{activeDetailBook.title}</h2>
+                          <p>
+                            {activeDetailBook.author}
+                            {activeDetailBook.publishedYear && ` · ${activeDetailBook.publishedYear}`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                    <div className={mobileStyles.recordActions}>
+                      {detailEditMode ? (
+                        <>
+                          <span id='book-detail-modal-title' className='sr-only'>
+                            Edit {activeDetailBook.title}
+                          </span>
+                          <button disabled={detailSaving} onClick={handleDetailSave}>
+                            {detailSaving ? 'Saving…' : 'Save changes'}
+                          </button>
+                          <button disabled={detailSaving} onClick={cancelEdit}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {canRead(activeDetailBook) ? (
+                            <a href={readerHref(activeDetailBook)} onClick={() => rememberBook(activeDetailBook)}>
+                              <FiBookOpen />
+                              Read
+                            </a>
+                          ) : (
+                            <button onClick={() => document.getElementById('detail-page-input')?.focus()}>
+                              Progress
                             </button>
+                          )}
+                          <button disabled={savingProgress} onClick={editDetail}>
+                            <FiEdit2 /> Edit
+                          </button>
+                          <details>
+                            <summary>
+                              More <FiChevronDown />
+                            </summary>
+                            <div>
+                              <button
+                                onClick={() => {
+                                  closeBookDetail();
+                                  openPanelForBook({ bookId: activeDetailBook.id, title: activeDetailBook.title });
+                                }}
+                              >
+                                <LuSparkles />
+                                Ask AI
+                              </button>
+                              {refreshDetail}
+                              <button onClick={() => router.push(`/admin/books/${activeDetailBook.id}`)}>
+                                <FiArrowRight />
+                                Full editor
+                              </button>
+                              <button onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}>
+                                <FiTrash2 />
+                                Remove from library
+                              </button>
+                            </div>
                           </details>
-                        ) : (
+                        </>
+                      )}
+                    </div>
+                  </header>
+                ) : (
+                  <div className='flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-6 py-4 bg-stone-50/80 dark:border-neutral-800/80 dark:bg-neutral-950/80'>
+                    <div className='flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-700 font-sans dark:text-neutral-300'>
+                      <FiBookOpen className='size-4 shrink-0 text-stone-700 dark:text-stone-400' />
+                      <span id='book-detail-modal-title' className='truncate'>
+                        Book record<span className='sr-only'>: {activeDetailBook.title}</span>
+                      </span>
+                    </div>
+                    <div className='flex flex-wrap items-center gap-2'>
+                      {!detailEditMode ? (
+                        <>
+                          {canRead(activeDetailBook) && (
+                            <a
+                              href={readerHref(activeDetailBook)}
+                              onClick={() => rememberBook(activeDetailBook)}
+                              target='_blank'
+                              rel='noopener noreferrer'
+                              className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
+                              title={
+                                activeDetailBook.bookKind === 'study_book'
+                                  ? 'Read chapters'
+                                  : `Open ${activeDetailBook.filePath}`
+                              }
+                            >
+                              <FiBookOpen className='size-3.5' />
+                              {activeDetailBook.bookKind === 'study_book' ? 'Read Chapters' : 'Read file'}
+                            </a>
+                          )}
+                          <button
+                            type='button'
+                            onClick={() =>
+                              openPanelForBook({ bookId: activeDetailBook.id, title: activeDetailBook.title })
+                            }
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-bold text-stone-800 hover:bg-stone-100 transition dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800'
+                            title='Ask questions in context of this book'
+                          >
+                            <LuSparkles className='size-3.5 text-amber-700 dark:text-amber-400' aria-hidden='true' />
+                            Ask AI
+                          </button>
+                          {refreshDetail}
+                          <button
+                            type='button'
+                            disabled={savingProgress}
+                            onClick={editDetail}
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-neutral-950 hover:bg-amber-400 transition shadow-sm'
+                            title='Enable inline editing'
+                          >
+                            <FiEdit2 className='size-3.5' />
+                            Edit
+                          </button>
+                          <button
+                            type='button'
+                            onClick={() => router.push(`/admin/books/${activeDetailBook.id}`)}
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
+                            title='Open full editor'
+                          >
+                            Full editor
+                            <FiArrowRight className='size-3.5' aria-hidden='true' />
+                          </button>
+
                           <button
                             type='button'
                             onClick={() => handleDelete(activeDetailBook.id, activeDetailBook.title)}
@@ -2816,49 +2982,43 @@ const BooksPage = ({ adminEmail }) => {
                           >
                             <FiTrash2 className='size-3.5' />
                           </button>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type='button'
-                          disabled={detailSaving}
-                          onClick={handleDetailSave}
-                          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60 transition shadow-sm'
-                          title='Save changes'
-                        >
-                          <FiCheck className='size-3.5' />
-                          {detailSaving ? 'Saving…' : 'Save'}
-                        </button>
-                        <button
-                          type='button'
-                          disabled={detailSaving}
-                          onClick={() => {
-                            if (detailSnapshot) setActiveDetailBook(detailSnapshot);
-                            setDetailEditMode(false);
-                            setDetailSnapshot(null);
-                            setDetailSaveError('');
-                          }}
-                          className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60 transition dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
-                          title='Cancel editing'
-                        >
-                          <FiX className='size-3.5' />
-                          Cancel
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type='button'
-                      onClick={closeBookDetail}
-                      data-autofocus
-                      aria-label='Close book record'
-                      className='size-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-slate-600 hover:text-stone-900 hover:bg-stone-100 transition dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-800'
-                    >
-                      <FiX className='size-4' />
-                    </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type='button'
+                            disabled={detailSaving}
+                            onClick={handleDetailSave}
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-60 transition shadow-sm'
+                            title='Save changes'
+                          >
+                            <FiCheck className='size-3.5' />
+                            {detailSaving ? 'Saving…' : 'Save'}
+                          </button>
+                          <button
+                            type='button'
+                            disabled={detailSaving}
+                            onClick={cancelEdit}
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60 transition dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200 dark:hover:bg-neutral-800'
+                            title='Cancel editing'
+                          >
+                            <FiX className='size-3.5' />
+                            Cancel
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type='button'
+                        onClick={closeBookDetail}
+                        data-autofocus
+                        aria-label='Close book record'
+                        className='size-9 rounded-xl bg-white border border-stone-200 flex items-center justify-center text-slate-600 hover:text-stone-900 hover:bg-stone-100 transition dark:bg-neutral-900 dark:border-neutral-800 dark:text-neutral-400 dark:hover:text-white dark:hover:bg-neutral-800'
+                      >
+                        <FiX className='size-4' />
+                      </button>
+                    </div>
                   </div>
-                </div>
-
+                )}
                 {detailSaveError && (
                   <div
                     role='alert'
@@ -2877,30 +3037,35 @@ const BooksPage = ({ adminEmail }) => {
                 )}
 
                 {/* 2-Column Workstation Layout */}
-                <div className='p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8'>
+                <div className={mobile ? mobileStyles.recordBody : 'p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-12 gap-8'}>
                   {/* LEFT COLUMN: 3D Hardcover Cover with Glow & Progress Card (4 Cols) */}
                   <div className='lg:col-span-4 space-y-6 flex flex-col items-center'>
                     {/* 3D Hardcover with ambient teal glow */}
-                    <div className='relative w-64 max-w-full flex justify-center pt-2'>
-                      <div className='w-56 rounded-xl relative overflow-hidden ring-1 ring-stone-900/10 shadow-[0_10px_24px_rgba(28,25,23,0.22)] dark:ring-white/10'>
-                        {coverSourcesOf(activeDetailBook).some((src) => !brokenCovers.has(src)) ? (
-                          renderCardCover(activeDetailBook, 'h-80')
-                        ) : (
-                          <div className='w-full h-80 bg-gradient-to-br from-amber-800 to-stone-950 p-5 flex flex-col justify-between text-white'>
-                            <div>
-                              {activeDetailBook.publisher && (
-                                <span className='text-[11px] font-sans font-bold uppercase tracking-wider text-amber-200'>
-                                  {activeDetailBook.publisher}
-                                </span>
-                              )}
-                              <p className='font-serif text-lg font-bold mt-3 leading-snug'>{activeDetailBook.title}</p>
+                    {!mobile && (
+                      <div className='relative w-64 max-w-full flex justify-center pt-2'>
+                        <div className='w-56 rounded-xl relative overflow-hidden ring-1 ring-stone-900/10 shadow-[0_10px_24px_rgba(28,25,23,0.22)] dark:ring-white/10'>
+                          {coverSourcesOf(activeDetailBook).some((src) => !brokenCovers.has(src)) ? (
+                            renderCardCover(activeDetailBook, 'h-80')
+                          ) : (
+                            <div className='w-full h-80 bg-gradient-to-br from-amber-800 to-stone-950 p-5 flex flex-col justify-between text-white'>
+                              <div>
+                                {activeDetailBook.publisher && (
+                                  <span className='text-[11px] font-sans font-bold uppercase tracking-wider text-amber-200'>
+                                    {activeDetailBook.publisher}
+                                  </span>
+                                )}
+                                <p className='font-serif text-lg font-bold mt-3 leading-snug'>
+                                  {activeDetailBook.title}
+                                </p>
+                              </div>
+                              <div className='text-xs text-white/70 font-sans font-medium'>
+                                {activeDetailBook.author}
+                              </div>
                             </div>
-                            <div className='text-xs text-white/70 font-sans font-medium'>{activeDetailBook.author}</div>
-                          </div>
-                        )}
+                          )}
+                        </div>
                       </div>
-                    </div>
-
+                    )}
                     {/* Cover Image Editor */}
                     {detailEditMode && (
                       <div className='w-full space-y-3'>
@@ -2914,108 +3079,119 @@ const BooksPage = ({ adminEmail }) => {
                       </div>
                     )}
 
-                    {/* Reading Telemetry Gauge Card */}
-                    <div className='w-full rounded-2xl border border-stone-200 bg-stone-50/60 p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900/60'>
-                      <div className='flex justify-between text-xs font-sans font-semibold leading-relaxed'>
-                        <span className='text-slate-700 font-bold dark:text-neutral-300'>
-                          {pageCountOf(activeDetailBook)
-                            ? `Page ${activeDetailBook.currentPage || 0} of ${pageCountOf(activeDetailBook)}`
-                            : `Page ${activeDetailBook.currentPage || 0} · page count unknown`}
-                        </span>
-                        {progressOf(activeDetailBook) !== null && (
-                          <span className='text-stone-800 tabular-nums dark:text-stone-300 font-bold'>
-                            {progressOf(activeDetailBook)}%
+                    {!detailEditMode && (
+                      <div className='w-full rounded-2xl border border-stone-200 bg-stone-50/60 p-4 space-y-3 dark:border-neutral-800 dark:bg-neutral-900/60'>
+                        <div className='flex justify-between text-xs font-sans font-semibold leading-relaxed'>
+                          <span className='text-slate-700 font-bold dark:text-neutral-300'>
+                            {pageCountOf(activeDetailBook)
+                              ? `Page ${activeDetailBook.currentPage || 0} of ${pageCountOf(activeDetailBook)}`
+                              : `Page ${activeDetailBook.currentPage || 0} · page count unknown`}
                           </span>
-                        )}
-                      </div>
-                      <div className='h-2 w-full rounded-full bg-slate-200 overflow-hidden border border-slate-300 dark:bg-neutral-950 dark:border-neutral-800'>
-                        <div
-                          className='h-full bg-amber-500'
-                          style={{
-                            width: `${progressOf(activeDetailBook) ?? 0}%`
-                          }}
-                        />
-                      </div>
-
-                      {/* Inline Page Progress Control */}
-                      <form
-                        onSubmit={async (e) => {
-                          e.preventDefault();
-                          const page = Number(detailPageInput);
-                          if (isNaN(page) || page < 0) return;
-                          const maxP = activeDetailBook.pages || activeDetailBook.totalPages || page;
-                          const safePage = Math.min(page, maxP);
-                          try {
-                            const updated = await updatePersistedBook(activeDetailBook.id, { currentPage: safePage });
-                            setBooks((current) => current.map((b) => (b.id === activeDetailBook.id ? updated : b)));
-                            setActiveDetailBook(updated);
-                            setDetailPageInput(String(updated?.currentPage || 0));
-                            setDetailSaveError('');
-                            showToast({ message: 'Reading progress saved.' });
-                          } catch (err) {
-                            setDetailSaveError(
-                              'Could not save your reading progress. Check your connection and tap Update page again.'
-                            );
-                          }
-                        }}
-                        className='flex items-center gap-2 pt-1'
-                      >
-                        <label htmlFor='detail-page-input' className='sr-only'>
-                          Current page
-                        </label>
-                        <input
-                          id='detail-page-input'
-                          type='number'
-                          min='0'
-                          max={activeDetailBook.pages || activeDetailBook.totalPages || undefined}
-                          value={detailPageInput}
-                          onChange={(e) => setDetailPageInput(e.target.value)}
-                          className='min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-base font-sans text-slate-900 outline-none focus:border-stone-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
-                        />
-                        <button
-                          type='submit'
-                          className='min-h-8 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-bold text-stone-900 hover:bg-stone-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-stone-300 dark:hover:bg-neutral-800 transition'
-                        >
-                          Update page
-                        </button>
-                      </form>
-
-                      <div className='flex items-center justify-between pt-1'>
-                        <div
-                          className='flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs'
-                          aria-label={`Rating: ${activeDetailBook.rating || 0} out of 5`}
-                        >
-                          {[1, 2, 3, 4, 5].map((star) => {
-                            const filled = star <= Math.round(Number(activeDetailBook.rating) || 0);
-                            return (
-                              <FiStar
-                                key={star}
-                                className={`size-3.5 ${filled ? 'fill-amber-400 text-amber-700' : 'text-slate-300 dark:text-neutral-700'}`}
-                              />
-                            );
-                          })}
-                          {activeDetailBook.rating ? (
-                            <span className='ml-1 text-[11px] font-bold text-slate-700 dark:text-neutral-300'>
-                              {activeDetailBook.rating}
+                          {progressOf(activeDetailBook) !== null && (
+                            <span className='text-stone-800 tabular-nums dark:text-stone-300 font-bold'>
+                              {progressOf(activeDetailBook)}%
                             </span>
-                          ) : (
-                            <span className='ml-1 text-[11px] text-slate-500 dark:text-neutral-500'>Unrated</span>
                           )}
                         </div>
-                        {renderStatusBadge(activeDetailBook.status)}
-                      </div>
+                        <div className='h-2 w-full rounded-full bg-slate-200 overflow-hidden border border-slate-300 dark:bg-neutral-950 dark:border-neutral-800'>
+                          <div
+                            className='h-full bg-amber-500'
+                            style={{
+                              width: `${progressOf(activeDetailBook) ?? 0}%`
+                            }}
+                          />
+                        </div>
 
-                      {/* Reading status: one dropdown with all five states and what each means */}
-                      <div className='pt-2 border-t border-stone-200 dark:border-neutral-800/80'>
-                        <StatusDropdown
-                          value={activeDetailBook.status}
-                          options={STATUS_ORDER}
-                          labels={STATUS_LABELS}
-                          help={STATUS_HELP}
-                          onChange={(id) => handleUpdateBookStatus(activeDetailBook.id, id)}
-                        />
+                        {/* Inline Page Progress Control */}
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (savingProgress || !String(detailPageInput).trim()) return;
+                            const page = Number(detailPageInput);
+                            if (isNaN(page) || page < 0) return;
+                            const maxP = activeDetailBook.pages || activeDetailBook.totalPages || page;
+                            const safePage = Math.min(page, maxP);
+                            setSavingProgress(true);
+                            try {
+                              const updated = await updatePersistedBook(activeDetailBook.id, { currentPage: safePage });
+                              setBooks((current) => current.map((b) => (b.id === activeDetailBook.id ? updated : b)));
+                              if (viewingBook.current !== updated.id) return;
+                              setActiveDetailBook(updated);
+                              setDetailPageInput(String(updated?.currentPage || 0));
+                              setDetailSaveError('');
+                              showToast({ message: 'Reading progress saved.' });
+                            } catch (err) {
+                              if (viewingBook.current !== activeDetailBook.id) return;
+                              setDetailSaveError(
+                                'Could not save your reading progress. Check your connection and tap Save page again.'
+                              );
+                            } finally {
+                              setSavingProgress(false);
+                            }
+                          }}
+                          className='flex items-center gap-2 pt-1'
+                        >
+                          <label htmlFor='detail-page-input' className='sr-only'>
+                            Current page
+                          </label>
+                          <input
+                            id='detail-page-input'
+                            required
+                            inputMode='numeric'
+                            disabled={savingProgress}
+                            type='number'
+                            min='0'
+                            max={activeDetailBook.pages || activeDetailBook.totalPages || undefined}
+                            value={detailPageInput}
+                            onChange={(e) => setDetailPageInput(e.target.value)}
+                            className='min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-base font-sans text-slate-900 outline-none focus:border-stone-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
+                          />
+                          <button
+                            type='submit'
+                            disabled={savingProgress}
+                            className='min-h-8 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-bold text-stone-900 hover:bg-stone-100 dark:border-neutral-700 dark:bg-neutral-900 dark:text-stone-300 dark:hover:bg-neutral-800 transition'
+                          >
+                            {savingProgress ? 'Saving…' : 'Save page'}
+                          </button>
+                        </form>
+
+                        <div className='flex items-center justify-between pt-1'>
+                          <div
+                            className='flex items-center gap-1 text-amber-700 dark:text-amber-400 text-xs'
+                            aria-label={`Rating: ${activeDetailBook.rating || 0} out of 5`}
+                          >
+                            {[1, 2, 3, 4, 5].map((star) => {
+                              const filled = star <= Math.round(Number(activeDetailBook.rating) || 0);
+                              return (
+                                <FiStar
+                                  key={star}
+                                  className={`size-3.5 ${filled ? 'fill-amber-400 text-amber-700' : 'text-slate-300 dark:text-neutral-700'}`}
+                                />
+                              );
+                            })}
+                            {activeDetailBook.rating ? (
+                              <span className='ml-1 text-[11px] font-bold text-slate-700 dark:text-neutral-300'>
+                                {activeDetailBook.rating}
+                              </span>
+                            ) : (
+                              <span className='ml-1 text-[11px] text-slate-500 dark:text-neutral-500'>Unrated</span>
+                            )}
+                          </div>
+                          {!mobile && renderStatusBadge(activeDetailBook.status)}
+                        </div>
+
+                        {/* Reading status: one dropdown with all five states and what each means */}
+                        <div className='pt-2 border-t border-stone-200 dark:border-neutral-800/80'>
+                          <StatusDropdown
+                            value={activeDetailBook.status}
+                            options={STATUS_ORDER}
+                            labels={STATUS_LABELS}
+                            help={STATUS_HELP}
+                            onChange={(id) => handleUpdateBookStatus(activeDetailBook.id, id)}
+                          />
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
 
                   {/* RIGHT COLUMN: Metadata, 2x2 Grid, Quote & Similar Books (8 Cols) */}
@@ -3023,49 +3199,76 @@ const BooksPage = ({ adminEmail }) => {
                     {/* Title & Author Byline */}
                     <div>
                       {detailEditMode ? (
-                        <div className='space-y-3'>
-                          <InlineText
-                            value={activeDetailBook.title || ''}
-                            onChange={(val) => {
-                              const updated = { ...activeDetailBook, title: val };
-                              setActiveDetailBook(updated);
-                            }}
-                            placeholder='Book title'
-                            className='font-serif text-3xl font-extrabold text-slate-950 tracking-tight leading-snug dark:text-white'
-                          />
-                          <div className='flex items-center gap-3'>
+                        mobile ? (
+                          <fieldset className={mobileStyles.editFields} disabled={detailSaving}>
+                            {['title', 'author', 'publishedYear'].map((field) => (
+                              <label key={field}>
+                                {field === 'publishedYear'
+                                  ? 'Publication year'
+                                  : field === 'title'
+                                    ? 'Title'
+                                    : 'Author'}
+                                <input
+                                  type={field === 'publishedYear' ? 'number' : 'text'}
+                                  value={activeDetailBook[field] ?? ''}
+                                  onChange={(e) =>
+                                    setActiveDetailBook({
+                                      ...activeDetailBook,
+                                      [field]:
+                                        field === 'publishedYear' ? Number(e.target.value) || null : e.target.value
+                                    })
+                                  }
+                                />
+                              </label>
+                            ))}
+                          </fieldset>
+                        ) : (
+                          <div className='space-y-3'>
                             <InlineText
-                              value={activeDetailBook.author || ''}
+                              value={activeDetailBook.title || ''}
                               onChange={(val) => {
-                                const updated = { ...activeDetailBook, author: val };
+                                const updated = { ...activeDetailBook, title: val };
                                 setActiveDetailBook(updated);
                               }}
-                              placeholder='Author name'
-                              className='text-sm leading-relaxed text-slate-600 font-medium dark:text-neutral-400 flex-1'
+                              placeholder='Book title'
+                              className='font-serif text-3xl font-extrabold text-slate-950 tracking-tight leading-snug dark:text-white'
                             />
-                            <InlineText
-                              value={String(activeDetailBook.publishedYear || '')}
-                              onChange={(val) => {
-                                const year = val ? parseInt(val, 10) : null;
-                                const updated = { ...activeDetailBook, publishedYear: year };
-                                setActiveDetailBook(updated);
-                              }}
-                              placeholder='Year'
-                              type='number'
-                              className='text-sm leading-relaxed text-slate-600 font-medium dark:text-neutral-400 w-24'
-                            />
+                            <div className='flex items-center gap-3'>
+                              <InlineText
+                                value={activeDetailBook.author || ''}
+                                onChange={(val) => {
+                                  const updated = { ...activeDetailBook, author: val };
+                                  setActiveDetailBook(updated);
+                                }}
+                                placeholder='Author name'
+                                className='text-sm leading-relaxed text-slate-600 font-medium dark:text-neutral-400 flex-1'
+                              />
+                              <InlineText
+                                value={String(activeDetailBook.publishedYear || '')}
+                                onChange={(val) => {
+                                  const year = val ? parseInt(val, 10) : null;
+                                  const updated = { ...activeDetailBook, publishedYear: year };
+                                  setActiveDetailBook(updated);
+                                }}
+                                placeholder='Year'
+                                type='number'
+                                className='text-sm leading-relaxed text-slate-600 font-medium dark:text-neutral-400 w-24'
+                              />
+                            </div>
                           </div>
-                        </div>
+                        )
                       ) : (
-                        <>
-                          <h2 className='font-serif text-3xl font-extrabold text-slate-950 tracking-tight leading-snug dark:text-white'>
-                            {activeDetailBook.title}
-                          </h2>
-                          <p className='text-sm leading-relaxed text-slate-600 mt-1 font-medium dark:text-neutral-400'>
-                            by <strong className='text-slate-950 dark:text-white'>{activeDetailBook.author}</strong>{' '}
-                            {activeDetailBook.publishedYear ? `(${activeDetailBook.publishedYear})` : ''}
-                          </p>
-                        </>
+                        !mobile && (
+                          <>
+                            <h2 className='font-serif text-3xl font-extrabold text-slate-950 tracking-tight leading-snug dark:text-white'>
+                              {activeDetailBook.title}
+                            </h2>
+                            <p className='text-sm leading-relaxed text-slate-600 mt-1 font-medium dark:text-neutral-400'>
+                              by <strong className='text-slate-950 dark:text-white'>{activeDetailBook.author}</strong>{' '}
+                              {activeDetailBook.publishedYear ? `(${activeDetailBook.publishedYear})` : ''}
+                            </p>
+                          </>
+                        )
                       )}
 
                       {/* Meta Tags Ribbon */}
@@ -3094,6 +3297,7 @@ const BooksPage = ({ adminEmail }) => {
                             />
                             <InlineText
                               value={activeDetailBook.format || ''}
+                              displayValue={activeDetailBook.format && formatInfo(activeDetailBook.format).label}
                               onChange={(val) => {
                                 const updated = { ...activeDetailBook, format: val };
                                 setActiveDetailBook(updated);
@@ -3140,7 +3344,8 @@ const BooksPage = ({ adminEmail }) => {
                             )}
                             {activeDetailBook.format && (
                               <span className='inline-flex items-center gap-1 text-slate-700 dark:text-neutral-300'>
-                                <FiBookOpen className='size-3.5 text-neutral-500' /> {activeDetailBook.format}
+                                <FiBookOpen className='size-3.5 text-neutral-500' />{' '}
+                                {formatInfo(activeDetailBook.format).label}
                               </span>
                             )}
                             {activeDetailBook.location && !activeDetailBook.filePath && (

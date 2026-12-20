@@ -1,41 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
-import { useTheme } from 'next-themes';
-import { signOut } from 'next-auth/react';
+import { useRouter } from 'next/router';
+import BookNavigation, { menuItem } from './BookNavigation';
 import {
   FiArrowRight,
-  FiBarChart2,
   FiBook,
   FiBookOpen,
   FiCheck,
   FiChevronDown,
-  FiEdit3,
-  FiExternalLink,
   FiFileText,
   FiGrid,
   FiHardDrive,
-  FiHome,
   FiLayers,
   FiList,
-  FiLogOut,
-  FiMoon,
-  FiMoreHorizontal,
   FiPlus,
   FiSearch,
-  FiSettings,
   FiSmartphone,
-  FiSun,
   FiTrello,
   FiUploadCloud,
   FiX
 } from 'react-icons/fi';
-import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
-import SettingsModal from '../SettingsModal';
-import { openPanelForBook } from './ai/chatStore';
 import s from './MobileBookshelf.module.css';
 
-const views = [
+export const views = [
   ['grid', 'Grid', FiGrid],
   ['list', 'List', FiList],
   ['shelves', 'Shelves', FiLayers],
@@ -55,6 +42,9 @@ export default function MobileBookshelf({
   books,
   filtered,
   statusShelves,
+  status,
+  onStatus,
+  onReset,
   shelf,
   onShelf,
   view,
@@ -75,14 +65,28 @@ export default function MobileBookshelf({
   loading,
   failed
 }) {
-  const { resolvedTheme, setTheme } = useTheme();
+  const router = useRouter();
   const [sheet, setSheet] = useState('');
-  const [settings, setSettings] = useState(false);
+  useEffect(() => {
+    if (router.query.panel === 'stats') {
+      setSheet('Reading stats');
+      const query = { ...router.query };
+      delete query.panel;
+      router.replace({ pathname: router.pathname, query }, undefined, { shallow: true, scroll: false });
+    }
+  }, [router]);
+
   const [recent, setRecent] = useState('');
   const [searching, setSearching] = useState(false);
   const dialog = useRef(null);
   const top = useRef(null);
   const input = useRef(null);
+  const searchTrigger = useRef(null);
+  const closeSearch = () => {
+    onQuery('');
+    setSearching(false);
+    searchTrigger.current?.focus();
+  };
   useEffect(() => {
     try {
       setRecent(localStorage.getItem(recentKey) || '');
@@ -105,7 +109,7 @@ export default function MobileBookshelf({
     rememberBook(book);
   };
   const home = () => {
-    onShelf('all');
+    onReset();
     onQuery('');
     setSearching(false);
     top.current.closest('main')?.scrollTo(0, 0);
@@ -120,7 +124,12 @@ export default function MobileBookshelf({
   const [, viewName, ViewIcon] = views.find(([key]) => key === view) || views[0];
   const renderBook = (book) => (
     <article key={book.id} className={s.book}>
-      <button className={s.details} onClick={() => onDetail(book)} aria-label={`Details for ${book.title}`}>
+      <button
+        className={s.details}
+        onClick={() => onDetail(book)}
+        aria-label={`Details for ${book.title} by ${book.author}`}
+        aria-describedby={`book-meta-${book.id}`}
+      >
         <div className={s.cover}>{renderCover(book, 'h-full')}</div>
         <span className={s.caption}>
           <strong>{view === 'list' ? book.title : book.title.split(': ')[0]}</strong>
@@ -133,6 +142,11 @@ export default function MobileBookshelf({
           )}
         </span>
       </button>
+      <span className='sr-only' id={`book-meta-${book.id}`}>
+        {[book.format, book.status, progressOf(book) != null ? `${progressOf(book)}% complete` : null]
+          .filter(Boolean)
+          .join(', ')}
+      </span>
       {canRead(book) ? (
         <a className={s.read} href={readerHref(book)} onClick={() => remember(book)} aria-label={`Read ${book.title}`}>
           <FiBookOpen /> Read
@@ -141,29 +155,16 @@ export default function MobileBookshelf({
     </article>
   );
   const collection = (items) => <div className={view === 'list' ? s.list : s.grid}>{items.map(renderBook)}</div>;
-  const menuItem = (Icon, label, action) =>
-    typeof action === 'string' ? (
-      <Link href={action} onClick={close}>
-        <Icon />
-        {label}
-      </Link>
-    ) : (
-      <button
-        onClick={() => {
-          close();
-          action();
-        }}
-      >
-        <Icon />
-        {label}
-      </button>
-    );
+
   return (
     <div ref={top} className={s.library}>
       <header className={s.head}>
         <h1>My Library</h1>
         <button
+          id='library-search-trigger'
+          ref={searchTrigger}
           aria-label='Search books'
+          aria-keyshortcuts='/'
           aria-expanded={searching}
           onClick={() => {
             setSearching(true);
@@ -172,7 +173,13 @@ export default function MobileBookshelf({
         >
           <FiSearch />
         </button>
-        <button className={s.add} aria-label='Add book' onClick={() => setSheet('Add a book')}>
+        <button
+          className={s.add}
+          id='library-add-trigger'
+          aria-label='Add book'
+          aria-keyshortcuts='n'
+          onClick={() => setSheet('Add a book')}
+        >
           <FiPlus />
         </button>
       </header>
@@ -181,23 +188,24 @@ export default function MobileBookshelf({
           <input
             ref={input}
             type='search'
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSearch();
+              }
+            }}
             aria-label='Search library'
             placeholder='Title, author or genre'
             value={query}
             onChange={(e) => onQuery(e.target.value)}
           />
-          <button
-            aria-label='Close search'
-            onClick={() => {
-              onQuery('');
-              setSearching(false);
-            }}
-          >
-            <FiX />
+          <button aria-label='Close search' onClick={closeSearch}>
+            Cancel
           </button>
         </div>
       )}
-      {featured && view !== 'table' && !searching && shelf === 'all' && (
+      {featured && view !== 'table' && !searching && shelf === 'all' && status === 'all' && (
         <section className={s.hero}>
           <button className={s.cover} onClick={() => onDetail(featured)} aria-label={`View ${featured.title}`}>
             {renderCover(featured, 'h-full')}
@@ -241,13 +249,20 @@ export default function MobileBookshelf({
       </div>
       <div className={s.tabs}>
         {[{ id: 'all', label: 'All books' }, ...statusShelves].map(({ id, label }) => (
-          <button key={id} aria-pressed={shelf === id} onClick={() => onShelf(id)}>
+          <button key={id} aria-pressed={status === id} onClick={() => onStatus(id)}>
             {label}
           </button>
         ))}
       </div>
-      <p className='sr-only' role='status'>
-        {filtered.length} books
+      {shelf !== 'all' && (
+        <button className={s.clearShelf} onClick={() => onShelf('all')}>
+          <FiX />
+          Clear shelf
+        </button>
+      )}
+      <p className={shelf !== 'all' || searching || status !== 'all' ? s.count : 'sr-only'} role='status'>
+        {filtered.length} {filtered.length === 1 ? 'book' : 'books'}
+        {status === 'available' && ' available to read here'}
       </p>
       {!loading && !failed && !filtered.length && (
         <div className={s.empty}>
@@ -274,28 +289,7 @@ export default function MobileBookshelf({
             : collection(filtered)}
         </div>
       )}
-      <nav className={s.nav} aria-label='Library navigation'>
-        <button aria-current='page' onClick={home}>
-          <FiBookOpen />
-          Library
-        </button>
-        <button onClick={() => setSheet('Reading stats')}>
-          <FiBarChart2 />
-          Stats
-        </button>
-        <Link href='/admin/books/study'>
-          <FiBook />
-          Study
-        </Link>
-        <button onClick={() => openPanelForBook({ bookId: null, title: 'Bookshelf chat' })}>
-          <LuSparkles />
-          Ask AI
-        </button>
-        <button onClick={() => setSheet('More')}>
-          <FiMoreHorizontal />
-          More
-        </button>
-      </nav>
+      <BookNavigation onHome={home} onStats={() => setSheet('Reading stats')} />
       <dialog
         className={s.sheet}
         ref={dialog}
@@ -319,6 +313,7 @@ export default function MobileBookshelf({
               BOOK_SHELVES.map(({ id, label }) => (
                 <button
                   key={id}
+                  aria-pressed={shelf === id}
                   onClick={() => {
                     onShelf(id);
                     close();
@@ -329,9 +324,11 @@ export default function MobileBookshelf({
                 </button>
               ))}
             {sheet === 'View options' &&
-              views.map(([key, label, Icon]) => (
+              views.map(([key, label, Icon], index) => (
                 <button
                   key={key}
+                  aria-pressed={view === key}
+                  aria-keyshortcuts={String(index + 1)}
                   onClick={() => {
                     onView(key);
                     close();
@@ -342,36 +339,37 @@ export default function MobileBookshelf({
                   {view === key && <FiCheck />}
                 </button>
               ))}
+            {sheet === 'View options' && (
+              <p className={s.keyHelp}>
+                After closing this menu, press 1–4 to switch views, / to search or N to add a book.
+              </p>
+            )}
             {sheet === 'Add a book' && (
               <>
+                <h3>One book or a few files</h3>
                 {menuItem(FiUploadCloud, 'Upload from this device', '/admin/books/add-from-device')}
                 {menuItem(FiSearch, 'Title, ISBN, cover or manual entry', () => onAdd('book'))}
+                <h3>Import a list</h3>
                 {menuItem(FiLayers, 'Batch import · CSV or ISBN', () => onAdd('batch'))}
                 {menuItem(FiFileText, 'Import metadata JSON', onImport)}
-                {menuItem(FiHardDrive, 'Scan devices and folders', '/admin/books/scan')}
-                {menuItem(FiSmartphone, 'On my devices', '/admin/books/devices')}
-              </>
-            )}
-            {sheet === 'More' && (
-              <>
-                {menuItem(FiHome, 'Admin dashboard', '/admin')}
-                {menuItem(FiEdit3, 'Articles', '/admin/articles')}
-                {menuItem(FiTrello, 'Issues', '/admin/issues')}
-                {menuItem(FiSmartphone, 'On my devices', '/admin/books/devices')}
-                {menuItem(FiSettings, 'Settings', () => setSettings(true))}
+                <h3>Device library</h3>
                 {menuItem(
-                  resolvedTheme === 'dark' ? FiSun : FiMoon,
-                  resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode',
-                  () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+                  FiHardDrive,
+                  'Scan devices and folders',
+                  '/admin/books/scan',
+                  'Find files on a connected drive or computer.'
                 )}
-                {menuItem(FiExternalLink, 'View website', '/')}
-                {menuItem(FiLogOut, 'Sign out', () => signOut({ callbackUrl: '/admin/login' }))}
+                {menuItem(
+                  FiSmartphone,
+                  'On my devices',
+                  '/admin/books/devices',
+                  'Browse files you already added or scanned.'
+                )}
               </>
             )}
           </div>
         )}
       </dialog>
-      <SettingsModal isOpen={settings} onClose={() => setSettings(false)} />
     </div>
   );
 }

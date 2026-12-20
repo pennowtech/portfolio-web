@@ -28,7 +28,7 @@ const BookDevicesPage = ({ adminEmail }) => (
             when the device isn’t connected. Rescan a device to refresh its list.
           </p>
         </div>
-        <div className='flex gap-2'>
+        <div className='flex flex-wrap gap-2'>
           <Link
             href='/admin/books'
             className='inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
