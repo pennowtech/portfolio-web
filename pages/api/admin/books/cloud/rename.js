@@ -2,7 +2,8 @@ import path from 'node:path';
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBook, patchBook } from '@utils/books/bookRepository';
-import { buildBookCloudKey, isR2Configured, renameR2Object, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import { cloudFileNameOf, isR2Configured, renameR2Object, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import { chooseCloudKey } from '@utils/books/cloudDuplicates';
 
 const schema = z.object({
   bookId: z.string().trim().min(1),
@@ -35,12 +36,13 @@ export default async function handler(req, res) {
     const oldExt = path.extname(book.cloudFileName || book.cloudKey);
     const hasExt = Boolean(path.extname(parsed.data.newFileName));
     const cleanName = sanitizeCloudFileName(hasExt ? parsed.data.newFileName : `${parsed.data.newFileName}${oldExt}`);
-    const destKey = buildBookCloudKey(book.id, cleanName);
+    // Renamed files also move out of the old per-book folders.
+    const destKey = await chooseCloudKey(book, cleanName);
 
     await renameR2Object({ sourceKey: book.cloudKey, destKey });
     const updated = await patchBook(book.id, {
       cloudKey: destKey,
-      cloudFileName: cleanName
+      cloudFileName: cloudFileNameOf(destKey)
     });
 
     return res.status(200).json({ ok: true, book: updated });

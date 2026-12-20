@@ -60,6 +60,7 @@ export const uploadBookFileToCloud = async (bookId, file, { askDuplicate = defau
     fileName: file.name,
     fileSize: file.size,
     confirm: true,
+    cloudKey: presign.cloudKey,
     ...(request.onDuplicate ? { onDuplicate: request.onDuplicate } : {})
   });
   return (await saveEmbeddedCoverIfMissing(confirmed.book, file)) || confirmed.book;

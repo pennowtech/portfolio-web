@@ -1,7 +1,7 @@
 import { pipeline } from 'node:stream/promises';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBook } from '@utils/books/bookRepository';
-import { buildBookCloudKey, createPresignedR2Url, isCodespaceTransferEnabled } from '@utils/books/cloudR2';
+import { createPresignedR2Url, isBookCloudKey, isCodespaceTransferEnabled, verifyTransfer } from '@utils/books/cloudR2';
 
 export const config = { api: { bodyParser: false, responseLimit: false } };
 
@@ -11,18 +11,20 @@ export default async function handler(req, res) {
   if (!(await requireIssueboardAdminApi(req, res))) return;
   const {
     method,
-    query: { bookId, fileName }
+    query: { bookId, key: uploadKey, token }
   } = req;
   if (!['GET', 'PUT'].includes(method)) return res.status(405).end();
   const upload = method === 'PUT';
   if (upload && !requireSameOriginMutation(req, res)) return;
-  if (typeof bookId !== 'string' || (upload && (typeof fileName !== 'string' || !fileName || fileName.length > 300)))
-    return res.status(400).end();
+  if (typeof bookId !== 'string') return res.status(400).end();
+  // Uploads write only the key the presign step chose and signed for this book.
+  if (upload && !(isBookCloudKey(uploadKey) && verifyTransfer({ bookId, key: uploadKey, token })))
+    return res.status(403).end();
 
   try {
     const book = await findBook(bookId);
     if (!book || (!upload && !book.cloudKey)) return res.status(404).end();
-    const key = upload ? buildBookCloudKey(book.id, fileName) : book.cloudKey;
+    const key = upload ? uploadKey : book.cloudKey;
     const contentType = upload ? req.headers['content-type'] || 'application/octet-stream' : '';
     const url = createPresignedR2Url({ method, key, contentType, expiresIn: 300 });
     const headers = {};

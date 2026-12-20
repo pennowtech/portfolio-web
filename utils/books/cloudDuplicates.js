@@ -2,7 +2,7 @@
 // cloud copy of what looks like the same book (same title + author, same file fingerprint, or the same
 // file name and size), so the uploader can choose: keep both, replace the other copy, or skip.
 import { listBooks, patchBook } from '@utils/books/bookRepository';
-import { deleteR2Object, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import { buildBookCloudKey, deleteR2Object, r2ObjectExists, sanitizeCloudFileName } from '@utils/books/cloudR2';
 
 // "(German Edition)", "[Kindle]", "(Series Book 1)", subtitles after ":" are labels, not the title.
 const normTitle = (title) =>
@@ -55,14 +55,40 @@ export const findCloudDuplicate = async (book, { fileName = '', fileSize = null 
   return null;
 };
 
-/** "Replace": delete the other book's cloud copy and clear it from that book. */
-export const removeCloudCopy = async (bookId) => {
+/**
+ * Where a book's file goes in the bucket: books/<file name>, or "Name (2).epub", "Name (3).epub"… when
+ * that name belongs to another book or to any other file already there. The book's own current key
+ * is reused (a re-upload overwrites it). `reuseFrom`: a book being replaced, whose name may be taken over.
+ */
+export const chooseCloudKey = async (book, fileName, { reuseFrom = null } = {}) => {
+  const owners = new Map(
+    (await listBooks()).filter((b) => b.cloudKey && b.id !== book.id).map((b) => [b.cloudKey, b.id])
+  );
+  for (let copy = 1; copy <= 100; copy++) {
+    const key = buildBookCloudKey(fileName, copy);
+    if (key === book.cloudKey) return key;
+    const owner = owners.get(key);
+    if (owner) {
+      if (owner === reuseFrom) return key;
+      continue;
+    }
+    if (!(await r2ObjectExists(key))) return key;
+  }
+  throw new Error('Too many cloud files share this name.');
+};
+
+/**
+ * "Replace": delete the other book's cloud copy and clear it from that book. `keepKey`: the new upload
+ * took over that same name, so the object now holds the new file and must stay.
+ */
+export const removeCloudCopy = async (bookId, { keepKey = '' } = {}) => {
   const other = (await listBooks()).find((b) => b.id === bookId);
   if (!other?.cloudKey) return;
-  await deleteR2Object({ key: other.cloudKey }).catch((error) => {
-    // Already gone is fine; anything else should stop the replace.
-    if (!/\(404\)/.test(error.message)) throw error;
-  });
+  if (other.cloudKey !== keepKey)
+    await deleteR2Object({ key: other.cloudKey }).catch((error) => {
+      // Already gone is fine; anything else should stop the replace.
+      if (!/\(404\)/.test(error.message)) throw error;
+    });
   await patchBook(bookId, {
     cloudKey: null,
     cloudFileName: null,

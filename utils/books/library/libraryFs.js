@@ -14,11 +14,12 @@ import { requireIssueboardAdminApi } from '@utils/issueboard/api';
 import { PhoneError, isPhonePath, listPhones, materialize, parsePhonePath } from './phoneStorage';
 import { createPresignedR2Url, isR2Configured } from '@utils/books/cloudR2';
 
-// A book's Cloudflare R2 copy, addressed by its object key: cloud://books/<bookId>/<file name>.
+// A book's Cloudflare R2 copy, addressed by its object key: cloud://books/<file name> (older uploads:
+// cloud://books/<bookId>/<file name>).
 // The server downloads it into a temp cache, so the EPUB reader works for books whose
 // file only lives on a phone or another computer. Allowed everywhere, Vercel included,
 // since it never touches the server's own disk outside the cache.
-const CLOUD_PATH = /^cloud:\/\/(books\/[A-Za-z0-9_-]+\/[^/\\]+)$/i;
+const CLOUD_PATH = /^cloud:\/\/(books\/(?:[A-Za-z0-9_-]+\/)?[^/\\]+)$/i;
 export const isCloudPath = (value) => CLOUD_PATH.test(String(value || '').trim());
 const CLOUD_CACHE_DIR = path.join(os.tmpdir(), 'sb-book-cloud-cache');
 

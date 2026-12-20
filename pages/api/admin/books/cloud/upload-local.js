@@ -10,8 +10,13 @@ import {
   quickFingerprint,
   resolveSafePath
 } from '@utils/books/library/libraryFs';
-import { buildBookCloudKey, createPresignedR2Url, isR2Configured, sanitizeCloudFileName } from '@utils/books/cloudR2';
-import { findCloudDuplicate, removeCloudCopy, removeReplacedObject } from '@utils/books/cloudDuplicates';
+import { cloudFileNameOf, createPresignedR2Url, isR2Configured, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import {
+  chooseCloudKey,
+  findCloudDuplicate,
+  removeCloudCopy,
+  removeReplacedObject
+} from '@utils/books/cloudDuplicates';
 
 const schema = z.object({
   bookId: z.string().trim().min(1),
@@ -52,7 +57,6 @@ export default async function handler(req, res) {
     const ext = extensionOf(safePath);
     const contentType = BOOK_FORMATS[ext]?.mime || 'application/octet-stream';
     const cleanName = sanitizeCloudFileName(path.basename(safePath));
-    const cloudKey = buildBookCloudKey(book.id, cleanName);
 
     const duplicate = await findCloudDuplicate(book, { fileName: cleanName, fileSize: stat.size });
     if (duplicate && !parsed.data.onDuplicate)
@@ -62,6 +66,8 @@ export default async function handler(req, res) {
         message: `“${duplicate.title}” is already in Cloudflare.`,
         duplicate
       });
+    const replacing = duplicate && parsed.data.onDuplicate === 'replace' ? duplicate : null;
+    const cloudKey = await chooseCloudKey(book, cleanName, { reuseFrom: replacing?.bookId || null });
 
     const uploadUrl = createPresignedR2Url({
       method: 'PUT',
@@ -81,13 +87,13 @@ export default async function handler(req, res) {
       throw new Error(`Cloud upload failed (${putRes.status}): ${text.slice(0, 160)}`);
     }
 
-    if (duplicate && parsed.data.onDuplicate === 'replace') await removeCloudCopy(duplicate.bookId);
+    if (replacing) await removeCloudCopy(replacing.bookId, { keepKey: cloudKey });
     await removeReplacedObject(book, cloudKey);
     const fileHash = book.fileHash || (await quickFingerprint(localPath, stat.size));
     const updated = await patchBook(book.id, {
       fileHash,
       cloudKey,
-      cloudFileName: cleanName,
+      cloudFileName: cloudFileNameOf(cloudKey),
       cloudFileSize: stat.size,
       cloudProvider: 'r2',
       cloudUploadedAt: new Date().toISOString()

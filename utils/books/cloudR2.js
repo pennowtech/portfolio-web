@@ -38,14 +38,49 @@ const signingKey = (secretAccessKey, dateStamp, region = 'auto', service = 's3')
 };
 
 export const sanitizeCloudFileName = (name) => {
+  // Letters of any language (Gefühle, Ærø) and commas stay; slashes and other symbols don't.
   const base = String(name || 'book.pdf')
+    .normalize('NFC')
     .replace(/[\\/]+/g, '-')
-    .replace(/[^\w.\- ()[\]]+/g, '_')
+    .replace(/[^\p{L}\p{N}\p{M}_.,\- ()[\]]+/gu, '_')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s+/g, ' ')
     .trim();
   return base || 'book.pdf';
 };
 
-export const buildBookCloudKey = (bookId, fileName) => `books/${bookId}/${sanitizeCloudFileName(fileName)}`;
+// Book files live directly under books/, named after the file. When that name is taken (another book's
+// file, or anything else already in the bucket) the next free "Name (2).epub" is used: see chooseCloudKey
+// in cloudDuplicates.js. Older uploads may still sit in books/<bookId>/ folders; both forms are read.
+export const buildBookCloudKey = (fileName, copy = 1) => {
+  const clean = sanitizeCloudFileName(fileName);
+  if (copy <= 1) return `books/${clean}`;
+  const dot = clean.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [clean.slice(0, dot), clean.slice(dot)] : [clean, ''];
+  return `books/${stem} (${copy})${ext}`;
+};
+
+/** A book file key this app writes: books/<name> (or the older books/<bookId>/<name>). */
+export const isBookCloudKey = (key) =>
+  typeof key === 'string' && /^books\/(?:[A-Za-z0-9_-]+\/)?[^/\\]+$/.test(key) && !key.includes('..');
+
+export const cloudFileNameOf = (key) =>
+  String(key || '')
+    .split('/')
+    .pop();
+
+// The Codespaces upload relay (transfer.js) only writes the key the upload was signed for: the presign
+// step hands out a short-lived token for exactly that book and key.
+export const signTransfer = ({ bookId, key, expiresAt = Date.now() + 10 * 60_000 }) => {
+  const { secretAccessKey } = getR2Config();
+  const sig = createHmac('sha256', secretAccessKey).update(`${bookId}\n${key}\n${expiresAt}`).digest('hex');
+  return `${expiresAt}.${sig}`;
+};
+export const verifyTransfer = ({ bookId, key, token }) => {
+  const [expiresAt, sig] = String(token || '').split('.');
+  if (!sig || !(Number(expiresAt) > Date.now())) return false;
+  return signTransfer({ bookId, key, expiresAt: Number(expiresAt) }) === `${expiresAt}.${sig}`;
+};
 
 /**
  * Generates an AWS SigV4 presigned URL for direct browser PUT/GET against Cloudflare R2.
@@ -151,6 +186,17 @@ export const renameR2Object = async ({ sourceKey, destKey }) => {
     extraHeaders: { 'x-amz-copy-source': `/${encodeRfc3986(bucket)}/${encodePath(sourceKey)}` }
   });
   await signedR2Request({ method: 'DELETE', key: sourceKey });
+};
+
+/** True when the bucket has an object under exactly this key. */
+export const r2ObjectExists = async (key) => {
+  try {
+    await signedR2Request({ method: 'HEAD', key });
+    return true;
+  } catch (error) {
+    if (/\(404\)/.test(error.message)) return false;
+    throw error;
+  }
 };
 
 export const deleteR2Object = async ({ key } = {}) => {
