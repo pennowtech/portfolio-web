@@ -77,7 +77,8 @@ const isAppleMobile = () =>
 const postJson = async (url, body) => {
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    mode: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
     body: JSON.stringify(body)
   });
   const payload = await response.json().catch(() => null);
@@ -399,7 +400,7 @@ const DeviceBookPicker = () => {
     'min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100';
 
   return (
-    <div className='space-y-5 pb-28'>
+    <div className='space-y-5 pb-56'>
       {/* 1. Where the books are */}
       <section aria-labelledby='device-heading' className='space-y-3'>
         <h2 id='device-heading' className='text-base font-bold text-stone-900 dark:text-white'>
@@ -729,18 +730,28 @@ const DeviceBookPicker = () => {
       {readyItems.length > 0 && (
         <div className='fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95'>
           {/* Right padding keeps Save clear of the floating Ask AI button (bottom-right) on narrower screens. */}
-          <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 pr-32 xl:pr-0'>
+          <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 pr-14 xl:pr-0'>
             <div className='min-w-0 space-y-1'>
               <p className='text-xs text-stone-700 dark:text-stone-300' aria-live='polite'>
-                {uploadProgress || (
+                {saving ? (
+                  uploadProgress || 'Saving to your library…'
+                ) : message ? (
+                  <strong className='text-rose-700 dark:text-rose-300'>{message}</strong>
+                ) : saveResult ? (
                   <>
-                    <strong>{readyItems.length}</strong> file{readyItems.length === 1 ? '' : 's'} to “{label || '…'}”
-                    {toAdd.length ? (
-                      <>
-                        , <strong>{toAdd.length}</strong> new to the library
-                      </>
-                    ) : null}
-                    {library === null && !libraryError ? ' · loading your library…' : ''}
+                    Saved {saveResult.catalogued} · Added {saveResult.added} · Linked {saveResult.linked}
+                    {saveResult.cloud &&
+                      ` · Uploaded ${saveResult.cloud.uploaded} · Already in R2 ${saveResult.cloud.skipped}`}
+                    {(saveResult.failed.length > 0 || saveResult.cloud?.failed.length > 0) && (
+                      <strong className='block text-rose-700 dark:text-rose-300'>
+                        {saveResult.failed[0]?.error || saveResult.cloud.failed[0].error}
+                      </strong>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {readyItems.length} selected · {toAdd.length} new ·{' '}
+                    {library === null ? 'Loading library…' : 'Tap Save to continue'}
                   </>
                 )}
               </p>
@@ -752,7 +763,7 @@ const DeviceBookPicker = () => {
                   disabled={saving}
                   className='size-4 rounded border-stone-400 accent-amber-600'
                 />
-                Also upload the files to Cloudflare, so they open on any device
+                Upload to Cloudflare R2
               </label>
             </div>
             <button

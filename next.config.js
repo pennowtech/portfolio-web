@@ -3,6 +3,12 @@ const { applyNextAuthUrlDefaults } = require('./utils/resolveAuthUrl');
 
 applyNextAuthUrlDefaults();
 
+const { CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN } = process.env;
+const allowedDevOrigins = ['192.168.0.79', '10.96.36.234'];
+if (CODESPACE_NAME && GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN) {
+  allowedDevOrigins.push(`${CODESPACE_NAME}-3000.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`);
+}
+
 const sharpBinaries = ['./node_modules/@img/sharp-linux-x64/**/*', './node_modules/@img/sharp-libvips-linux-x64/**/*'];
 
 module.exports = {
@@ -29,7 +35,7 @@ module.exports = {
     defaultLocale: 'en',
     localeDetection: false
   },
-  allowedDevOrigins: ['192.168.0.79', '10.96.36.234'],
+  allowedDevOrigins,
   images: {
     remotePatterns: [
       {
@@ -63,6 +69,17 @@ module.exports = {
   reactStrictMode: true,
   async redirects() {
     return [
+      // Codespaces can leave the browser on the tunnel postback after sign-in.
+      ...(CODESPACE_NAME && process.env.NODE_ENV === 'development'
+        ? [
+            {
+              source: '/auth/postback/tunnel',
+              has: [{ type: 'query', key: 'tunnel', value: '1' }],
+              destination: '/write',
+              permanent: false
+            }
+          ]
+        : []),
       {
         source: '/:path*',
         has: [{ type: 'host', value: 'www.singhbuildstech.com' }],

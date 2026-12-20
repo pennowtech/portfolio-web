@@ -1,6 +1,6 @@
 import { requireIssueboardAdminApi } from '@utils/issueboard/api';
 import { findBook, listBooks } from '@utils/books/bookRepository';
-import { createPresignedR2Url, isR2Configured } from '@utils/books/cloudR2';
+import { isCodespaceTransferEnabled, createPresignedR2Url, isR2Configured } from '@utils/books/cloudR2';
 import { getIssueboardSupabaseAdmin } from '@utils/issueboard/supabaseAdmin';
 
 // Every copy of the book the server might open itself: its own path, then copies seen on drives,
@@ -50,7 +50,9 @@ export default async function handler(req, res) {
     const url = createPresignedR2Url({ method: 'GET', key: book.cloudKey, expiresIn: 300 });
     return res.status(200).json({
       ok: true,
-      url,
+      url: isCodespaceTransferEnabled()
+        ? `/api/admin/books/cloud/transfer?${new URLSearchParams({ bookId: book.id })}`
+        : url,
       fileName: book.cloudFileName || book.title,
       book,
       localPaths

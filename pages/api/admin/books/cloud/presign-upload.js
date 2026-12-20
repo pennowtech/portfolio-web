@@ -1,7 +1,13 @@
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBook, patchBook } from '@utils/books/bookRepository';
-import { buildBookCloudKey, createPresignedR2Url, isR2Configured, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import {
+  isCodespaceTransferEnabled,
+  buildBookCloudKey,
+  createPresignedR2Url,
+  isR2Configured,
+  sanitizeCloudFileName
+} from '@utils/books/cloudR2';
 
 const schema = z.object({
   bookId: z.string().trim().min(1),
@@ -60,7 +66,9 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       ok: true,
-      uploadUrl,
+      uploadUrl: isCodespaceTransferEnabled()
+        ? `/api/admin/books/cloud/transfer?${new URLSearchParams({ bookId, fileName })}`
+        : uploadUrl,
       cloudKey,
       cloudFileName: cleanName,
       contentType

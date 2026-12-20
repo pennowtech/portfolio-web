@@ -5,7 +5,8 @@
 const postJson = async (url, body) => {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    mode: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => null);
@@ -25,7 +26,14 @@ export const uploadBookFileToCloud = async (bookId, file) => {
     fileName: file.name,
     contentType
   });
-  const put = await fetch(presign.uploadUrl, { method: 'PUT', headers: { 'Content-Type': contentType }, body: file });
+  const put = await fetch(presign.uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': contentType,
+      ...(presign.uploadUrl.startsWith('/') && { 'X-Admin-Origin': window.location.origin })
+    },
+    body: file
+  });
   if (!put.ok) throw new Error(`Cloudflare refused the upload (${put.status}).`);
   const confirmed = await postJson('/api/admin/books/cloud/presign-upload', {
     bookId,
@@ -48,7 +56,8 @@ export const saveEmbeddedCoverIfMissing = async (book, file) => {
     if (!coverImage) return null;
     const res = await fetch(`/api/admin/books/${encodeURIComponent(book.id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      mode: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
       body: JSON.stringify({ coverImage })
     });
     const data = await res.json().catch(() => null);

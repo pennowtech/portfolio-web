@@ -64,7 +64,8 @@ const GithubSignIn = ({ instance, onChange }) => {
     try {
       const response = await fetch('/api/admin/ai-test-connection', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ provider: 'ghcopilot', apiKey: ghToken, connOpts: { ghHost } })
       });
       const result = await response.json();
@@ -84,7 +85,8 @@ const GithubSignIn = ({ instance, onChange }) => {
     try {
       const response = await fetch('/api/admin/ai-github-device-poll', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ ghHost, deviceCode })
       });
       result = await response.json();
@@ -124,7 +126,8 @@ const GithubSignIn = ({ instance, onChange }) => {
     try {
       const response = await fetch('/api/admin/ai-github-device-start', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ ghHost: instance.ghHost })
       });
       const result = await response.json();
@@ -250,7 +253,8 @@ const ClaudeCodeSetup = ({ instance, onChange }) => {
     try {
       const response = await fetch('/api/admin/ai-claudecli-status', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ ccBin: bin })
       });
       setResult(await response.json());
@@ -340,7 +344,8 @@ const CodexCliSetup = ({ instance, onChange }) => {
     try {
       const response = await fetch('/api/admin/ai-codexcli-status', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({ cxBin: bin })
       });
       setResult(await response.json());
@@ -462,7 +467,8 @@ const ProviderDetail = ({
     try {
       const response = await fetch('/api/admin/ai-test-connection', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        mode: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify({
           provider: instance.kind,
           apiKey: instance.apiKey,

@@ -145,3 +145,6 @@ export const renameR2Object = async ({ sourceKey, destKey }) => {
 export const deleteR2Object = async ({ key }) => {
   await signedR2Request({ method: 'DELETE', key });
 };
+
+export const isCodespaceTransferEnabled = () =>
+  process.env.NODE_ENV === 'development' && Boolean(process.env.CODESPACE_NAME);
