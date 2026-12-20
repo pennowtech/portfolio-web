@@ -69,11 +69,10 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
     callbacksRef.current = { onSelection, onAnnotationClick };
   }, [onSelection, onAnnotationClick]);
 
-  // Touch screens start in Pages (swipe); others in Scroll. The choice is remembered.
+  // Use vertical scrolling on every device unless the reader explicitly chose Pages.
   useEffect(() => {
     const saved = localStorage.getItem(MODE_KEY);
     if (MODES.some((m) => m.id === saved)) setMode(saved);
-    else if (window.matchMedia('(pointer: coarse)').matches) setMode('pages');
   }, []);
   const chooseMode = (next) => {
     setMode(next);
@@ -125,7 +124,7 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
     const layout =
       mode === 'pages' && width
         ? `html{height:100%;overflow:hidden;touch-action:pinch-zoom;} body{box-sizing:border-box;height:100vh;width:${width}px;max-width:none;margin:0 !important;padding:2rem ${side}px !important;column-width:${width - 2 * side}px;column-gap:${2 * side}px;column-fill:auto;overflow:visible;} @media (prefers-reduced-motion:no-preference){body{transition:transform .18s ease-out;}} img,svg{max-width:100%;max-height:calc(100vh - 4rem);height:auto;object-fit:contain;break-inside:avoid;}`
-        : `body{max-width:42rem;margin:2rem auto !important;padding:0 1.25rem 4rem !important;} img,svg{max-width:100%;height:auto;}`;
+        : `html{overflow-y:auto !important;overscroll-behavior-y:contain;} html,body{height:auto !important;touch-action:pan-y pinch-zoom !important;} body{overflow:visible !important;max-width:42rem;margin:2rem auto !important;padding:0 1.25rem 4rem !important;} img,svg{max-width:100%;height:auto;}`;
     style.textContent = `${base} ${layout}\n${annotationCss()}`;
   }, [fontScale, mode]);
 
@@ -323,12 +322,13 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
         (e) => {
           const start = touch;
           touch = null;
-          if (!start || !doc.getSelection()?.isCollapsed) return;
+          if (!start || e.touches.length || doc.getSelection()?.isCollapsed === false) return;
           const t = e.changedTouches[0];
           const dx = t.clientX - start.x;
           const dy = t.clientY - start.y;
           if (navRef.current.mode === 'pages') {
             if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) navRef.current.turn(dx < 0 ? 1 : -1);
+            else if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.5) navRef.current.turn(dy < 0 ? 1 : -1);
           } else if (start.bottom && atBottom() && dy < -90) navRef.current.chapter(1);
           else if (start.top && atTop() && dy > 90) navRef.current.chapter(-1);
         },
@@ -582,13 +582,10 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
             <button
               type='button'
               onClick={() => chapter(1)}
-              className='absolute bottom-4 left-1/2 inline-flex min-h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-200 bg-white/95 px-3.5 text-xs font-semibold text-amber-800 shadow-md backdrop-blur dark:border-amber-900/60 dark:bg-slate-900/95 dark:text-amber-300'
+              className='absolute bottom-2 right-2 inline-flex min-h-9 items-center gap-1.5 rounded-full border border-amber-200 bg-white/95 px-3.5 text-xs font-semibold text-amber-800 shadow-md backdrop-blur dark:border-amber-900/60 dark:bg-slate-900/95 dark:text-amber-300'
             >
               <FiChevronsDown className='size-3.5' aria-hidden='true' />
-              Keep scrolling for the next chapter
-              {manifest.toc.find((t) => t.entry === manifest.spine[index + 1])?.label
-                ? `: ${manifest.toc.find((t) => t.entry === manifest.spine[index + 1]).label}`
-                : ''}
+              Next chapter
             </button>
           )}
         </div>

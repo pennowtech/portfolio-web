@@ -939,10 +939,10 @@ const coverSourcesOf = (book) =>
 const readerHref = (book, preferCloud = false) =>
   book.bookKind === 'study_book'
     ? `/admin/books/study-read?bookId=${encodeURIComponent(book.id)}`
-    : !preferCloud && book.filePath
+    : !preferCloud && !book.cloudKey && book.filePath
       ? `/admin/books/read?path=${encodeURIComponent(book.filePath)}`
       : `/admin/books/read?bookId=${encodeURIComponent(book.id)}`;
-const ReadLink = ({ book, className, children, preferCloud = false }) => (
+const ReadLink = ({ book, className, children, preferCloud = Boolean(book.cloudKey) }) => (
   <a
     href={readerHref(book, preferCloud)}
     target='_blank'
@@ -1253,22 +1253,15 @@ const BooksPage = ({ adminEmail }) => {
   }, []);
 
   // Which books have a file that can be opened right now (device connected, running locally).
-  const [readableIds, setReadableIds] = useState(() => new Set());
+  const [availablePaths, setAvailablePaths] = useState(() => new Set());
+  const canRead = (book) => book.cloudKey || book.bookKind === 'study_book' || availablePaths.has(book.filePath);
   const filePathsKey = books
     .map((b) => b.filePath)
-    .filter(Boolean)
+    .filter((path) => path && !path.startsWith('picked://'))
     .join('\n');
   useEffect(() => {
-    // Study Books have no uploaded file at all -- their chapters are
-    // plain markdown, read in their own reader (study-read.jsx), so
-    // they're always "readable" regardless of the file-availability check
-    // below, which only makes sense for an actual uploaded file.
-    const studyIds = books.filter((b) => b.bookKind === 'study_book').map((b) => b.id);
-    const cloudIds = books.filter((b) => b.cloudKey).map((b) => b.id);
-    if (!filePathsKey) {
-      setReadableIds(new Set([...cloudIds, ...studyIds]));
-      return undefined;
-    }
+    setAvailablePaths(new Set());
+    if (!filePathsKey) return undefined;
     let cancelled = false;
     fetch('/api/admin/books/library/availability', {
       method: 'POST',
@@ -1278,20 +1271,14 @@ const BooksPage = ({ adminEmail }) => {
       .then((r) => r.json())
       .then((data) => {
         if (cancelled || !data?.ok) return;
-        const available = new Set(data.available);
-        setReadableIds(
-          new Set(
-            books.filter((b) => available.has(b.filePath) || b.cloudKey || b.bookKind === 'study_book').map((b) => b.id)
-          )
-        );
+        setAvailablePaths(new Set(data.available));
       })
       .catch(() => {
-        if (!cancelled) setReadableIds(new Set([...cloudIds, ...studyIds]));
+        // Cloud and study books remain readable without local storage.
       });
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-check only when the set of file paths changes
   }, [filePathsKey]);
 
   // Filter books
@@ -1706,7 +1693,7 @@ const BooksPage = ({ adminEmail }) => {
     if (editingBook === book.id) return renderProgressForm(book);
     return (
       <div className={`flex items-center gap-0.5 ${compact ? '' : 'w-full'}`}>
-        {readableIds.has(book.id) && (
+        {canRead(book) && (
           <ReadLink book={book} className={`${actionClass} text-emerald-800 dark:text-emerald-400`}>
             <FiBookOpen className='size-3.5' aria-hidden='true' /> Read
           </ReadLink>
@@ -2632,23 +2619,22 @@ const BooksPage = ({ adminEmail }) => {
                   <div className='flex flex-wrap items-center gap-2'>
                     {!detailEditMode ? (
                       <>
-                        {readableIds.has(activeDetailBook.id) &&
-                          (activeDetailBook.filePath || activeDetailBook.bookKind === 'study_book') && (
-                            <a
-                              href={readerHref(activeDetailBook)}
-                              target='_blank'
-                              rel='noopener noreferrer'
-                              className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
-                              title={
-                                activeDetailBook.bookKind === 'study_book'
-                                  ? 'Read chapters'
-                                  : `Open ${activeDetailBook.filePath}`
-                              }
-                            >
-                              <FiBookOpen className='size-3.5' />
-                              {activeDetailBook.bookKind === 'study_book' ? 'Read Chapters' : 'Read file'}
-                            </a>
-                          )}
+                        {canRead(activeDetailBook) && (
+                          <a
+                            href={readerHref(activeDetailBook)}
+                            target='_blank'
+                            rel='noopener noreferrer'
+                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
+                            title={
+                              activeDetailBook.bookKind === 'study_book'
+                                ? 'Read chapters'
+                                : `Open ${activeDetailBook.filePath}`
+                            }
+                          >
+                            <FiBookOpen className='size-3.5' />
+                            {activeDetailBook.bookKind === 'study_book' ? 'Read Chapters' : 'Read file'}
+                          </a>
+                        )}
                         <button
                           type='button'
                           onClick={() =>
