@@ -24,6 +24,15 @@ import {
   saveTargetLanguage,
   useAnnotations
 } from '@utils/books/reader/useAnnotations';
+import { FiMoreHorizontal, FiMaximize2 } from 'react-icons/fi';
+import { openPanelForBook } from '@components/admin/books/ai/chatStore';
+import {
+  ReaderSheet,
+  ReadingSettings,
+  useCompactReader,
+  useReadingStyle
+} from '@components/admin/books/reader/ReaderControls';
+import s from '@components/admin/books/reader/Reader.module.css';
 import EpubReader from '@components/admin/books/reader/EpubReader';
 import { isPickedPath, pickedDeviceLabel, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
 import { openCloudBookFile } from '@utils/books/bookFileCache';
@@ -72,10 +81,11 @@ const BookReaderPage = () => {
   const annotatable = viewer === 'epub' || viewer === 'pdf';
   const [message, setMessage] = useState('');
   const [targetLanguage, setTargetLanguage] = useState('German');
+  const [passage, setPassage] = useState(null);
   const [selection, setSelection] = useState(null);
   // popover: { view: 'menu'|'annotate'|'loading'|'error'|'annotation'|'pageNote', rect, ... }
   const [popover, setPopover] = useState(null);
-  const [notebookOpen, setNotebookOpen] = useState(true);
+  const [notebookOpen, setNotebookOpen] = useState(false);
   // The top bar can be hidden for more reading room; remembered per browser.
   const [barHidden, setBarHidden] = useState(false);
   useEffect(() => setBarHidden(localStorage.getItem('sb_books_reader_bar_hidden') === '1'), []);
@@ -87,13 +97,18 @@ const BookReaderPage = () => {
     // Keep keyboard focus on the control that brings the bar back (or on the one that hides it).
     requestAnimationFrame(() => (hidden ? showBarRef : hideBarRef).current?.focus());
   };
+  const compact = useCompactReader();
+  const [style, changeStyle] = useReadingStyle();
+  const [settings, setSettings] = useState(false);
+  const [tools, setTools] = useState(false);
+  const [quiet, setQuiet] = useState(false);
+  const [removed, setRemoved] = useState(null);
   // On phones and small tablets the notebook would cover the book: start with it closed there.
   useEffect(() => {
-    if (window.matchMedia('(max-width: 1023px)').matches) setNotebookOpen(false);
+    setNotebookOpen(!window.matchMedia('(max-width: 1023px)').matches);
   }, []);
   const [aiBusy, setAiBusy] = useState(false);
   const readerRef = useRef(null);
-  const notesButtonRef = useRef(null);
 
   const store = useAnnotations(filePath, queryBookId);
   const { items, create, update, remove } = store;
@@ -192,6 +207,7 @@ const BookReaderPage = () => {
   }, []);
 
   const handleSelection = (next) => {
+    if (['annotate', 'pageNote'].includes(popover?.view)) return;
     setSelection(next);
     setPopover((current) => {
       if (next) return { view: 'menu', rect: next.rect };
@@ -210,9 +226,12 @@ const BookReaderPage = () => {
   const highlight = async (color, note = '') => {
     if (!selection) return;
     const sel = selection;
-    finishSelection();
-    setPopover(null);
-    await create({ kind: 'highlight', color, location: sel.location, quote: sel.quote, note });
+    const saved = await create({ kind: 'highlight', color, location: sel.location, quote: sel.quote, note });
+    if (saved) {
+      finishSelection();
+      setPopover(null);
+    }
+    return saved;
   };
 
   // Translations/meanings are shown first and only saved to the notebook on "Save to notebook".
@@ -282,7 +301,8 @@ const BookReaderPage = () => {
     if (popover?.view !== 'result') return;
     const { kind, sel, ai, rect } = popover;
     const saved = await create({ kind, location: sel.location, quote: sel.quote, ai, note });
-    setPopover(saved ? { view: 'annotation', id: saved.id, rect } : { view: 'result', kind, sel, ai, rect });
+    if (saved) setPopover({ view: 'annotation', id: saved.id, rect });
+    return saved;
   };
 
   const active = popover?.view === 'annotation' ? items.find((a) => a.id === popover.id) : null;
@@ -305,12 +325,21 @@ const BookReaderPage = () => {
     );
   };
 
+  const deleteNote = async (id) => {
+    const item = items.find((a) => a.id === id);
+    if (!item || !window.confirm('Delete this notebook entry?')) return false;
+    if (!(await remove(id))) return false;
+    setRemoved(item);
+    return true;
+  };
   const goTo = (annotation) => {
+    if (compact) setNotebookOpen(false);
     readerRef.current?.goTo(annotation.location, annotation.quote ? annotation.id : null);
   };
 
-  const addPageNote = () => {
-    const rect = notesButtonRef.current?.getBoundingClientRect();
+  const addPageNote = (event) => {
+    if (compact) setTools(false);
+    const rect = event.currentTarget.getBoundingClientRect();
     setPopover({ view: 'pageNote', rect, location: readerRef.current?.currentLocation() });
   };
 
@@ -387,6 +416,73 @@ const BookReaderPage = () => {
   const downloadUrl = usingCloud ? cloudSource.url : `${fileUrl}&download=1`;
   const bookTitle = store.book?.title || effectiveName;
   const ready = store.status === 'ready';
+  const draftKey = (kind, location) =>
+    JSON.stringify([
+      store.fileKey || queryBookId || filePath,
+      kind,
+      location?.entry,
+      location?.page,
+      kind === 'note' ? null : location?.start
+    ]);
+  const mobile = compact && annotatable;
+  const immersive = mobile && viewer === 'epub' && quiet;
+  const toggleChrome = () => {
+    setTools(false);
+    setQuiet((v) => !v);
+  };
+  const openNotes = () => {
+    setTools(false);
+    setNotebookOpen(true);
+  };
+  const ask = () => {
+    setTools(false);
+    openPanelForBook({ bookId: queryBookId || store.book?.id || null, title: bookTitle });
+  };
+  const language = (
+    <select
+      aria-label='Translate into'
+      value={targetLanguage}
+      onChange={(e) => {
+        setTargetLanguage(e.target.value);
+        saveTargetLanguage(e.target.value);
+      }}
+    >
+      {READER_LANGUAGES.map((l) => (
+        <option key={l}>{l}</option>
+      ))}
+    </select>
+  );
+  const undo = removed && (
+    <div className={s.actions} role='status'>
+      <span>Entry deleted</span>
+      <button
+        onClick={async () => {
+          const { kind, location, quote, ai, color, note } = removed;
+          if (await create({ kind, location, quote, ai, color, note })) setRemoved(null);
+        }}
+      >
+        Undo
+      </button>
+      <button aria-label='Dismiss undo' onClick={() => setRemoved(null)}>
+        ×
+      </button>
+    </div>
+  );
+  const notebook = annotatable && notebookOpen && (
+    <NotebookPanel
+      annotations={items}
+      title={bookTitle}
+      describeLocation={(location) =>
+        location?.format === 'pdf' ? `Page ${location.page}` : readerRef.current?.chapterLabel?.(location) || ''
+      }
+      onGoTo={goTo}
+      onUpdate={update}
+      onDelete={deleteNote}
+      onClose={() => setNotebookOpen(false)}
+      undo={undo}
+    />
+  );
+  const options = { style, change: changeStyle, onClose: () => setSettings(false) };
 
   // Read fresh at send time (not stored in state) so it always reflects
   // wherever the reader has scrolled/paged to by the moment the user
@@ -395,12 +491,74 @@ const BookReaderPage = () => {
 
   return (
     <BookAiProvider focusedBook={focusedBook} getReadingPosition={getReadingPosition}>
-      <div className='flex h-screen flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100'>
+      <div
+        data-night={mobile && style.night}
+        data-study={mobile && style.study}
+        className={`${s.reader} flex flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100`}
+      >
         <Head>
           <title>{bookTitle ? `${bookTitle} | Reader` : 'Reader'}</title>
           <meta name='robots' content='noindex, nofollow' />
         </Head>
-        {barHidden && (
+        {mobile && !immersive && (
+          <header className={s.top}>
+            <Link href='/admin/books' aria-label='Library'>
+              <FiArrowLeft />
+            </Link>
+            <strong>{bookTitle || 'Opening book…'}</strong>
+            <button
+              className={s.type}
+              aria-label='Reading settings'
+              onClick={() => {
+                setTools(false);
+                setSettings(true);
+              }}
+            >
+              Aa
+            </button>
+            <button aria-label='Reading tools' aria-expanded={tools} onClick={() => setTools((v) => !v)}>
+              <FiMoreHorizontal />
+            </button>
+          </header>
+        )}
+        {immersive && (
+          <button className={s.restore} aria-label='Show reading controls' onClick={toggleChrome}>
+            <FiMoreHorizontal />
+          </button>
+        )}
+        {mobile && style.study && !tools && !immersive && (
+          <div className={s.study} title='Select text to translate or look up a word'>
+            <span>
+              Study · <span className='sr-only'>Translate into</span>
+            </span>
+            {language}
+            <button disabled={!ready} onClick={addPageNote}>
+              <LuStickyNote />
+              Note
+            </button>
+          </div>
+        )}
+        {mobile && tools && (
+          <div className={s.actions}>
+            <button
+              onClick={() => {
+                changeStyle({ study: !style.study });
+                setTools(false);
+              }}
+              aria-pressed={style.study}
+            >
+              {style.study ? 'Exit study' : 'Study mode'}
+            </button>
+            <button onClick={ask}>Ask AI</button>
+            {viewer === 'epub' && (
+              <button onClick={toggleChrome}>
+                <FiMaximize2 />
+                Focus
+              </button>
+            )}
+          </div>
+        )}
+        {!mobile && barHidden && (
           // A slim strip with a handle: brings the bar back without covering the book's own toolbar.
           <button
             ref={showBarRef}
@@ -413,134 +571,144 @@ const BookReaderPage = () => {
             <span className='h-1 w-10 rounded-full bg-slate-300 transition group-hover:w-14 group-hover:bg-amber-500 group-focus-visible:w-14 group-focus-visible:bg-amber-500 dark:bg-slate-600' />
           </button>
         )}
-        <header
-          hidden={barHidden}
-          className='flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 dark:border-slate-800'
-        >
-          <Link href='/admin/books' className={buttonClass}>
-            <FiArrowLeft /> Library
-          </Link>
-          <div className='min-w-0 flex-1'>
-            <p className='truncate text-sm font-bold flex items-center gap-2'>
-              <span className='truncate'>{bookTitle || 'No file selected'}</span>
-              {usingCloud && (
-                <span
-                  className='inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
-                  title={
-                    cloudFile.fromDevice
-                      ? 'Opened from the copy this browser saved earlier; nothing was downloaded.'
-                      : 'Downloaded from Cloudflare; this browser keeps a copy for next time.'
-                  }
-                >
-                  <FiCloud className='size-3' /> {cloudFile.fromDevice ? 'Cloud · saved here' : 'Cloud'}
-                </span>
-              )}
-            </p>
-            <p
-              className='truncate font-mono text-[11px] leading-4 text-slate-500'
-              title={readPath || cloudSource.fileName}
-            >
-              {localPath || (!usingCloud && filePath) || (cloudSource.fileName ? `Cloud: ${cloudSource.fileName}` : '')}
-            </p>
-          </div>
-          <ReaderAiModelControl />
-          {message && <span className='text-xs text-slate-500'>{message}</span>}
-          {annotatable && (
-            <>
-              <label
-                className='inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300'
-                title='Language for translations and word meanings'
-              >
-                <LuLanguages className='size-4' />
-                <select
-                  value={targetLanguage}
-                  onChange={(e) => {
-                    setTargetLanguage(e.target.value);
-                    saveTargetLanguage(e.target.value);
-                  }}
-                  className='h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
-                  aria-label='Translate into'
-                >
-                  {READER_LANGUAGES.map((l) => (
-                    <option key={l}>{l}</option>
-                  ))}
-                </select>
-              </label>
-              <button
-                ref={notesButtonRef}
-                type='button'
-                className={buttonClass}
-                onClick={addPageNote}
-                disabled={!ready}
-                title='Add a note to the current page or chapter'
-              >
-                <LuStickyNote /> Add note
-              </button>
-              <button
-                type='button'
-                className={buttonClass}
-                onClick={() => setNotebookOpen((v) => !v)}
-                aria-pressed={notebookOpen}
-              >
-                <LuNotebookPen /> Notebook {items.length ? <span className='opacity-60'>{items.length}</span> : null}
-              </button>
-            </>
-          )}
-          {filePath && (
-            <>
-              <button
-                type='button'
-                className={buttonClass}
-                onClick={() => openWithSystem(false)}
-                title='Open in the default app'
-              >
-                <FiExternalLink />
-              </button>
-              <button type='button' className={buttonClass} onClick={() => openWithSystem(true)} title='Show in folder'>
-                <FiFolder />
-              </button>
-              <a className={buttonClass} href={downloadUrl} title='Download'>
-                <FiDownload />
-              </a>
-            </>
-          )}
-          <button
-            ref={hideBarRef}
-            type='button'
-            className={buttonClass}
-            onClick={() => toggleBar(true)}
-            aria-label='Hide top bar'
-            title='Hide top bar for more reading room'
+        {compact !== null && (!mobile || tools) && (
+          <header
+            hidden={!mobile && barHidden}
+            className={`${s.tools} flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 dark:border-slate-800`}
           >
-            <FiChevronsUp />
-          </button>
-        </header>
-
-        {annotatable && (store.status === 'error' || store.saveError) && (
-          <div
-            role='alert'
-            className='flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
-          >
-            <span>
-              <FiAlertTriangle className='mr-1 inline' />
-              {store.status === 'error'
-                ? `Notes and highlights are unavailable: ${store.error}`
-                : `Not saved: ${store.saveError}`}
-            </span>
-            {store.status === 'error' ? (
-              <button type='button' className='shrink-0 font-semibold underline' onClick={store.reload}>
-                Try again
-              </button>
-            ) : (
-              <button type='button' className='underline' onClick={store.clearSaveError}>
-                Dismiss
+            {!mobile && (
+              <Link href='/admin/books' className={buttonClass}>
+                <FiArrowLeft /> Library
+              </Link>
+            )}
+            <div className='min-w-0 flex-1'>
+              <p className='truncate text-sm font-bold flex items-center gap-2'>
+                <span className='truncate'>{bookTitle || 'No file selected'}</span>
+                {usingCloud && (
+                  <span
+                    className='inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
+                    title={
+                      cloudFile.fromDevice
+                        ? 'Opened from the copy this browser saved earlier; nothing was downloaded.'
+                        : 'Downloaded from Cloudflare; this browser keeps a copy for next time.'
+                    }
+                  >
+                    <FiCloud className='size-3' /> {cloudFile.fromDevice ? 'Cloud · saved here' : 'Cloud'}
+                  </span>
+                )}
+              </p>
+              <p
+                className='truncate font-mono text-[11px] leading-4 text-slate-500'
+                title={readPath || cloudSource.fileName}
+              >
+                {localPath ||
+                  (!usingCloud && filePath) ||
+                  (cloudSource.fileName ? `Cloud: ${cloudSource.fileName}` : '')}
+              </p>
+            </div>
+            <ReaderAiModelControl />
+            {message && <span className='text-xs text-slate-500'>{message}</span>}
+            {annotatable && (
+              <>
+                <label
+                  className='inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300'
+                  title='Language for translations and word meanings'
+                >
+                  <LuLanguages className='size-4' />
+                  <select
+                    value={targetLanguage}
+                    onChange={(e) => {
+                      setTargetLanguage(e.target.value);
+                      saveTargetLanguage(e.target.value);
+                    }}
+                    className='h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+                    aria-label='Translate into'
+                  >
+                    {READER_LANGUAGES.map((l) => (
+                      <option key={l}>{l}</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  type='button'
+                  className={buttonClass}
+                  onClick={addPageNote}
+                  disabled={!ready}
+                  title='Add a note to the current page or chapter'
+                >
+                  <LuStickyNote /> Add note
+                </button>
+                <button
+                  type='button'
+                  className={buttonClass}
+                  onClick={() => (notebookOpen ? setNotebookOpen(false) : openNotes())}
+                  aria-pressed={notebookOpen}
+                >
+                  <LuNotebookPen /> Notebook {items.length ? <span className='opacity-60'>{items.length}</span> : null}
+                </button>
+              </>
+            )}
+            {filePath && (
+              <>
+                <button
+                  type='button'
+                  className={buttonClass}
+                  onClick={() => openWithSystem(false)}
+                  title='Open in the default app'
+                >
+                  <FiExternalLink />
+                </button>
+                <button
+                  type='button'
+                  className={buttonClass}
+                  onClick={() => openWithSystem(true)}
+                  title='Show in folder'
+                >
+                  <FiFolder />
+                </button>
+                <a className={buttonClass} href={downloadUrl} title='Download'>
+                  <FiDownload />
+                </a>
+              </>
+            )}
+            {!mobile && (
+              <button
+                ref={hideBarRef}
+                type='button'
+                className={buttonClass}
+                onClick={() => toggleBar(true)}
+                aria-label='Hide top bar'
+                title='Hide top bar for more reading room'
+              >
+                <FiChevronsUp />
               </button>
             )}
-          </div>
+          </header>
         )}
+        {mobile && settings && viewer === 'pdf' && <ReadingSettings {...options} />}
+        {!notebookOpen && undo}
+        {annotatable &&
+          (store.status === 'error' || (store.saveError && !['pageNote', 'annotate'].includes(popover?.view))) && (
+            <div
+              role='alert'
+              className='flex items-center justify-between gap-2 border-b border-rose-200 bg-rose-50 px-4 py-1.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200'
+            >
+              <span>
+                <FiAlertTriangle className='mr-1 inline' />
+                {store.status === 'error'
+                  ? 'Notes are unavailable. Reload to reconnect.'
+                  : 'Couldn’t save. Check your connection and try again.'}
+              </span>
+              {store.saveError && (
+                <button type='button' className='underline' onClick={store.clearSaveError}>
+                  Dismiss
+                </button>
+              )}
+            </div>
+          )}
 
         <div className='flex min-h-0 flex-1'>
-          {pickedWithoutCloud ? (
+          {compact === null ? null : pickedWithoutCloud ? (
             <div className='m-6 max-w-xl space-y-3 rounded-xl border border-amber-200 bg-amber-50/60 p-5 text-sm text-stone-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-stone-200'>
               {!cloudSource.checked ? (
                 <p>Looking for a cloud copy…</p>
@@ -585,16 +753,35 @@ const BookReaderPage = () => {
             <p className='p-6 text-sm text-slate-500'>Opening book…</p>
           ) : cloudFileNeeded && cloudFile.error ? (
             <p role='alert' className='p-6 text-sm text-rose-700 dark:text-rose-300'>
-              {cloudFile.error}
+              Couldn’t open this book.{' '}
+              <button className={buttonClass} onClick={() => window.location.reload()}>
+                Retry
+              </button>
             </p>
           ) : !readPath && !cloudSource.url ? (
             <p className='p-6 text-sm text-slate-500'>
-              {queryBookId && !cloudSource.checked
-                ? 'Loading book from cloud…'
-                : 'Open a book from the library or the scanner.'}
+              {queryBookId && !cloudSource.checked ? (
+                'Loading book from cloud…'
+              ) : queryBookId ? (
+                <>
+                  Couldn’t find a readable copy.{' '}
+                  <button className={buttonClass} onClick={() => window.location.reload()}>
+                    Retry
+                  </button>
+                </>
+              ) : (
+                'Open a book from the library or the scanner.'
+              )}
             </p>
           ) : viewer === 'epub' ? (
             <EpubReader
+              key={queryBookId || filePath}
+              mobile={mobile}
+              style={style}
+              settings={settings && options}
+              quiet={immersive}
+              onToggle={toggleChrome}
+              onNotebook={openNotes}
               filePath={usingCloud && cloudSource.key ? `cloud://${cloudSource.key}` : readPath}
               annotations={items}
               onSelection={handleSelection}
@@ -604,7 +791,7 @@ const BookReaderPage = () => {
           ) : viewer === 'pdf' ? (
             <PdfReader
               fileUrl={fileUrl}
-              filePath={filePath}
+              filePath={filePath || queryBookId}
               annotations={items}
               onSelection={handleSelection}
               onAnnotationClick={handleAnnotationClick}
@@ -621,19 +808,14 @@ const BookReaderPage = () => {
               </p>
             </div>
           )}
-          {annotatable && notebookOpen && (
-            <NotebookPanel
-              annotations={items}
-              title={bookTitle}
-              describeLocation={(location) =>
-                location?.format === 'pdf' ? `Page ${location.page}` : readerRef.current?.chapterLabel?.(location) || ''
-              }
-              onGoTo={goTo}
-              onUpdate={update}
-              onDelete={remove}
-              onClose={() => setNotebookOpen(false)}
-            />
-          )}
+          {notebook &&
+            (mobile ? (
+              <ReaderSheet title='Notebook' full onClose={() => setNotebookOpen(false)}>
+                {notebook}
+              </ReaderSheet>
+            ) : (
+              notebook
+            ))}
         </div>
 
         {/* Floating UI */}
@@ -643,9 +825,22 @@ const BookReaderPage = () => {
             targetLanguage={targetLanguage}
             onHighlight={(color) => highlight(color)}
             onAnnotate={() => setPopover({ view: 'annotate', rect: selection.rect })}
+            onAsk={
+              mobile
+                ? () => {
+                    setPassage({ quote: selection.quote });
+                    finishSelection();
+                    closePopover();
+                    ask();
+                  }
+                : undefined
+            }
             onTranslate={() => lookup('translate')}
             onMeaning={() => lookup('word')}
-            onClose={closePopover}
+            onClose={() => {
+              finishSelection();
+              closePopover();
+            }}
           />
         )}
         {popover?.view === 'annotate' && selection && (
@@ -655,6 +850,7 @@ const BookReaderPage = () => {
                 {selection.quote}
               </blockquote>
               <NoteEditor
+                draftKey={draftKey('annotation', selection.location)}
                 placeholder='What do you think about this passage?'
                 saveLabel='Save annotation'
                 onSave={(note) => highlight('yellow', note)}
@@ -668,10 +864,13 @@ const BookReaderPage = () => {
             <div className='w-[min(380px,calc(100vw-16px))] space-y-2 p-3'>
               <p className='text-xs font-semibold text-slate-500'>Note on {popover.location?.label || 'this page'}</p>
               <NoteEditor
+                draftKey={draftKey('note', popover.location)}
                 placeholder='Your note…'
                 onSave={async (note) => {
-                  setPopover(null);
-                  if (note && popover.location) await create({ kind: 'note', location: popover.location, note });
+                  if (!note || !popover.location) return null;
+                  const saved = await create({ kind: 'note', location: popover.location, note });
+                  if (saved) setPopover(null);
+                  return saved;
                 }}
                 onCancel={closePopover}
               />
@@ -713,6 +912,7 @@ const BookReaderPage = () => {
         )}
         {popover?.view === 'result' && (
           <AnnotationCard
+            draftKey={draftKey(popover.kind, popover.sel.location)}
             key={`result-${popover.kind}-${popover.sel.quote}`}
             annotation={{ kind: popover.kind, quote: popover.sel.quote, ai: popover.ai, note: '' }}
             rect={popover.rect}
@@ -733,16 +933,15 @@ const BookReaderPage = () => {
             targetLanguage={targetLanguage}
             busy={aiBusy}
             onUpdate={(patch) => update(active.id, patch)}
-            onDelete={() => {
-              remove(active.id);
-              setPopover(null);
+            onDelete={async () => {
+              if (await deleteNote(active.id)) setPopover(null);
             }}
             onRefresh={refreshActive}
             onClose={closePopover}
           />
         )}
       </div>
-      <BookAiPanel />
+      <BookAiPanel passage={passage} hideLauncher={compact !== false && annotatable} />
     </BookAiProvider>
   );
 };

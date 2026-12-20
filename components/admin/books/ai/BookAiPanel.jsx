@@ -447,7 +447,7 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
 // the page's own layout instead of as the floating docked panel -- same
 // component, same chatStore state, just a different shell around it, so a
 // page that wants "its own chat box" never reimplements the chat itself.
-export const BookAiPanel = ({ embedded = false, hideLauncher = false } = {}) => {
+export const BookAiPanel = ({ embedded = false, hideLauncher = false, passage } = {}) => {
   const { focusedBook, getReadingPosition } = useBookAiContext();
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats();
@@ -459,6 +459,12 @@ export const BookAiPanel = ({ embedded = false, hideLauncher = false } = {}) => 
   const [fullSettingsOpen, setFullSettingsOpen] = useState(false);
   const [permissionMode, setPermissionMode] = useState(() => loadAiConfig().permissionMode || 'ask-list');
   const [input, setInput] = useState('');
+  // A passage is a draft. Only the reader can submit it to the provider.
+  useEffect(() => {
+    if (!passage?.quote) return;
+    setInput((current) => [current, '“' + passage.quote + '”'].filter(Boolean).join('\n\n'));
+    textareaRef.current?.focus();
+  }, [passage]);
   const [attachments, setAttachments] = useState([]); // [{kind:'image'|'text', name, dataUrl|text}]
   const logRef = useRef(null);
   const fileInputRef = useRef(null);

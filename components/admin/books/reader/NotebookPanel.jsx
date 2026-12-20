@@ -2,6 +2,7 @@ import React, { useId, useMemo, useState } from 'react';
 import { FiDownload, FiEdit3, FiSearch, FiTrash2, FiX } from 'react-icons/fi';
 import { HIGHLIGHT_COLORS, KIND_UNDERLINE } from '@utils/books/reader/useAnnotations';
 import { EXPORT_KINDS, exportNotebook } from '@utils/books/reader/notebookExport';
+import s from './Reader.module.css';
 import { NoteEditor } from './ReaderPopover';
 
 const TABS = [
@@ -142,7 +143,7 @@ const ExportPanel = ({ annotations, counts, title, describeLocation, onClose }) 
   );
 };
 
-const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate, onDelete, onClose }) => {
+const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate, onDelete, onClose, undo }) => {
   const [tab, setTab] = useState('all');
   const [exportOpen, setExportOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -200,13 +201,21 @@ const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate,
           onClose={() => setExportOpen(false)}
         />
       )}
-      <div className='space-y-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
+      <div className={s.filters}>
+        <select aria-label='Filter notebook' value={tab} onChange={(e) => setTab(e.target.value)}>
+          {TABS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label} ({counts[id] || 0})
+            </option>
+          ))}
+        </select>
         <div className='flex flex-wrap gap-1'>
           {TABS.map(([id, label]) => (
             <button
               key={id}
               type='button'
               onClick={() => setTab(id)}
+              aria-pressed={tab === id}
               className={`rounded-lg px-2 py-1 text-xs font-semibold ${tab === id ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800'}`}
             >
               {label} <span className='opacity-60'>{counts[id] || 0}</span>
@@ -218,11 +227,13 @@ const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate,
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder='Search notes and highlights'
+            aria-label='Search notebook'
+            placeholder='Search notebook'
             className='h-8 w-full bg-transparent text-xs focus:outline-none'
           />
         </label>
       </div>
+      {undo}
       <ul className='min-h-0 flex-1 space-y-2 overflow-y-auto p-3'>
         {visible.length === 0 && (
           <li className='p-4 text-center text-xs text-slate-500'>
@@ -261,11 +272,12 @@ const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate,
               {editingId === a.id ? (
                 <div className='mt-2'>
                   <NoteEditor
+                    draftKey={a.id}
                     initial={a.note}
-                    onSave={(note) => {
-                      if (a.kind === 'note' && !note) onDelete(a.id);
-                      else onUpdate(a.id, { note });
-                      setEditingId(null);
+                    onSave={async (note) => {
+                      const saved = await (a.kind === 'note' && !note ? onDelete(a.id) : onUpdate(a.id, { note }));
+                      if (saved) setEditingId(null);
+                      return saved;
                     }}
                     onCancel={() => setEditingId(null)}
                   />
@@ -277,7 +289,7 @@ const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate,
                   </p>
                 )
               )}
-              <div className='mt-1.5 flex justify-end gap-1 opacity-60 transition group-hover:opacity-100'>
+              <div className='mt-1.5 flex justify-end gap-1'>
                 <button
                   type='button'
                   onClick={() => setEditingId(a.id)}
