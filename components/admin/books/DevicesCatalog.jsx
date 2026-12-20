@@ -60,6 +60,10 @@ const DevicesCatalog = () => {
     setNotice(`Uploading “${file.name}” to Cloudflare…`);
     try {
       const book = await uploadBookFileToCloud(target.bookId, file);
+      if (!book) {
+        setNotice(`Not uploaded: another book already has “${file.name}” in Cloudflare.`);
+        return;
+      }
       setFiles((current) =>
         current.map((f) =>
           f.id === target.id ? { ...f, cloudKey: book.cloudKey, cloudFileName: book.cloudFileName } : f

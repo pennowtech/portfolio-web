@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBook, patchBook, removeBook } from '@utils/books/bookRepository';
+import { deleteR2Object, isR2Configured } from '@utils/books/cloudR2';
 
 const updateSchema = z
   .object({
@@ -34,10 +35,19 @@ export default async function handler(req, res) {
     }
     if (!requireSameOriginMutation(req, res)) return;
     if (req.method === 'DELETE') {
+      const existing = await findBook(id);
       const deleted = await removeBook(id);
-      return deleted
-        ? res.status(200).json({ ok: true })
-        : res.status(404).json({ ok: false, error: { message: 'Book not found.' } });
+      if (!deleted) return res.status(404).json({ ok: false, error: { message: 'Book not found.' } });
+      // Its Cloudflare copy goes too, or it lingers in the bucket with no book (and looks like a duplicate).
+      let cloudDeleted = false;
+      if (existing?.cloudKey && isR2Configured())
+        cloudDeleted = await deleteR2Object({ key: existing.cloudKey })
+          .then(() => true)
+          .catch((error) => {
+            console.warn('Cloud copy of a deleted book was not removed:', error.message);
+            return false;
+          });
+      return res.status(200).json({ ok: true, cloudDeleted });
     }
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success)

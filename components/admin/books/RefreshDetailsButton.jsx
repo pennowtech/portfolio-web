@@ -5,6 +5,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FiRefreshCw, FiX } from 'react-icons/fi';
 import { diffLookup, lookupBookDetails, updatesFromChanges } from '@utils/books/bookLookupClient';
+import { formatDuration, useElapsed } from '@utils/books/useElapsed';
 
 const preview = (change, value) => {
   if (change.kind === 'list')
@@ -15,8 +16,10 @@ const preview = (change, value) => {
 const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label = '' }) => {
   const uid = useId();
   const [busy, setBusy] = useState(false);
+  const [startedAt, setStartedAt] = useState(0);
+  const elapsed = useElapsed(startedAt);
   const [saving, setSaving] = useState(false);
-  const [review, setReview] = useState(null); // { changes, source, chosen: Set }
+  const [review, setReview] = useState(null); // { changes, source, warning, chosen: Set }
   const buttonRef = useRef(null);
   const panelRef = useRef(null);
 
@@ -25,22 +28,39 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
   const start = async () => {
     if (!book || busy) return;
     setBusy(true);
+    const t0 = Date.now();
+    setStartedAt(t0);
+    const took = () => formatDuration(Date.now() - t0);
     try {
-      const { book: found, source } = await lookupBookDetails({
+      const {
+        book: found,
+        source,
+        warning
+      } = await lookupBookDetails({
         title: book.title,
         author: book.author,
         isbn: book.isbn13 || book.isbn
       });
       const changes = diffLookup(book, found);
       if (!changes.length) {
-        notify('Looked it up again: nothing new to add.');
+        notify(
+          warning ? `${warning} (took ${took()})` : `Looked it up again in ${took()}: nothing new to add.`,
+          warning ? { tone: 'error' } : undefined
+        );
         return;
       }
-      setReview({ changes, source, chosen: new Set(changes.filter((c) => c.empty).map((c) => c.key)) });
+      setReview({
+        changes,
+        source,
+        warning,
+        took: took(),
+        chosen: new Set(changes.filter((c) => c.empty).map((c) => c.key))
+      });
     } catch (error) {
-      notify(`Couldn’t look it up: ${error.message}`, { tone: 'error' });
+      notify(`Couldn’t look it up (after ${took()}): ${error.message}`, { tone: 'error' });
     } finally {
       setBusy(false);
+      setStartedAt(0);
     }
   };
 
@@ -154,8 +174,22 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
         }
       >
         <FiRefreshCw className={`size-3.5 ${busy ? 'motion-safe:animate-spin' : ''}`} aria-hidden='true' />
-        {label && <span>{busy ? 'Looking up…' : label}</span>}
-        {!label && busy && <span className='sr-only'>Looking up…</span>}
+        {label && (
+          <span>
+            {busy ? (
+              <>
+                Looking up… <span className='tabular-nums'>{elapsed}</span>
+              </>
+            ) : (
+              label
+            )}
+          </span>
+        )}
+        {!label && busy && (
+          <span className='text-[11px] tabular-nums' aria-label={`Looking up, ${elapsed}`}>
+            {elapsed}
+          </span>
+        )}
       </button>
 
       {review &&
@@ -178,9 +212,20 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
                     Update details
                   </h2>
                   <p className='mt-0.5 text-xs text-stone-600 dark:text-stone-400'>
-                    Found {review.source === 'ai' ? 'with AI and Google Books' : 'on Google Books / Open Library'}. Tick
-                    what to save.
+                    Found{' '}
+                    {review.source === 'ai' && !review.warning
+                      ? 'with AI and the book catalogues'
+                      : 'in the book catalogues'}{' '}
+                    in <span className='tabular-nums'>{review.took}</span>. Tick what to save.
                   </p>
+                  {review.warning && (
+                    <p
+                      role='alert'
+                      className='mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200'
+                    >
+                      {review.warning}
+                    </p>
+                  )}
                 </div>
                 <button
                   type='button'

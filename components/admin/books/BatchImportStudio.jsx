@@ -24,6 +24,8 @@ import { createPersistedBook, updatePersistedBook } from '@utils/books/bookApi';
 import { loadAiConfig, getActiveProviderCreds } from '@utils/admin/aiConfigStore';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
 import AIModelBadge from '../AIModelBadge';
+import { aiConnOpts } from '@utils/admin/aiConnOpts';
+import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 
 const READING_STATUSES = [
   { id: 'queued', label: 'Queued' },
@@ -185,7 +187,19 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
   // -------------------------------------------------------------------------
   // SEQUENTIAL FETCHING WORKER (ONE AT A TIME)
   // -------------------------------------------------------------------------
+  // Times every lookup (batch or regenerate): a live counter on the row, then how long it took.
   const fetchSingleItem = async (item) => {
+    const t0 = Date.now();
+    const mark = (fields) => setItems((prev) => prev.map((it) => (it.id === item.id ? { ...it, ...fields } : it)));
+    mark({ fetchStartedAt: t0, tookMs: null });
+    try {
+      return await fetchSingleItemUntimed(item);
+    } finally {
+      mark({ fetchStartedAt: 0, tookMs: Date.now() - t0 });
+    }
+  };
+
+  const fetchSingleItemUntimed = async (item) => {
     const creds = getActiveProviderCreds(loadAiConfig());
     const bookSettings = loadBookSettings();
 
@@ -195,6 +209,7 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
       apiKey: creds.apiKey,
       baseUrl: creds.baseUrl,
       model: creds.model,
+      connOpts: aiConnOpts(creds),
       googleBooksApiKey: bookSettings.googleBooksApiKey,
       forceRefetch: Boolean(item.forceRefetch)
     };
@@ -825,10 +840,20 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
                         {item.status === 'fetching' || isCurrent || isRegenerating ? (
                           <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2 text-[10px] font-bold text-amber-700 dark:text-amber-400 leading-none animate-pulse font-sans'>
                             <FiRotateCw className='size-2.5 animate-spin' /> Fetching…
+                            {item.fetchStartedAt ? (
+                              <span className='tabular-nums'>
+                                <Elapsed startedAt={item.fetchStartedAt} />
+                              </span>
+                            ) : null}
                           </span>
                         ) : item.status === 'ready' ? (
                           <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 leading-none font-sans'>
                             <FiCheck className='size-2.5' /> Ready
+                            {item.tookMs ? (
+                              <span className='font-semibold tabular-nums opacity-80'>
+                                · {formatDuration(item.tookMs)}
+                              </span>
+                            ) : null}
                           </span>
                         ) : item.status === 'saved' ? (
                           <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-blue-500/15 border border-blue-500/30 px-2 text-[10px] font-bold text-blue-700 dark:text-blue-300 leading-none font-sans'>
@@ -847,6 +872,11 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
                             title={item.error || 'Lookup failed'}
                           >
                             <FiAlertCircle className='size-2.5' /> Error
+                            {item.tookMs ? (
+                              <span className='font-semibold tabular-nums opacity-80'>
+                                · {formatDuration(item.tookMs)}
+                              </span>
+                            ) : null}
                           </span>
                         ) : (
                           <span className='h-[20px] inline-flex items-center rounded-full bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 px-2 text-[10px] font-semibold text-slate-500 leading-none font-sans'>

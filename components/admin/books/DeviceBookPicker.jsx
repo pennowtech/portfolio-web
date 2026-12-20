@@ -30,6 +30,7 @@ import {
   matchLibrary,
   mergeLookup
 } from '@utils/books/library/scannerModel';
+import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 
 const DEVICE_KEY = 'sb_books_picked_device';
 const KINDS = [
@@ -163,7 +164,8 @@ const DeviceBookPicker = () => {
     const { googleBooksApiKey } = loadBookSettings();
     for (let i = 0; i < targets.length; i += LOOKUP_BATCH) {
       const chunk = targets.slice(i, i + LOOKUP_BATCH);
-      chunk.forEach((t) => update(t.id, { lookup: 'loading' }));
+      const chunkStart = Date.now();
+      chunk.forEach((t) => update(t.id, { lookup: 'loading', lookupStartedAt: chunkStart, lookupTook: '' }));
       try {
         const data = await postJson('/api/admin/books/library/enrich', {
           googleBooksApiKey: googleBooksApiKey || undefined,
@@ -172,8 +174,12 @@ const DeviceBookPicker = () => {
         for (const t of chunk) {
           let result = data.results[t.id];
           // Not found or not certain: ask the AI provider, like "Look up book" in Add Book does.
+          let t0 = chunkStart;
+          let via = 'online';
           if (!result?.ok && hasAiProvider()) {
-            update(t.id, { lookup: 'loading' });
+            t0 = Date.now();
+            via = 'with AI';
+            update(t.id, { lookup: 'loading', lookupStartedAt: t0, lookupVia: 'AI' });
             result = await lookupBookDetails({ title: t.edit.title, author: t.edit.author, isbn: t.edit.isbn })
               .then(({ book }) => ({ ok: true, book }))
               .catch((error) => ({
@@ -182,10 +188,22 @@ const DeviceBookPicker = () => {
               }));
           }
           update(t.id, (item) => {
-            if (!result?.ok) return { lookup: 'none', lookupMessage: result?.message || 'No match found online.' };
+            const took = formatDuration(Date.now() - t0);
+            if (!result?.ok)
+              return {
+                lookup: 'none',
+                lookupMessage: `${result?.message || 'No match found online.'} (${took})`
+              };
             const edit = mergeLookup(item.edit, result.book);
             const match = item.match || findInLibrary(edit, item.fingerprint);
-            return { edit, match, add: match ? false : item.add, lookup: 'done', lookupMessage: '' };
+            return {
+              edit,
+              match,
+              add: match ? false : item.add,
+              lookup: 'done',
+              lookupMessage: '',
+              lookupTook: `Details found ${via} in ${took}`
+            };
           });
         }
       } catch (error) {
@@ -299,12 +317,30 @@ const DeviceBookPicker = () => {
       .filter((r) => r.bookId && !inCloud.has(r.bookId))
       .map((r) => ({ result: r, item: readyItems.find((c) => c.relativePath === r.relativePath) }))
       .filter((t) => t.item?.file);
-    const summary = { uploaded: 0, skipped: results.filter((r) => r.bookId).length - targets.length, failed: [] };
+    const summary = {
+      uploaded: 0,
+      skipped: results.filter((r) => r.bookId).length - targets.length,
+      duplicatesSkipped: 0,
+      failed: []
+    };
+    // Another book already has this one in the cloud: ask, and offer to reuse the answer for the rest.
+    let rememberedChoice = null;
     for (const [i, { result, item }] of targets.entries()) {
       setUploadProgress(`Uploading ${i + 1} of ${targets.length} to Cloudflare: ${item.edit.title || item.name}…`);
       try {
-        await uploadBookFileToCloud(result.bookId, item.file);
-        summary.uploaded += 1;
+        const askDuplicate = async (duplicate, { fileName }) => {
+          if (rememberedChoice) return rememberedChoice;
+          const { askCloudDuplicate } = await import('@components/admin/books/CloudDuplicateDialog');
+          const { choice, applyToAll } = await askCloudDuplicate(duplicate, {
+            fileName,
+            remaining: targets.length - i - 1
+          });
+          if (applyToAll) rememberedChoice = choice;
+          return choice;
+        };
+        const uploaded = await uploadBookFileToCloud(result.bookId, item.file, { askDuplicate });
+        if (uploaded) summary.uploaded += 1;
+        else summary.duplicatesSkipped += 1;
       } catch (error) {
         summary.failed.push({ relativePath: item.relativePath, error: error.message });
         if (error.status === 400 && /not configured/i.test(error.message)) {
@@ -648,10 +684,17 @@ const DeviceBookPicker = () => {
                             </label>
                           )}
                           {item.lookup === 'loading' && (
-                            <span className='text-stone-600 dark:text-stone-400'>Looking up online…</span>
+                            <span className='text-stone-600 dark:text-stone-400'>
+                              {item.lookupVia === 'AI' ? 'Asking AI…' : 'Looking up online…'}{' '}
+                              <span className='tabular-nums'>
+                                <Elapsed startedAt={item.lookupStartedAt} />
+                              </span>
+                            </span>
                           )}
                           {item.lookup === 'done' && (
-                            <span className='text-stone-600 dark:text-stone-400'>Details found online</span>
+                            <span className='text-stone-600 dark:text-stone-400'>
+                              {item.lookupTook || 'Details found online'}
+                            </span>
                           )}
                           {item.lookup === 'none' && item.lookupMessage && (
                             <span className='text-stone-600 dark:text-stone-400'>{item.lookupMessage}</span>
@@ -694,6 +737,10 @@ const DeviceBookPicker = () => {
                 ? 'Not uploaded to Cloudflare: R2 isn’t configured on the server (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET).'
                 : `${saveResult.cloud.uploaded} uploaded to Cloudflare, so they open on any device.${
                     saveResult.cloud.skipped ? ` ${saveResult.cloud.skipped} already there.` : ''
+                  }${
+                    saveResult.cloud.duplicatesSkipped
+                      ? ` ${saveResult.cloud.duplicatesSkipped} skipped: another book already has ${saveResult.cloud.duplicatesSkipped === 1 ? 'it' : 'them'} in the cloud.`
+                      : ''
                   }`}
             </p>
           )}
@@ -741,7 +788,11 @@ const DeviceBookPicker = () => {
                   <>
                     Saved {saveResult.catalogued} · Added {saveResult.added} · Linked {saveResult.linked}
                     {saveResult.cloud &&
-                      ` · Uploaded ${saveResult.cloud.uploaded} · Already in R2 ${saveResult.cloud.skipped}`}
+                      ` · Uploaded ${saveResult.cloud.uploaded} · Already in R2 ${saveResult.cloud.skipped}${
+                        saveResult.cloud.duplicatesSkipped
+                          ? ` · Duplicates skipped ${saveResult.cloud.duplicatesSkipped}`
+                          : ''
+                      }`}
                     {(saveResult.failed.length > 0 || saveResult.cloud?.failed.length > 0) && (
                       <strong className='block text-rose-700 dark:text-rose-300'>
                         {saveResult.failed[0]?.error || saveResult.cloud.failed[0].error}

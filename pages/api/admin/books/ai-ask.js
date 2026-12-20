@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { getServerSession } from 'next-auth/next';
+import { isIssueboardDevAuthBypassEnabled } from '@utils/issueboardAuth';
 import { isSameOriginRequest } from '@utils/requestSecurity';
 import { chatComplete, AiProviderError } from '@utils/aiProviders';
 import { PROVIDER_KINDS } from '@utils/admin/aiConfigStore';
@@ -46,8 +47,12 @@ export default async function handler(req, res) {
   if (!isSameOriginRequest(req))
     return res.status(403).json({ ok: false, message: 'Request origin could not be verified.' });
 
-  const session = await getServerSession(req, res, authOptions);
-  if (!isAdminSession(session)) return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
+  // Same rule as the other book routes: the local dev sign-in bypass counts as an admin session.
+  if (!isIssueboardDevAuthBypassEnabled()) {
+    const session = await getServerSession(req, res, authOptions);
+    if (!isAdminSession(session))
+      return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
+  }
 
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ ok: false, message: 'Invalid question request.' });

@@ -11,10 +11,12 @@ import {
   resolveSafePath
 } from '@utils/books/library/libraryFs';
 import { buildBookCloudKey, createPresignedR2Url, isR2Configured, sanitizeCloudFileName } from '@utils/books/cloudR2';
+import { findCloudDuplicate, removeCloudCopy, removeReplacedObject } from '@utils/books/cloudDuplicates';
 
 const schema = z.object({
   bookId: z.string().trim().min(1),
-  filePath: z.string().trim().optional()
+  filePath: z.string().trim().optional(),
+  onDuplicate: z.enum(['keep', 'replace']).optional()
 });
 
 export default async function handler(req, res) {
@@ -52,6 +54,15 @@ export default async function handler(req, res) {
     const cleanName = sanitizeCloudFileName(path.basename(safePath));
     const cloudKey = buildBookCloudKey(book.id, cleanName);
 
+    const duplicate = await findCloudDuplicate(book, { fileName: cleanName, fileSize: stat.size });
+    if (duplicate && !parsed.data.onDuplicate)
+      return res.status(409).json({
+        ok: false,
+        code: 'DUPLICATE',
+        message: `“${duplicate.title}” is already in Cloudflare.`,
+        duplicate
+      });
+
     const uploadUrl = createPresignedR2Url({
       method: 'PUT',
       key: cloudKey,
@@ -70,6 +81,8 @@ export default async function handler(req, res) {
       throw new Error(`Cloud upload failed (${putRes.status}): ${text.slice(0, 160)}`);
     }
 
+    if (duplicate && parsed.data.onDuplicate === 'replace') await removeCloudCopy(duplicate.bookId);
+    await removeReplacedObject(book, cloudKey);
     const fileHash = book.fileHash || (await quickFingerprint(localPath, stat.size));
     const updated = await patchBook(book.id, {
       fileHash,

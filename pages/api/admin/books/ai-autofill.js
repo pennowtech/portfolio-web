@@ -3,10 +3,12 @@ import path from 'node:path';
 import { z } from 'zod';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { getServerSession } from 'next-auth/next';
+import { isIssueboardDevAuthBypassEnabled } from '@utils/issueboardAuth';
 import { isSameOriginRequest } from '@utils/requestSecurity';
 import { chatComplete, AiProviderError } from '@utils/aiProviders';
 import { lookupByIsbn, lookupByTitleAuthor, BookLookupError } from '@utils/books/bookMetadataLookup';
 import { listBooks } from '@utils/books/bookRepository';
+import { isValidIsbn } from '@utils/books/isbnCheck';
 
 export const config = { api: { bodyParser: { sizeLimit: '6mb' } } };
 
@@ -96,7 +98,21 @@ const requestSchema = z.object({
   baseUrl: z.string().max(500).optional(),
   model: z.string().max(200).optional(),
   googleBooksApiKey: z.string().max(200).optional(),
-  forceRefetch: z.boolean().optional()
+  forceRefetch: z.boolean().optional(),
+  // AI Configure's connection settings (proxy, auth header, extra headers, TLS, Copilot host, CLI paths).
+  connOpts: z
+    .object({
+      auth: z.string().optional(),
+      authHeader: z.string().optional(),
+      apiVersion: z.string().optional(),
+      headers: z.string().optional(),
+      proxy: z.string().optional(),
+      insecure: z.boolean().optional(),
+      ghHost: z.string().optional(),
+      ccBin: z.string().optional(),
+      cxBin: z.string().optional()
+    })
+    .optional()
 });
 
 const parseJsonLoose = (text) => {
@@ -247,7 +263,8 @@ const enrichWithAi = async (provider, creds, book) => {
       publishedYear: Number.isFinite(pubYear) ? pubYear : null,
       pages: Number.isFinite(pageNum) ? pageNum : undefined,
       language: typeof parsed.language === 'string' && parsed.language !== 'Unknown' ? parsed.language.trim() : '',
-      isbn13: typeof parsed.isbn13 === 'string' && parsed.isbn13 !== 'Unknown' ? parsed.isbn13.trim() : '',
+      // Models invent ISBNs; keep only ones with a valid check digit.
+      isbn13: typeof parsed.isbn13 === 'string' && isValidIsbn(parsed.isbn13) ? cleanIsbn(parsed.isbn13) : '',
       description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
       keyThemes: Array.isArray(parsed.keyThemes) ? parsed.keyThemes.slice(0, 6).map(String) : [],
       targetAudience: Array.isArray(parsed.targetAudience) ? parsed.targetAudience.slice(0, 4).map(String) : [],
@@ -256,8 +273,13 @@ const enrichWithAi = async (provider, creds, book) => {
       whyRead: typeof parsed.whyRead === 'string' ? parsed.whyRead.trim() : '',
       legacy: typeof parsed.legacy === 'string' ? parsed.legacy.trim() : ''
     };
-  } catch {
-    return { ...EMPTY_ENRICHMENT, shelf: inferShelfFromCategory(book.genre || book.categories, book.title) };
+  } catch (error) {
+    console.warn('Book AI enrichment failed:', error?.message || error);
+    return {
+      ...EMPTY_ENRICHMENT,
+      shelf: inferShelfFromCategory(book.genre || book.categories, book.title),
+      aiError: error?.message || 'The AI did not answer.'
+    };
   }
 };
 
@@ -267,8 +289,12 @@ export default async function handler(req, res) {
   if (!isSameOriginRequest(req))
     return res.status(403).json({ ok: false, message: 'Request origin could not be verified.' });
 
-  const session = await getServerSession(req, res, authOptions);
-  if (!isAdminSession(session)) return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
+  // Same rule as the other book routes: the local dev sign-in bypass counts as an admin session.
+  if (!isIssueboardDevAuthBypassEnabled()) {
+    const session = await getServerSession(req, res, authOptions);
+    if (!isAdminSession(session))
+      return res.status(401).json({ ok: false, message: 'Your admin session has expired.' });
+  }
 
   const parsed = requestSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ ok: false, message: 'Invalid autofill request.' });
@@ -300,7 +326,7 @@ export default async function handler(req, res) {
     else if (provider === 'unsloth') apiKey = process.env.UNSLOTH_API_KEY?.trim() || envFallbacks.UNSLOTH_API_KEY || '';
   }
 
-  const creds = { apiKey, baseUrl: parsed.data.baseUrl, model };
+  const creds = { apiKey, baseUrl: parsed.data.baseUrl, model, connOpts: parsed.data.connOpts };
 
   if (mode === 'isbn' && !isbn?.trim()) return res.status(400).json({ ok: false, message: 'Enter an ISBN first.' });
   if (mode === 'title-author' && !title?.trim())
@@ -365,7 +391,7 @@ export default async function handler(req, res) {
         : await lookupByTitleAuthor(title, author, googleBooksApiKey).catch(() => null);
 
     // Call AI enrichment for rich cataloging & qualitative analysis (including genre, publisher, synopsis)
-    const enrichment = await enrichWithAi(provider, creds, {
+    const { aiError, ...enrichment } = await enrichWithAi(provider, creds, {
       title: found?.title || title,
       author: found?.author || author,
       description: found?.description
@@ -404,12 +430,15 @@ export default async function handler(req, res) {
       }
     }
 
-    // Check if the resolved book matches an existing DB entry
-    const resolvedMatch = findBookInList(existingBooks, {
-      title: found.title || title,
-      author: found.author || enrichment.author || author,
-      isbn: found.isbn13 || found.isbn || enrichment.isbn13
-    });
+    // Check if the resolved book matches an existing DB entry -- unless the caller is refreshing a book it
+    // already has (forceRefetch), which always matches itself here.
+    const resolvedMatch =
+      !forceRefetch &&
+      findBookInList(existingBooks, {
+        title: found.title || title,
+        author: found.author || enrichment.author || author,
+        isbn: found.isbn13 || found.isbn || enrichment.isbn13
+      });
     if (resolvedMatch) {
       return res.status(200).json({
         ok: true,
@@ -456,7 +485,9 @@ export default async function handler(req, res) {
       model: model || 'default',
       aiProvider: provider,
       aiModel: model || 'default',
-      book: mergedBook
+      book: mergedBook,
+      // Without this the caller can't tell "the AI found nothing more" from "the AI call failed".
+      ...(aiError ? { aiError } : {})
     });
   } catch (error) {
     if (error instanceof AiProviderError || error instanceof BookLookupError) {

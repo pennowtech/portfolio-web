@@ -29,6 +29,8 @@ import BatchImportStudio from './books/BatchImportStudio';
 import WhyReadContent from './books/WhyReadContent';
 import { useActiveAiModel } from './AIModelBadge';
 import MarkdownEditor from '@components/issueboard/MarkdownEditor';
+import { aiConnOpts } from '@utils/admin/aiConnOpts';
+import { formatDuration, useElapsed } from '@utils/books/useElapsed';
 
 const renderHighlightedJson = (obj) => {
   if (!obj) return '';
@@ -184,6 +186,9 @@ export const QuickAddModal = ({
   const [dragOver, setDragOver] = useState(false);
   const [autofillMode, setAutofillMode] = useState(''); // '' | 'title-author' | 'isbn' | 'image'
   const [autofillError, setAutofillError] = useState('');
+  const [lookupStartedAt, setLookupStartedAt] = useState(0);
+  const [lookupTook, setLookupTook] = useState('');
+  const lookupElapsed = useElapsed(lookupStartedAt);
 
   // Review step ('ai' | 'manual')
   const [showResultScreen, setShowResultScreen] = useState(false);
@@ -426,6 +431,10 @@ export const QuickAddModal = ({
       return;
     }
     setAutofillMode(requestMode);
+    const t0 = Date.now();
+    setLookupStartedAt(t0);
+    setLookupTook('');
+    const took = () => formatDuration(Date.now() - t0);
     try {
       const creds = getActiveProviderCreds(loadAiConfig());
       const payload = {
@@ -434,6 +443,7 @@ export const QuickAddModal = ({
         apiKey: creds.apiKey,
         baseUrl: creds.baseUrl,
         model: creds.model,
+        connOpts: aiConnOpts(creds),
         googleBooksApiKey: loadBookSettings().googleBooksApiKey,
         forceRefetch: Boolean(options.forceRefetch)
       };
@@ -451,7 +461,9 @@ export const QuickAddModal = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.ok) {
-        setAutofillError(`${data.message || 'The lookup failed.'} Try again, or enter the details yourself.`);
+        setAutofillError(
+          `${data.message || 'The lookup failed.'} (after ${took()}) Try again, or enter the details yourself.`
+        );
         return;
       }
       if (!options.forceRefetch && !options.skipDuplicateCheck && data.alreadyExists && data.existingBook) {
@@ -460,6 +472,7 @@ export const QuickAddModal = ({
       }
 
       const b = data.book || data;
+      setLookupTook(took());
       resetBookFields();
       setRawAiResponse(b);
       if (b.shelf && BOOK_SHELVES.some((s) => s.id === b.shelf)) setStudioShelf(b.shelf);
@@ -493,6 +506,7 @@ export const QuickAddModal = ({
       );
     } finally {
       setAutofillMode('');
+      setLookupStartedAt(0);
     }
   };
 
@@ -793,6 +807,7 @@ export const QuickAddModal = ({
           <span className='flex items-center gap-2'>
             <FiRotateCw aria-hidden='true' className='size-4 animate-spin motion-reduce:animate-none' />
             {autofillMode === 'image' ? 'Reading the cover photo…' : 'Looking up the book and its cover…'}
+            <span className='tabular-nums text-slate-500 dark:text-slate-400'>{lookupElapsed}</span>
           </span>
         )}
       </div>
@@ -940,7 +955,7 @@ export const QuickAddModal = ({
           <p className='mt-2 text-xs text-slate-600 dark:text-slate-400'>
             {reviewSource === 'manual'
               ? 'Only the title is required. Everything else can be added later.'
-              : `Filled in by the lookup${coverSrc ? ', cover from Google Books' : ''}. Check the details before saving.`}
+              : `Filled in by the lookup${lookupTook ? ` in ${lookupTook}` : ''}${coverSrc ? ', cover from Google Books' : ''}. Check the details before saving.`}
           </p>
         </div>
       </div>

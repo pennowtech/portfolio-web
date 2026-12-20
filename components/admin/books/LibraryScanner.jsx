@@ -55,6 +55,8 @@ import {
   pendingKind,
   toRow
 } from '@utils/books/library/scannerModel';
+import { aiConnOpts } from '@utils/admin/aiConnOpts';
+import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 
 const ROWS_PAGE = 100;
 const RECENT_KEY = 'sb_books_scanner_recent';
@@ -1180,7 +1182,8 @@ const LibraryScanner = () => {
     const { googleBooksApiKey } = loadBookSettings();
     let done = 0;
     for (const r of targets) {
-      updateRow(r.id, { lookup: { state: 'loading', message: 'Asking AI…' } });
+      const t0 = Date.now();
+      updateRow(r.id, { lookup: { state: 'loading', message: 'Asking AI…', startedAt: t0 } });
       try {
         const response = await fetch('/api/admin/books/ai-autofill', {
           method: 'POST',
@@ -1194,6 +1197,7 @@ const LibraryScanner = () => {
             apiKey: creds.apiKey,
             baseUrl: creds.baseUrl,
             model: creds.model,
+            connOpts: aiConnOpts(creds),
             googleBooksApiKey: googleBooksApiKey || undefined,
             forceRefetch: true
           })
@@ -1208,11 +1212,13 @@ const LibraryScanner = () => {
           saveMode: data.existingBook && !row.libraryMatch ? 'update' : row.saveMode,
           lookup: {
             state: 'done',
-            message: data.existingBook ? 'Matches a saved book' : `AI details added (${creds.provider})`
+            message: `${data.existingBook ? 'Matches a saved book' : `AI details added (${creds.provider})`} · ${formatDuration(Date.now() - t0)}`
           }
         }));
       } catch (err) {
-        updateRow(r.id, { lookup: { state: 'error', message: err.message } });
+        updateRow(r.id, {
+          lookup: { state: 'error', message: `${err.message} (after ${formatDuration(Date.now() - t0)})` }
+        });
       }
     }
     setBusy('');
@@ -1873,6 +1879,11 @@ const LibraryScanner = () => {
                                 <FiRefreshCw className='mr-1 inline size-3 animate-spin' />
                               ) : null}
                               {r.lookup.message}
+                              {r.lookup.state === 'loading' && r.lookup.startedAt ? (
+                                <span className='ml-1 tabular-nums'>
+                                  <Elapsed startedAt={r.lookup.startedAt} />
+                                </span>
+                              ) : null}
                             </p>
                           )}
                           {r.result && !r.result.ok && (

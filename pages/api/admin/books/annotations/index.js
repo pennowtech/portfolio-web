@@ -78,6 +78,17 @@ export default async function handler(req, res) {
       const annotations = await listAnnotations(fileKey);
       return res.status(200).json({ ok: true, fileKey, book, annotations });
     } catch (error) {
+      // Supabase timeouts arrive as a DOMException with a numeric code; they aren't file errors.
+      if (
+        error?.name === 'TimeoutError' ||
+        error?.name === 'AbortError' ||
+        /fetch failed/i.test(error?.message || '')
+      ) {
+        console.warn('Annotations load timed out:', error?.message);
+        return res
+          .status(503)
+          .json({ ok: false, error: { message: 'The database took too long to answer. Try again.' } });
+      }
       if (error?.code || error?.status) return sendLibraryError(res, error, 'Annotations could not be loaded.');
       console.error('Annotations load failed:', error);
       return res.status(503).json({ ok: false, error: { message: 'Annotation storage is unavailable.' } });

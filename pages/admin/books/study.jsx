@@ -227,12 +227,18 @@ export default function StudyStudioPage({ adminEmail }) {
 
   return (
     <BookAiProvider
+      focusedBook={targetBook || null}
       onSaveMessage={(content) => {
         setSaveDraftContent(content);
         setSaveModalOpen(true);
       }}
     >
-      <AdminLayout adminEmail={adminEmail} title='AI Study Studio | SinghBuildsTech Admin' activeNav='books'>
+      <AdminLayout
+        adminEmail={adminEmail}
+        title='AI Study Studio | SinghBuildsTech Admin'
+        activeNav='books'
+        hideBookAiPanel
+      >
         <div className='mx-auto max-w-7xl p-4 sm:p-8 space-y-5'>
           <div className='flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800'>
             <div className='flex items-center gap-3'>

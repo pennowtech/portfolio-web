@@ -49,6 +49,7 @@ import {
 import { supportsVision, VISION_RECOMMENDATION } from '@utils/admin/visionSupport';
 import { ProviderMark, providerDisplayName } from '../../aiProviderMark';
 import SettingsModal from '../../SettingsModal';
+import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 
 // Describes the provider/model a specific chat will actually use right now
 // (its own choice if set and still valid, else the global default) -- the
@@ -220,11 +221,12 @@ const ToolChip = ({ call, result, chatId }) => {
 
 const PendingApprovalCard = ({ chat }) => {
   const [busy, setBusy] = useState(false);
+  const { getReadingPosition } = useBookAiContext();
 
   const resolve = async (resolutions) => {
     setBusy(true);
     try {
-      await resolvePendingCalls(chat.id, resolutions);
+      await resolvePendingCalls(chat.id, resolutions, { readingPosition: getReadingPosition?.() || null });
     } finally {
       setBusy(false);
     }
@@ -397,6 +399,11 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
             </>
           )}
         </div>
+        {msg.role === 'assistant' && msg.tookMs > 0 && (
+          <span className='px-1 text-[10px] tabular-nums text-slate-400 dark:text-slate-500'>
+            Answered in {formatDuration(msg.tookMs)}
+          </span>
+        )}
         {text && (
           <div className='flex items-center gap-2 px-1 opacity-0 transition-opacity group-hover:opacity-100'>
             <button
@@ -441,7 +448,7 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
 // component, same chatStore state, just a different shell around it, so a
 // page that wants "its own chat box" never reimplements the chat itself.
 export const BookAiPanel = ({ embedded = false } = {}) => {
-  const { focusedBook } = useBookAiContext();
+  const { focusedBook, getReadingPosition } = useBookAiContext();
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats();
   const chat = useChat(activeChatId);
@@ -474,13 +481,26 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
     [chat?.messages]
   );
 
-  // Embedded mode has no floating launcher to click -- make sure there's
-  // always a live chat to show, same as clicking "Ask AI" would create.
+  // Re-grounds the showing chat to *this page's* book whenever the page's
+  // own focus changes -- covers both embedded mode (no launcher to click,
+  // so there must always be a live chat) and the floating panel left open
+  // while navigating to a different book's page, which otherwise keeps
+  // answering from whatever book the chat was last grounded in. Gated on
+  // the book id actually changing (not just a chat switch) so picking an
+  // older chat from the history menu is never fought by this effect, and
+  // skipped while the current chat is running/awaiting approval so no
+  // in-flight turn is silently abandoned.
+  const groundedBookIdRef = useRef();
   useEffect(() => {
-    if (embedded && !activeChatId) {
-      openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
-    }
-  }, [embedded, activeChatId, focusedBook?.id, focusedBook?.title]);
+    const pageBookId = focusedBook?.id || null;
+    if (groundedBookIdRef.current === pageBookId) return;
+    groundedBookIdRef.current = pageBookId;
+    if (!embedded && !isOpen) return;
+    if (chat && (chat.status === 'running' || chat.status === 'needs-approval')) return;
+    if (activeChatId && (chat?.bookId || null) === pageBookId) return;
+    openPanelForBook({ bookId: pageBookId, title: focusedBook?.title || 'Bookshelf chat' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedBook?.id]);
 
   const handleOpen = () => {
     openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
@@ -534,7 +554,7 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
     const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
     const textFiles = attachments.filter((a) => a.kind === 'text').map((a) => ({ name: a.name, text: a.text }));
     setAttachments([]);
-    await sendMessage(chat.id, { text, images, textFiles });
+    await sendMessage(chat.id, { text, images, textFiles, readingPosition: getReadingPosition?.() || null });
   };
 
   const handleKeyDown = (e) => {
@@ -734,7 +754,15 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
                   <button
                     key={s}
                     type='button'
-                    onClick={() => chat && sendMessage(chat.id, { text: s, images: [], textFiles: [] })}
+                    onClick={() =>
+                      chat &&
+                      sendMessage(chat.id, {
+                        text: s,
+                        images: [],
+                        textFiles: [],
+                        readingPosition: getReadingPosition?.() || null
+                      })
+                    }
                     className='rounded-full border border-slate-200 bg-white px-2.5 py-1 text-left text-[11px] text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300'
                   >
                     {s}
@@ -775,6 +803,11 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
                 />
               </span>
               Thinking…
+              {chat.runStartedAt ? (
+                <span className='tabular-nums'>
+                  <Elapsed startedAt={chat.runStartedAt} />
+                </span>
+              ) : null}
             </div>
           )}
 
@@ -793,6 +826,9 @@ export const BookAiPanel = ({ embedded = false } = {}) => {
           {chat?.status === 'error' && chat.error && (
             <div className='rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'>
               {chat.error}
+              {chat.errorTookMs > 0 && (
+                <span className='tabular-nums opacity-80'> (after {formatDuration(chat.errorTookMs)})</span>
+              )}
             </div>
           )}
         </div>

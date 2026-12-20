@@ -3,11 +3,14 @@
 // keyless Google Books / Open Library lookup on its own.
 import { getActiveProviderCreds, getActiveProviderInstance, loadAiConfig } from '@utils/admin/aiConfigStore';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
+import { aiConnOpts } from '@utils/admin/aiConnOpts';
+import { isValidIsbn } from '@utils/books/isbnCheck';
 
 const postJson = async (url, body) => {
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    mode: 'same-origin',
+    headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
     body: JSON.stringify(body)
   });
   const data = await res.json().catch(() => ({}));
@@ -24,7 +27,8 @@ export const hasAiProvider = () => Boolean(getActiveProviderInstance(loadAiConfi
 
 const lookupWithAi = async ({ title, author, isbn }) => {
   const creds = getActiveProviderCreds(loadAiConfig());
-  const isbnOk = cleanIsbn(isbn).length >= 10;
+  // An invalid (often AI-invented) ISBN would find some other book: look up by title instead.
+  const isbnOk = isValidIsbn(isbn);
   const data = await postJson('/api/admin/books/ai-autofill', {
     mode: isbnOk ? 'isbn' : 'title-author',
     ...(isbnOk ? { isbn: cleanIsbn(isbn) } : { title, ...(author ? { author } : {}) }),
@@ -32,32 +36,43 @@ const lookupWithAi = async ({ title, author, isbn }) => {
     apiKey: creds.apiKey,
     baseUrl: creds.baseUrl,
     model: creds.model,
+    connOpts: aiConnOpts(creds),
     googleBooksApiKey: loadBookSettings().googleBooksApiKey,
     // The book is already in the library: look it up anyway instead of answering "already exists".
     forceRefetch: true
   });
-  return data.book || data;
+  return { book: data.book || data, aiError: data.aiError || '' };
 };
 
 const lookupOnline = async ({ title, author, isbn }) => {
   const data = await postJson('/api/admin/books/library/enrich', {
     googleBooksApiKey: loadBookSettings().googleBooksApiKey || undefined,
-    items: [{ key: 'book', title: title || '', author: author || '', isbn: cleanIsbn(isbn) }]
+    items: [{ key: 'book', title: title || '', author: author || '', isbn: isValidIsbn(isbn) ? cleanIsbn(isbn) : '' }]
   });
   const result = data.results?.book;
   if (!result?.ok) throw new Error(result?.message || 'No match found online.');
   return result.book;
 };
 
-/** Returns { book, source: 'ai' | 'online' }. Throws with a readable message when nothing was found. */
+/**
+ * Returns { book, source: 'ai' | 'online', warning? }. Throws with a readable message when nothing was found.
+ * `warning` says the AI step failed, so descriptions, themes and the like are missing.
+ */
 export const lookupBookDetails = async (query) => {
   if (hasAiProvider()) {
     try {
-      return { book: await lookupWithAi(query), source: 'ai' };
+      const { book, aiError } = await lookupWithAi(query);
+      if (!aiError) return { book, source: 'ai' };
+      const warning = `The AI didn't answer (${aiError}), so descriptions, themes and audience couldn't be filled.`;
+      // Keep the catalogue details the server did find, topped up by the keyless lookup where it has more.
+      const online = await lookupOnline(query).catch(() => null);
+      return { book: online ? { ...book, ...online } : book, source: online ? 'online' : 'ai', warning };
     } catch (error) {
-      // The AI may be offline or out of quota: the keyless sources still often know the book.
+      // The AI may be offline or out of quota: the keyless sources still often know the book. Say so, though,
+      // or it looks as if the AI simply found nothing.
       try {
-        return { book: await lookupOnline(query), source: 'online' };
+        const warning = `The AI lookup failed (${error.message}), so descriptions, themes and audience couldn't be filled.`;
+        return { book: await lookupOnline(query), source: 'online', warning };
       } catch {
         throw error;
       }
@@ -102,7 +117,8 @@ export const REFRESH_FIELDS = [
   { key: 'coverUrl', label: 'Cover', from: (b) => text(b.coverUrl), kind: 'cover' },
   { key: 'description', label: 'Description', from: (b) => text(b.description), kind: 'long' },
   { key: 'whyRead', label: 'Why read it', from: (b) => text(b.whyRead), kind: 'long' },
-  { key: 'isbn', label: 'ISBN', from: (b) => cleanIsbn(b.isbn13 || b.isbn) },
+  // Never suggest an ISBN with a wrong check digit (AI-invented ones usually have one).
+  { key: 'isbn', label: 'ISBN', from: (b) => (isValidIsbn(b.isbn13 || b.isbn) ? cleanIsbn(b.isbn13 || b.isbn) : '') },
   { key: 'publisher', label: 'Publisher', from: (b) => text(b.publisher) },
   { key: 'publishedYear', label: 'Year', from: (b) => (Number(b.publishedYear) > 0 ? Number(b.publishedYear) : '') },
   {

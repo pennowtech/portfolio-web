@@ -6,7 +6,13 @@ const API = '/api/admin/books/annotations';
 const request = async (url, options) => {
   const response = await fetch(url, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) }
+    // Codespaces' tunnel can rewrite Origin; the server also accepts this header (see utils/requestSecurity.js).
+    mode: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Admin-Origin': window.location.origin,
+      ...(options?.headers || {})
+    }
   });
   const payload = await response.json().catch(() => null);
   if (!response.ok || payload?.ok === false) throw new Error(payload?.error?.message || 'Request failed.');
@@ -26,14 +32,31 @@ export const useAnnotations = (filePath, bookId = '') => {
     itemsRef.current = items;
   }, [items]);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!filePath && !bookId) return undefined;
     let cancelled = false;
     setState({ status: 'loading', fileKey: '', book: null, error: '' });
     const qs = bookId ? `bookId=${encodeURIComponent(bookId)}` : `path=${encodeURIComponent(filePath)}`;
-    request(`${API}?${qs}`)
-      .then((data) => {
+    // The database occasionally answers slowly and the request times out; that passes, so retry before giving up.
+    const load = async () => {
+      let lastError;
+      for (const wait of [0, 1500, 4000]) {
+        if (wait) await new Promise((r) => setTimeout(r, wait));
         if (cancelled) return;
+        try {
+          return await request(`${API}?${qs}`);
+        } catch (error) {
+          lastError = error;
+          // A missing book won't appear on a retry.
+          if (/could not be resolved|not found/i.test(error.message)) break;
+        }
+      }
+      throw lastError;
+    };
+    load()
+      .then((data) => {
+        if (cancelled || !data) return;
         setItems(data.annotations);
         setState({ status: 'ready', fileKey: data.fileKey, book: data.book, error: '' });
       })
@@ -41,7 +64,8 @@ export const useAnnotations = (filePath, bookId = '') => {
     return () => {
       cancelled = true;
     };
-  }, [filePath, bookId]);
+  }, [filePath, bookId, attempt]);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
 
   const create = useCallback(
     async (annotation) => {
@@ -93,7 +117,7 @@ export const useAnnotations = (filePath, bookId = '') => {
     }
   }, []);
 
-  return { ...state, items, create, update, remove, saveError, clearSaveError: () => setSaveError('') };
+  return { ...state, items, reload, create, update, remove, saveError, clearSaveError: () => setSaveError('') };
 };
 
 /** Translation / word meaning through the AI provider selected in AI Configure. */

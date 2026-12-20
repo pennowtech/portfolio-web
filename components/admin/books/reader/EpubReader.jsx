@@ -134,10 +134,17 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
   // the last page's right margin out of the scroll width, so scrolling can't reach the last page exactly.
   const measurePages = useCallback(() => {
     const doc = frameDoc();
-    if (!doc?.scrollingElement) return 1;
-    // The shift moves content out of the scroll width; add it back.
-    const width = doc.scrollingElement.scrollWidth + offsetRef.current;
-    const count = Math.max(1, Math.ceil((width - 2) / pageWidth()));
+    if (!doc?.body) return 1;
+    // Count from where the content really ends (its rightmost line or picture), undoing the shift.
+    // Scroll widths can't be trusted here: in some books the shifted element is also the scrolling one.
+    const range = doc.createRange();
+    range.selectNodeContents(doc.body);
+    let right = 0;
+    for (const rect of range.getClientRects()) if (rect.width && rect.right > right) right = rect.right;
+    // The shift actually applied right now (mid-slide it differs from the target offset).
+    const matrix = doc.defaultView.getComputedStyle(doc.body).transform;
+    const shift = matrix && matrix !== 'none' ? -new doc.defaultView.DOMMatrixReadOnly(matrix).m41 : 0;
+    const count = Math.max(1, Math.floor((right + shift - 1) / pageWidth()) + 1);
     setPageCount(count);
     return count;
   }, []);
@@ -335,6 +342,8 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
         { passive: true }
       );
       doc.addEventListener('keydown', (e) => navRef.current.key(e, atBottom()));
+      doc.addEventListener('load', () => navRef.current.relayout(), true); // images (load doesn't bubble: capture)
+      doc.fonts?.ready?.then(() => navRef.current.relayout());
       // Listeners live in this (scripted) page; the framed chapter itself runs no scripts.
       doc.addEventListener('mouseup', () => setTimeout(reportSelection, 0));
       doc.addEventListener('keyup', (e) => e.shiftKey && reportSelection());
@@ -401,7 +410,19 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
   };
   const navRef = useRef({});
   useEffect(() => {
-    navRef.current = { mode, turn, chapter, key: onKey };
+    navRef.current = {
+      mode,
+      turn,
+      chapter,
+      key: onKey,
+      // Pictures and web fonts that arrive after the first layout change the page count: lay out again, same place.
+      relayout: () => {
+        if (mode !== 'pages') return;
+        styleFrame();
+        const count = measurePages();
+        showPage(Math.round(pagePosRef.current * (count - 1)), count);
+      }
+    };
   });
   // Arrow keys also turn pages when the focus is on the reader's toolbar rather than in the book.
   useEffect(() => {
@@ -422,6 +443,19 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
         if (target === index && loadedEntry === entry) setLoadedEntry(''); // re-run drawing to focus
         if (target === index) setTimeout(() => setLoadedEntry(entry), 0);
         else go(target);
+      },
+      // Chapter name for a saved location: the nearest contents entry at or before its file
+      // (books split chapters into several files, and not every file is in the contents).
+      chapterLabel: (location) => {
+        if (!manifest || location?.format !== 'epub') return '';
+        const at = manifest.spine.indexOf(location.entry);
+        if (at < 0) return '';
+        let best = null;
+        for (const item of manifest.toc) {
+          const i = manifest.spine.indexOf(item.entry);
+          if (i >= 0 && i <= at && (!best || i >= best.i)) best = { i, label: item.label };
+        }
+        return best?.label || `Section ${at + 1}`;
       },
       clearSelection: () => frameDoc()?.getSelection()?.removeAllRanges(),
       currentLocation: () => {

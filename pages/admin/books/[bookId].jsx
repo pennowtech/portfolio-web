@@ -736,12 +736,26 @@ const BookDetailPage = ({ adminEmail }) => {
     setCloudMessage('');
     setSaveError('');
     try {
-      const res = await fetch('/api/admin/books/cloud/upload-local', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookId: book.id, filePath: book.filePath })
-      });
-      const data = await res.json().catch(() => null);
+      const send = (onDuplicate) =>
+        fetch('/api/admin/books/cloud/upload-local', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bookId: book.id, filePath: book.filePath, ...(onDuplicate ? { onDuplicate } : {}) })
+        });
+      let res = await send();
+      let data = await res.json().catch(() => null);
+      // Another book already has this one in Cloudflare: ask before uploading a second copy.
+      if (res.status === 409 && data?.code === 'DUPLICATE') {
+        const { askCloudDuplicate } = await import('@components/admin/books/CloudDuplicateDialog');
+        const { choice } = await askCloudDuplicate(data.duplicate, { fileName: book.filePath.split(/[\\/]/).pop() });
+        if (choice === 'skip') {
+          setCloudMessage('Not uploaded: another book already has this file in Cloudflare.');
+          showToast('Skipped: already in Cloudflare.');
+          return;
+        }
+        res = await send(choice);
+        data = await res.json().catch(() => null);
+      }
       if (!res.ok || !data?.ok) throw new Error(data?.message || 'Cloud upload failed.');
       setBook(data.book);
       setCloudRenameInput(data.book.cloudFileName || '');
@@ -761,6 +775,11 @@ const BookDetailPage = ({ adminEmail }) => {
     setSaveError('');
     try {
       const uploaded = await uploadBookFileToCloud(book.id, file);
+      if (!uploaded) {
+        setCloudMessage('Not uploaded: another book already has this file in Cloudflare.');
+        showToast('Skipped: already in Cloudflare.');
+        return;
+      }
       setBook(uploaded);
       setCloudRenameInput(uploaded.cloudFileName || '');
       setCloudMessage('Uploaded to Cloudflare R2.');
@@ -1650,8 +1669,8 @@ const BookDetailPage = ({ adminEmail }) => {
                 Remove book from library?
               </h3>
               <p className='text-xs leading-relaxed text-slate-600 dark:text-neutral-300'>
-                Are you sure you want to remove <strong>{book.title}</strong> from your personal library? This action
-                cannot be undone.
+                Are you sure you want to remove <strong>{book.title}</strong> from your personal library?
+                {book.cloudKey ? ' Its copy in Cloudflare is deleted too.' : ''} This action cannot be undone.
               </p>
               <div className='flex justify-end gap-2 pt-2'>
                 <button

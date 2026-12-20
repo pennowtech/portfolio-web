@@ -13,19 +13,39 @@ const postJson = async (url, body) => {
   if (!res.ok || !data?.ok) {
     const error = new Error(data?.message || `Request failed (${res.status}).`);
     error.status = res.status;
+    error.data = data;
     throw error;
   }
   return data;
 };
 
-/** Uploads one file for a book to R2 and records it on the book. Returns the updated book. */
-export const uploadBookFileToCloud = async (bookId, file) => {
+/**
+ * Asks what to do when another book already has a cloud copy of this one. The default shows a
+ * dialog; batch uploads pass their own to remember "do the same for the rest".
+ * Resolves to 'skip' | 'replace' | 'keep'.
+ */
+const defaultAskDuplicate = async (duplicate, { fileName }) => {
+  const { askCloudDuplicate } = await import('@components/admin/books/CloudDuplicateDialog');
+  return (await askCloudDuplicate(duplicate, { fileName })).choice;
+};
+
+/**
+ * Uploads one file for a book to R2 and records it on the book. Returns the updated book, or null
+ * when you chose to skip because another book already has this file in the cloud.
+ */
+export const uploadBookFileToCloud = async (bookId, file, { askDuplicate = defaultAskDuplicate } = {}) => {
   const contentType = file.type || 'application/octet-stream';
-  const presign = await postJson('/api/admin/books/cloud/presign-upload', {
-    bookId,
-    fileName: file.name,
-    contentType
-  });
+  const request = { bookId, fileName: file.name, contentType, fileSize: file.size };
+  let presign;
+  try {
+    presign = await postJson('/api/admin/books/cloud/presign-upload', request);
+  } catch (error) {
+    if (error.data?.code !== 'DUPLICATE') throw error;
+    const choice = await askDuplicate(error.data.duplicate, { fileName: file.name });
+    if (choice !== 'keep' && choice !== 'replace') return null;
+    request.onDuplicate = choice;
+    presign = await postJson('/api/admin/books/cloud/presign-upload', request);
+  }
   const put = await fetch(presign.uploadUrl, {
     method: 'PUT',
     headers: {
@@ -39,7 +59,8 @@ export const uploadBookFileToCloud = async (bookId, file) => {
     bookId,
     fileName: file.name,
     fileSize: file.size,
-    confirm: true
+    confirm: true,
+    ...(request.onDuplicate ? { onDuplicate: request.onDuplicate } : {})
   });
   return (await saveEmbeddedCoverIfMissing(confirmed.book, file)) || confirmed.book;
 };

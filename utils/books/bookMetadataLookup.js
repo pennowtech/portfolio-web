@@ -1,3 +1,5 @@
+import { toIsbn13 } from '@utils/books/isbnCheck';
+
 // Free, keyless lookups used to autofill bibliographic fields.
 // Primary source: Google Books API (https://www.googleapis.com/books/v1/volumes)
 // Secondary/fallback source: Open Library API (https://openlibrary.org & https://covers.openlibrary.org)
@@ -65,7 +67,12 @@ const searchGoogleBooks = async (query, apiKey, wantedTitle = '') => {
   }
   const data = await response.json();
   const items = Array.isArray(data.items) ? data.items : [];
-  const candidates = items.map(fromVolume).filter(Boolean);
+  // Google answers loose title searches with unrelated books (a spelling workbook for "Die Sumpfloch-Saga"):
+  // keep only results whose title shares enough words with the one asked for.
+  const candidates = items
+    .map(fromVolume)
+    .filter(Boolean)
+    .filter((candidate) => !wantedTitle || titleSimilarity(wantedTitle, candidate.title) >= MIN_TITLE_SIMILARITY);
   if (candidates.length === 0) return null;
   // Closest title first (so "Effective Modern C++" doesn't become "Effective C++"), then the most complete record.
   const score = (candidate) =>
@@ -73,9 +80,13 @@ const searchGoogleBooks = async (query, apiKey, wantedTitle = '') => {
   return candidates.reduce((best, candidate) => (score(candidate) > score(best) ? candidate : best));
 };
 
+const MIN_TITLE_SIMILARITY = 0.25;
+
 const titleWords = (text) =>
   String(text || '')
     .toLowerCase()
+    // "(German Edition)", "[Series 1]": store and series labels, not part of the title.
+    .replace(/[([][^)\]]*[)\]]/g, ' ')
     .split(':')[0]
     .replace(/c\+\+/g, 'cpp')
     .split(/[^\p{L}\p{N}]+/u)
@@ -189,12 +200,14 @@ export const lookupByIsbn = async (isbn, apiKey) => {
   let book = null;
   try {
     book = await searchGoogleBooks(`isbn:${clean}`, apiKey);
+    // Google answers an unknown ISBN with the nearest one it has (a different book): only accept an exact match.
+    const wanted = toIsbn13(clean);
+    if (book && wanted && ![book.isbn13, book.isbn].map(toIsbn13).includes(wanted)) book = null;
   } catch (err) {
-    if (err instanceof BookLookupError && err.message.includes('rate-limited')) {
-      book = await searchOpenLibrary({ isbn: clean });
-    } else {
-      throw err;
-    }
+    // Google Books often refuses keyless requests (rate limits, blocked networks): Open Library still knows most books.
+    if (!(err instanceof BookLookupError)) throw err;
+    book = await searchOpenLibrary({ isbn: clean });
+    if (!book) throw err;
   }
 
   if (!book) {
@@ -218,11 +231,9 @@ export const lookupByTitleAuthor = async (title, author, apiKey) => {
   try {
     book = await searchGoogleBooks(query, apiKey, t);
   } catch (err) {
-    if (err instanceof BookLookupError && err.message.includes('rate-limited')) {
-      book = await searchOpenLibrary({ title: t, author: a });
-    } else {
-      throw err;
-    }
+    if (!(err instanceof BookLookupError)) throw err;
+    book = await searchOpenLibrary({ title: t, author: a });
+    if (!book) throw err;
   }
 
   if (!book) {

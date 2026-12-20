@@ -3365,7 +3365,8 @@ const BooksPage = ({ adminEmail }) => {
                 </h3>
                 <p className='text-sm leading-relaxed text-slate-700 dark:text-neutral-300'>
                   This permanently removes <strong>{confirmDeleteBook.title}</strong> and{' '}
-                  {confirmDeleteBook.ids ? 'their' : 'its'} reading notes from your library records. Files on your
+                  {confirmDeleteBook.ids ? 'their' : 'its'} reading notes from your library records, and{' '}
+                  {confirmDeleteBook.ids ? 'their copies' : 'its copy'} in Cloudflare if there is one. Files on your
                   devices are not touched.
                 </p>
                 <div className='flex justify-end gap-2 pt-2'>

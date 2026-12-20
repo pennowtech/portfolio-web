@@ -92,14 +92,20 @@ export const createPresignedR2Url = ({ method = 'GET', key, expiresIn = 120, con
   return `https://${host}${canonicalUri}?${queryParams}&X-Amz-Signature=${signature}`;
 };
 
-const signedR2Request = async ({ method, key, extraHeaders = {} }) => {
+const signedR2Request = async ({ method, key, extraHeaders = {}, query = {} }) => {
   const { accountId, accessKeyId, secretAccessKey, bucket } = getR2Config();
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
     throw new Error('Cloudflare R2 is not configured.');
   }
 
   const host = `${accountId}.r2.cloudflarestorage.com`;
-  const canonicalUri = `/${encodeRfc3986(bucket)}/${encodePath(key)}`;
+  const canonicalUri = key ? `/${encodeRfc3986(bucket)}/${encodePath(key)}` : `/${encodeRfc3986(bucket)}`;
+  const canonicalQuery = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => [encodeRfc3986(k), encodeRfc3986(String(v))])
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([k, v]) => `${k}=${v}`)
+    .join('&');
   const { amzDate, dateStamp } = formatAmzDates();
   const payloadHash = sha256Hex('');
   const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
@@ -115,7 +121,9 @@ const signedR2Request = async ({ method, key, extraHeaders = {} }) => {
   const canonicalHeaders = sortedKeys.map((k) => `${k}:${allHeaders[k]}\n`).join('');
   const signedHeaders = sortedKeys.join(';');
 
-  const canonicalRequest = [method, canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+  const canonicalRequest = [method, canonicalUri, canonicalQuery, canonicalHeaders, signedHeaders, payloadHash].join(
+    '\n'
+  );
   const stringToSign = ['AWS4-HMAC-SHA256', amzDate, credentialScope, sha256Hex(canonicalRequest)].join('\n');
   const signature = createHmac('sha256', signingKey(secretAccessKey, dateStamp)).update(stringToSign).digest('hex');
 
@@ -123,7 +131,10 @@ const signedR2Request = async ({ method, key, extraHeaders = {} }) => {
   const fetchHeaders = { ...allHeaders, Authorization: authHeader };
   delete fetchHeaders.host;
 
-  const res = await fetch(`https://${host}${canonicalUri}`, { method, headers: fetchHeaders });
+  const res = await fetch(`https://${host}${canonicalUri}${canonicalQuery ? `?${canonicalQuery}` : ''}`, {
+    method,
+    headers: fetchHeaders
+  });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
     throw new Error(`R2 ${method} failed (${res.status}): ${body.slice(0, 200)}`);
@@ -142,8 +153,42 @@ export const renameR2Object = async ({ sourceKey, destKey }) => {
   await signedR2Request({ method: 'DELETE', key: sourceKey });
 };
 
-export const deleteR2Object = async ({ key }) => {
+export const deleteR2Object = async ({ key } = {}) => {
+  // Without a key the request would target the bucket itself.
+  if (typeof key !== 'string' || !key.trim()) throw new Error('deleteR2Object needs an object key.');
   await signedR2Request({ method: 'DELETE', key });
+};
+
+const xmlText = (xml, tag) => [...xml.matchAll(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, 'g'))].map((m) => m[1]);
+const unescapeXml = (s) =>
+  s
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/** Every object under a prefix: [{ key, size, lastModified }] (ListObjectsV2, 1000 per page). */
+export const listR2Objects = async ({ prefix = '' } = {}) => {
+  const objects = [];
+  let token = '';
+  for (let page = 0; page < 50; page++) {
+    const res = await signedR2Request({
+      method: 'GET',
+      key: '',
+      query: { 'list-type': '2', prefix, 'continuation-token': token }
+    });
+    const xml = await res.text();
+    for (const block of xmlText(xml, 'Contents'))
+      objects.push({
+        key: unescapeXml(xmlText(block, 'Key')[0] || ''),
+        size: Number(xmlText(block, 'Size')[0] || 0),
+        lastModified: xmlText(block, 'LastModified')[0] || ''
+      });
+    token = unescapeXml(xmlText(xml, 'NextContinuationToken')[0] || '');
+    if (!token) break;
+  }
+  return objects;
 };
 
 export const isCodespaceTransferEnabled = () =>

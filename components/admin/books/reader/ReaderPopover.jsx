@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiTrash2, FiX } from 'react-icons/fi';
 import { LuLanguages, LuBookA, LuHighlighter } from 'react-icons/lu';
 import { HIGHLIGHT_COLORS } from '@utils/books/reader/useAnnotations';
+import { formatDuration } from '@utils/books/useElapsed';
 
 const iconButton =
   'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -221,6 +222,7 @@ export const AnnotationCard = ({
   rect,
   targetLanguage,
   busy,
+  tookMs,
   startEditing,
   unsaved = false,
   onSave,
@@ -244,6 +246,11 @@ export const AnnotationCard = ({
             {KIND_TITLES[a.kind]}
             {ai.provider && (
               <span className='font-normal normal-case tracking-normal text-slate-400'>· {ai.provider}</span>
+            )}
+            {tookMs > 0 && (
+              <span className='font-normal normal-case tracking-normal tabular-nums text-slate-400'>
+                · {formatDuration(tookMs)}
+              </span>
             )}
           </div>
           <button

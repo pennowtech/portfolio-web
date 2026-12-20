@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { getServerSession } from 'next-auth/next';
@@ -56,9 +56,34 @@ export default function StudyReadPage() {
     };
   }, [bookId]);
 
+  // Tracks whichever chapter section is most visible, so "what's this
+  // chapter about" grounds on wherever the user has scrolled to -- read
+  // fresh at send time via the ref, not state, so scrolling never
+  // re-renders the page.
+  const currentChapterRef = useRef(null);
+  useEffect(() => {
+    if (!chapters.length) return undefined;
+    const titleById = new Map(chapters.map((c, i) => [`chapter-${c.id}`, `Chapter ${i + 1}: ${c.title}`]));
+    const sections = [...titleById.keys()].map((id) => document.getElementById(id)).filter(Boolean);
+    if (!sections.length) return undefined;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const mostVisible = entries
+          .filter((e) => e.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (mostVisible) currentChapterRef.current = titleById.get(mostVisible.target.id) || null;
+      },
+      { rootMargin: '-80px 0px -60% 0px', threshold: [0, 0.25, 0.5, 0.75, 1] }
+    );
+    sections.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [chapters]);
+  const getReadingPosition = useCallback(() => currentChapterRef.current, []);
+
   return (
     <BookAiProvider
       focusedBook={book}
+      getReadingPosition={getReadingPosition}
       onSaveMessage={(content) => {
         setSaveDraftContent(content);
         setSaveModalOpen(true);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Head from 'next/head';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
@@ -7,6 +7,7 @@ import { getServerSession } from 'next-auth/next';
 import {
   FiAlertTriangle,
   FiArrowLeft,
+  FiChevronsUp,
   FiCloud,
   FiDownload,
   FiExternalLink,
@@ -32,6 +33,7 @@ import { fetchBook } from '@utils/books/bookApi';
 import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
 import BookAiPanel from '@components/admin/books/ai/BookAiPanel';
 import ReaderAiModelControl from '@components/admin/books/reader/ReaderAiModelControl';
+import { Elapsed, formatDuration, nowMs } from '@utils/books/useElapsed';
 
 // pdf.js is browser-only and large: load it only when a PDF is opened.
 const PdfReader = dynamic(() => import('@components/admin/books/reader/PdfReader'), {
@@ -74,6 +76,17 @@ const BookReaderPage = () => {
   // popover: { view: 'menu'|'annotate'|'loading'|'error'|'annotation'|'pageNote', rect, ... }
   const [popover, setPopover] = useState(null);
   const [notebookOpen, setNotebookOpen] = useState(true);
+  // The top bar can be hidden for more reading room; remembered per browser.
+  const [barHidden, setBarHidden] = useState(false);
+  useEffect(() => setBarHidden(localStorage.getItem('sb_books_reader_bar_hidden') === '1'), []);
+  const showBarRef = useRef(null);
+  const hideBarRef = useRef(null);
+  const toggleBar = (hidden) => {
+    setBarHidden(hidden);
+    localStorage.setItem('sb_books_reader_bar_hidden', hidden ? '1' : '0');
+    // Keep keyboard focus on the control that brings the bar back (or on the one that hides it).
+    requestAnimationFrame(() => (hidden ? showBarRef : hideBarRef).current?.focus());
+  };
   // On phones and small tablets the notebook would cover the book: start with it closed there.
   useEffect(() => {
     if (window.matchMedia('(max-width: 1023px)').matches) setNotebookOpen(false);
@@ -85,24 +98,25 @@ const BookReaderPage = () => {
   const store = useAnnotations(filePath, queryBookId);
   const { items, create, update, remove } = store;
 
-  // Grounds the "Ask AI" panel's new chats in this book (title, dossier,
-  // tool access) when the link carries a bookId, same as the book detail
-  // and shelf pages already do -- a path-only legacy link just gets the
-  // generic whole-library assistant instead.
+  // Grounds the "Ask AI" panel's chats in this book (title, dossier, tool access), like the book
+  // detail and shelf pages. Links by file path (?path=…, e.g. picked:// files) name no book, so use the
+  // library book the reader matched to the file; without this the assistant answered about the
+  // whole library (and so about some other book).
+  const aiBookId = queryBookId || store.book?.id || cloudSource.bookId || '';
   const [focusedBook, setFocusedBook] = useState(null);
   useEffect(() => {
-    if (!queryBookId) {
+    if (!aiBookId) {
       setFocusedBook(null);
       return undefined;
     }
     let cancelled = false;
-    fetchBook(queryBookId)
+    fetchBook(aiBookId)
       .then((b) => !cancelled && setFocusedBook(b))
       .catch(() => !cancelled && setFocusedBook(null));
     return () => {
       cancelled = true;
     };
-  }, [queryBookId]);
+  }, [aiBookId]);
 
   useEffect(() => {
     if (!queryBookId && !filePath) return undefined;
@@ -210,7 +224,8 @@ const BookReaderPage = () => {
   const askAi = async (kind, sel, { existing = null, refresh = false } = {}) => {
     const rect = sel?.rect || popover?.rect;
     setAiBusy(true);
-    if (!existing && !refresh) setPopover({ view: 'loading', rect, mode: kind });
+    const t0 = nowMs();
+    if (!existing && !refresh) setPopover({ view: 'loading', rect, mode: kind, startedAt: t0 });
     try {
       const result = await requestLanguageHelp({
         mode: kind === 'word' ? 'word' : 'translate',
@@ -224,9 +239,15 @@ const BookReaderPage = () => {
         return;
       }
       resultCacheRef.current.set(cacheKey(kind, sel, targetLanguage), ai);
-      setPopover({ view: 'result', kind, sel, ai, rect });
+      setPopover({ view: 'result', kind, sel, ai, rect, tookMs: nowMs() - t0 });
     } catch (error) {
-      setPopover({ view: 'error', rect, message: error.message, retry: () => askAi(kind, sel, { existing }) });
+      setPopover({
+        view: 'error',
+        rect,
+        message: error.message,
+        tookMs: nowMs() - t0,
+        retry: () => askAi(kind, sel, { existing })
+      });
     } finally {
       setAiBusy(false);
     }
@@ -318,7 +339,11 @@ const BookReaderPage = () => {
     if (!file || !cloudSource.bookId) return;
     setPickedUpload({ busy: true, error: '' });
     try {
-      await uploadBookFileToCloud(cloudSource.bookId, file);
+      const uploaded = await uploadBookFileToCloud(cloudSource.bookId, file);
+      if (!uploaded) {
+        setPickedUpload({ busy: false, error: 'Skipped: another book already has this file in Cloudflare.' });
+        return;
+      }
       setPickedUpload({ busy: false, error: '' });
       setCloudVersion((n) => n + 1);
     } catch (error) {
@@ -363,14 +388,35 @@ const BookReaderPage = () => {
   const bookTitle = store.book?.title || effectiveName;
   const ready = store.status === 'ready';
 
+  // Read fresh at send time (not stored in state) so it always reflects
+  // wherever the reader has scrolled/paged to by the moment the user
+  // actually asks, not wherever they were when the chat was opened.
+  const getReadingPosition = useCallback(() => readerRef.current?.currentLocation?.()?.label || null, []);
+
   return (
-    <BookAiProvider focusedBook={focusedBook}>
+    <BookAiProvider focusedBook={focusedBook} getReadingPosition={getReadingPosition}>
       <div className='flex h-screen flex-col bg-white text-slate-900 dark:bg-slate-950 dark:text-slate-100'>
         <Head>
           <title>{bookTitle ? `${bookTitle} | Reader` : 'Reader'}</title>
           <meta name='robots' content='noindex, nofollow' />
         </Head>
-        <header className='flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 dark:border-slate-800'>
+        {barHidden && (
+          // A slim strip with a handle: brings the bar back without covering the book's own toolbar.
+          <button
+            ref={showBarRef}
+            type='button'
+            onClick={() => toggleBar(false)}
+            aria-label='Show top bar'
+            title='Show top bar'
+            className='group flex h-3.5 w-full shrink-0 items-center justify-center border-b border-slate-200 bg-slate-50 hover:bg-amber-50 focus-visible:bg-amber-50 focus-visible:outline-none dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800'
+          >
+            <span className='h-1 w-10 rounded-full bg-slate-300 transition group-hover:w-14 group-hover:bg-amber-500 group-focus-visible:w-14 group-focus-visible:bg-amber-500 dark:bg-slate-600' />
+          </button>
+        )}
+        <header
+          hidden={barHidden}
+          className='flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2 dark:border-slate-800'
+        >
           <Link href='/admin/books' className={buttonClass}>
             <FiArrowLeft /> Library
           </Link>
@@ -458,6 +504,16 @@ const BookReaderPage = () => {
               </a>
             </>
           )}
+          <button
+            ref={hideBarRef}
+            type='button'
+            className={buttonClass}
+            onClick={() => toggleBar(true)}
+            aria-label='Hide top bar'
+            title='Hide top bar for more reading room'
+          >
+            <FiChevronsUp />
+          </button>
         </header>
 
         {annotatable && (store.status === 'error' || store.saveError) && (
@@ -471,7 +527,11 @@ const BookReaderPage = () => {
                 ? `Notes and highlights are unavailable: ${store.error}`
                 : `Not saved: ${store.saveError}`}
             </span>
-            {store.saveError && (
+            {store.status === 'error' ? (
+              <button type='button' className='shrink-0 font-semibold underline' onClick={store.reload}>
+                Try again
+              </button>
+            ) : (
               <button type='button' className='underline' onClick={store.clearSaveError}>
                 Dismiss
               </button>
@@ -565,6 +625,9 @@ const BookReaderPage = () => {
             <NotebookPanel
               annotations={items}
               title={bookTitle}
+              describeLocation={(location) =>
+                location?.format === 'pdf' ? `Page ${location.page}` : readerRef.current?.chapterLabel?.(location) || ''
+              }
               onGoTo={goTo}
               onUpdate={update}
               onDelete={remove}
@@ -620,13 +683,21 @@ const BookReaderPage = () => {
             <p className='flex items-center gap-2 p-4 text-sm text-slate-600 dark:text-slate-300'>
               <FiRefreshCw className='animate-spin' />
               {popover.mode === 'word' ? 'Looking up the meaning…' : `Translating into ${targetLanguage}…`}
+              <span className='ml-auto tabular-nums text-slate-500 dark:text-slate-400'>
+                <Elapsed startedAt={popover.startedAt} />
+              </span>
             </p>
           </Floating>
         )}
         {popover?.view === 'error' && (
           <Floating rect={popover.rect} width={360} onClose={closePopover} label='Error'>
             <div className='space-y-2 p-4 text-sm'>
-              <p className='text-rose-600'>{popover.message}</p>
+              <p className='text-rose-600'>
+                {popover.message}
+                {popover.tookMs > 0 && (
+                  <span className='tabular-nums opacity-80'> (after {formatDuration(popover.tookMs)})</span>
+                )}
+              </p>
               <div className='flex justify-end gap-2'>
                 {popover.retry && (
                   <button type='button' className={buttonClass} onClick={popover.retry}>
@@ -647,6 +718,7 @@ const BookReaderPage = () => {
             rect={popover.rect}
             targetLanguage={targetLanguage}
             busy={aiBusy}
+            tookMs={popover.tookMs}
             unsaved
             onSave={saveResult}
             onRefresh={() => askAi(popover.kind, popover.sel, { refresh: true })}

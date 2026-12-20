@@ -8,13 +8,16 @@ import {
   isR2Configured,
   sanitizeCloudFileName
 } from '@utils/books/cloudR2';
+import { findCloudDuplicate, removeCloudCopy, removeReplacedObject } from '@utils/books/cloudDuplicates';
 
 const schema = z.object({
   bookId: z.string().trim().min(1),
   fileName: z.string().trim().min(1).max(300),
   contentType: z.string().trim().max(120).optional(),
   fileSize: z.number().int().nonnegative().optional(),
-  confirm: z.boolean().optional()
+  confirm: z.boolean().optional(),
+  // What to do when another book already has a cloud copy of this one. Unset: ask (409 DUPLICATE).
+  onDuplicate: z.enum(['keep', 'replace']).optional()
 });
 
 export default async function handler(req, res) {
@@ -39,7 +42,7 @@ export default async function handler(req, res) {
   if (!parsed.success) return res.status(400).json({ ok: false, message: 'Invalid upload request.' });
 
   try {
-    const { bookId, fileName, contentType = 'application/octet-stream', fileSize, confirm } = parsed.data;
+    const { bookId, fileName, contentType = 'application/octet-stream', fileSize, confirm, onDuplicate } = parsed.data;
     const book = await findBook(bookId);
     if (!book) return res.status(404).json({ ok: false, message: 'Book not found.' });
 
@@ -47,6 +50,12 @@ export default async function handler(req, res) {
     const cloudKey = buildBookCloudKey(bookId, cleanName);
 
     if (confirm) {
+      // The file is in place: now remove the copies it replaces.
+      if (onDuplicate === 'replace') {
+        const duplicate = await findCloudDuplicate(book, { fileName, fileSize });
+        if (duplicate) await removeCloudCopy(duplicate.bookId);
+      }
+      await removeReplacedObject(book, cloudKey);
       const updated = await patchBook(bookId, {
         cloudKey,
         cloudFileName: cleanName,
@@ -55,6 +64,17 @@ export default async function handler(req, res) {
         cloudUploadedAt: new Date().toISOString()
       });
       return res.status(200).json({ ok: true, book: updated });
+    }
+
+    if (!onDuplicate) {
+      const duplicate = await findCloudDuplicate(book, { fileName, fileSize });
+      if (duplicate)
+        return res.status(409).json({
+          ok: false,
+          code: 'DUPLICATE',
+          message: `“${duplicate.title}” is already in Cloudflare.`,
+          duplicate
+        });
     }
 
     const uploadUrl = createPresignedR2Url({

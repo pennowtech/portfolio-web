@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { FiDownload, FiEdit3, FiSearch, FiTrash2, FiX } from 'react-icons/fi';
 import { HIGHLIGHT_COLORS, KIND_UNDERLINE } from '@utils/books/reader/useAnnotations';
+import { EXPORT_KINDS, exportNotebook } from '@utils/books/reader/notebookExport';
 import { NoteEditor } from './ReaderPopover';
 
 const TABS = [
@@ -29,48 +30,121 @@ const compare = (a, b) => {
   return x2 - y2;
 };
 
-const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
-
-const exportVocabulary = (words, title) => {
-  const header = [
-    'Word',
-    'Part of speech',
-    'Meaning in context',
-    'Translation',
-    'Other meanings',
-    'Synonyms',
-    'Example',
-    'Context',
-    'Location'
-  ];
-  const rows = words.map((a) => [
-    a.ai.word || a.quote,
-    a.ai.partOfSpeech,
-    a.ai.contextMeaning,
-    a.ai.contextTranslation,
-    (a.ai.otherMeanings || []).map((m) => `${m.meaning}${m.translation ? ` (${m.translation})` : ''}`).join('; '),
-    (a.ai.synonyms || []).join(', '),
-    a.ai.example,
-    a.ai.context,
-    locationLabel(a.location)
-  ]);
-  const csv = [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([`﻿${csv}`], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${(title || 'book').replace(/[^\w-]+/g, '_')}_vocabulary.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-};
-
 const summary = (a) => {
   if (a.kind === 'word') return [a.ai.contextTranslation, a.ai.contextMeaning].filter(Boolean).join(' — ');
   if (a.kind === 'translation') return a.ai.translation;
   return '';
 };
 
-const NotebookPanel = ({ annotations, title, onGoTo, onUpdate, onDelete, onClose }) => {
+// Choose what to export (any mix of words, translations, notes, highlights) and the format.
+const ExportPanel = ({ annotations, counts, title, describeLocation, onClose }) => {
+  const uid = useId();
+  const available = EXPORT_KINDS.filter((k) => counts[k.id] > 0);
+  const [chosen, setChosen] = useState(() => new Set(available.map((k) => k.id)));
+  const [format, setFormat] = useState('xlsx');
+  const [status, setStatus] = useState('');
+  const allChosen = available.length > 0 && available.every((k) => chosen.has(k.id));
+  const toggle = (id) =>
+    setChosen((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const run = async () => {
+    const files = await exportNotebook({
+      annotations,
+      kinds: [...chosen],
+      format,
+      title,
+      where: (a) => describeLocation?.(a.location) || locationLabel(a.location)
+    });
+    setStatus(
+      files ? `Downloaded ${files === 1 ? '1 file' : `${files} files`}.` : 'Nothing to export for that choice.'
+    );
+  };
+  return (
+    <div className='space-y-3 border-b border-slate-200 bg-white px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900'>
+      <fieldset>
+        <legend className='mb-1.5 font-semibold text-slate-700 dark:text-slate-200'>Export</legend>
+        <label className='flex min-h-7 items-center gap-2 font-semibold'>
+          <input
+            type='checkbox'
+            checked={allChosen}
+            disabled={!available.length}
+            onChange={() => setChosen(new Set(allChosen ? [] : available.map((k) => k.id)))}
+            className='size-4 accent-amber-600'
+          />
+          Everything
+        </label>
+        <div className='grid grid-cols-2 gap-x-3 pl-6'>
+          {EXPORT_KINDS.map((k) => (
+            <label
+              key={k.id}
+              className={`flex min-h-7 items-center gap-2 ${counts[k.id] ? '' : 'text-slate-400 dark:text-slate-600'}`}
+            >
+              <input
+                type='checkbox'
+                checked={chosen.has(k.id)}
+                disabled={!counts[k.id]}
+                onChange={() => toggle(k.id)}
+                className='size-4 accent-amber-600'
+              />
+              {k.label} <span className='opacity-60'>{counts[k.id] || 0}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend className='mb-1.5 font-semibold text-slate-700 dark:text-slate-200'>Format</legend>
+        {[
+          ['xlsx', 'Excel workbook', 'one tab per type'],
+          ['csv', 'CSV', 'one file per type']
+        ].map(([id, label, help]) => (
+          <label key={id} className='flex min-h-7 items-center gap-2'>
+            <input
+              type='radio'
+              name={`${uid}-format`}
+              checked={format === id}
+              onChange={() => setFormat(id)}
+              className='size-4 accent-amber-600'
+            />
+            {label} <span className='text-slate-500 dark:text-slate-400'>({help})</span>
+          </label>
+        ))}
+      </fieldset>
+      <p className='text-slate-500 dark:text-slate-400'>
+        Words get separate columns for the sentence in the book and an example sentence.
+      </p>
+      <div className='flex items-center justify-between gap-2'>
+        <span aria-live='polite' className='text-slate-600 dark:text-slate-300'>
+          {status}
+        </span>
+        <div className='flex gap-1'>
+          <button
+            type='button'
+            onClick={onClose}
+            className='h-8 rounded-lg px-2.5 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800'
+          >
+            Close
+          </button>
+          <button
+            type='button'
+            onClick={run}
+            disabled={!chosen.size}
+            className='inline-flex h-8 items-center gap-1 rounded-lg bg-amber-500 px-3 font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-50'
+          >
+            <FiDownload className='size-3.5' /> Download
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const NotebookPanel = ({ annotations, title, describeLocation, onGoTo, onUpdate, onDelete, onClose }) => {
   const [tab, setTab] = useState('all');
+  const [exportOpen, setExportOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [editingId, setEditingId] = useState(null);
 
@@ -96,12 +170,13 @@ const NotebookPanel = ({ annotations, title, onGoTo, onUpdate, onDelete, onClose
       <div className='flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800'>
         <h2 className='text-sm font-bold'>Notebook</h2>
         <div className='flex items-center gap-1'>
-          {tab === 'word' && counts.word > 0 && (
+          {annotations.length > 0 && (
             <button
               type='button'
-              onClick={() => exportVocabulary(visible, title)}
-              className='inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-800'
-              title='Download your looked-up words as a spreadsheet (CSV)'
+              onClick={() => setExportOpen((v) => !v)}
+              aria-expanded={exportOpen}
+              className={`inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-slate-800 ${exportOpen ? 'bg-slate-200 dark:bg-slate-800' : ''}`}
+              title='Download words, translations, notes or highlights as Excel or CSV'
             >
               <FiDownload className='size-3.5' /> Export
             </button>
@@ -116,6 +191,15 @@ const NotebookPanel = ({ annotations, title, onGoTo, onUpdate, onDelete, onClose
           </button>
         </div>
       </div>
+      {exportOpen && (
+        <ExportPanel
+          annotations={annotations}
+          counts={counts}
+          title={title}
+          describeLocation={describeLocation}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
       <div className='space-y-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
         <div className='flex flex-wrap gap-1'>
           {TABS.map(([id, label]) => (

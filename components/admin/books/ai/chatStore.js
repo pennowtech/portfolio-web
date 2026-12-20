@@ -127,7 +127,7 @@ export const stopChat = (id) => {
   const controller = controllers.get(id);
   if (controller) controller.abort();
   controllers.delete(id);
-  patchChat(id, (chat) => (chat.status === 'running' ? { status: 'idle' } : {}));
+  patchChat(id, (chat) => (chat.status === 'running' ? { status: 'idle', runStartedAt: 0 } : {}));
 };
 
 const titleFromText = (text) =>
@@ -141,16 +141,21 @@ const buildUserContent = (text, textFiles) => {
   return `${text}${attached}`;
 };
 
+// How long the current request has been running (local models can take minutes); shown with each answer.
+const tookSince = (chat) => (chat?.runStartedAt ? Date.now() - chat.runStartedAt : undefined);
+
 // Reads the streamed ndjson response, updating the chat in localStorage (and
 // notifying subscribers) as each event arrives.
 const consumeStream = async (chatId, response) => {
   const contentType = response.headers.get('content-type') || '';
   if (!response.ok || !contentType.includes('ndjson')) {
     const payload = await response.json().catch(() => null);
-    patchChat(chatId, {
+    patchChat(chatId, (chat) => ({
       status: 'error',
-      error: payload?.error?.message || `Request failed (HTTP ${response.status}).`
-    });
+      error: payload?.error?.message || `Request failed (HTTP ${response.status}).`,
+      errorTookMs: tookSince(chat),
+      runStartedAt: 0
+    }));
     return;
   }
 
@@ -198,7 +203,8 @@ const consumeStream = async (chatId, response) => {
       return;
     }
     if (event.type === 'needs-approval') {
-      patchChat(chatId, { status: 'needs-approval', retry: null, pendingCalls: event.pendingCalls });
+      // Waiting for you isn't the model's time: the clock restarts when the run resumes.
+      patchChat(chatId, { status: 'needs-approval', retry: null, pendingCalls: event.pendingCalls, runStartedAt: 0 });
       return;
     }
     if (event.type === 'done') {
@@ -207,12 +213,19 @@ const consumeStream = async (chatId, response) => {
         retry: null,
         pendingCalls: [],
         changesApplied: [...chat.changesApplied, ...(event.changesApplied || [])],
-        messages: [...chat.messages, { role: 'assistant', content: event.text }]
+        messages: [...chat.messages, { role: 'assistant', content: event.text, tookMs: tookSince(chat) }],
+        runStartedAt: 0
       }));
       return;
     }
     if (event.type === 'error') {
-      patchChat(chatId, { status: 'error', retry: null, error: event.message });
+      patchChat(chatId, (chat) => ({
+        status: 'error',
+        retry: null,
+        error: event.message,
+        errorTookMs: tookSince(chat),
+        runStartedAt: 0
+      }));
     }
   };
 
@@ -236,7 +249,7 @@ const consumeStream = async (chatId, response) => {
 const runRequest = async (chatId, payload) => {
   const controller = new AbortController();
   controllers.set(chatId, controller);
-  patchChat(chatId, { status: 'running', error: null, retry: null });
+  patchChat(chatId, { status: 'running', error: null, retry: null, runStartedAt: Date.now(), errorTookMs: undefined });
   try {
     const response = await fetch('/api/admin/books/ai-chat', {
       method: 'POST',
@@ -247,7 +260,12 @@ const runRequest = async (chatId, payload) => {
     await consumeStream(chatId, response);
   } catch (error) {
     if (error.name !== 'AbortError') {
-      patchChat(chatId, { status: 'error', error: error.message || 'Could not reach the server.' });
+      patchChat(chatId, (chat) => ({
+        status: 'error',
+        error: error.message || 'Could not reach the server.',
+        errorTookMs: tookSince(chat),
+        runStartedAt: 0
+      }));
     }
   } finally {
     controllers.delete(chatId);
@@ -260,8 +278,12 @@ const assistantAndToolMessagesOnly = (messages) =>
   );
 
 // Sends a new user turn in an existing chat. `images` are data: URLs,
-// `textFiles` are [{name, text}] already read client-side.
-export const sendMessage = async (chatId, { text, images = [], textFiles = [] }) => {
+// `textFiles` are [{name, text}] already read client-side. `readingPosition`
+// is a short label (e.g. "Chapter 4: ..." or "Page 112") read fresh from the
+// reader page at send time -- so "what's happening in this chapter" grounds
+// on wherever the user actually is, not wherever they were when the chat
+// was first opened.
+export const sendMessage = async (chatId, { text, images = [], textFiles = [], readingPosition = null }) => {
   const chat = getChat(chatId);
   if (!chat) return;
   const userMessage = { role: 'user', content: buildUserContent(text, textFiles) };
@@ -275,6 +297,7 @@ export const sendMessage = async (chatId, { text, images = [], textFiles = [] })
   const creds = credsForChat(chat, config);
   await runRequest(chatId, {
     bookId: chat.bookId,
+    readingPosition,
     messages: assistantAndToolMessagesOnly(nextMessages),
     imageDataUrls: images,
     provider: creds.provider,
@@ -297,13 +320,14 @@ export const sendMessage = async (chatId, { text, images = [], textFiles = [] })
 };
 
 // Approves/rejects the chat's current pendingCalls and resumes the loop.
-export const resolvePendingCalls = async (chatId, resolutions) => {
+export const resolvePendingCalls = async (chatId, resolutions, { readingPosition = null } = {}) => {
   const chat = getChat(chatId);
   if (!chat) return;
   const config = loadAiConfig();
   const creds = credsForChat(chat, config);
   await runRequest(chatId, {
     bookId: chat.bookId,
+    readingPosition,
     messages: assistantAndToolMessagesOnly(chat.messages),
     provider: creds.provider,
     apiKey: creds.apiKey,
