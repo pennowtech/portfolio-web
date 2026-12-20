@@ -106,7 +106,12 @@ const titleCase = (text) =>
 export const parseFileName = (fileName) => {
   const rawName = String(fileName)
     .replace(/^.*[\\/]/, '')
-    .replace(/\.[^.]+$/, '');
+    .replace(/(?:\.(?:pdf|epub|mobi|azw3?|kfx|djvu|fb2|cbz|txt))+$/i, '') // "Book.pdf.pdf" from phone downloads
+    .replace(/\.[^.\s]{1,5}$/, '')
+    // Download-site tags without brackets: "_OceanofPDF.com_Title", "Title (z-lib.org)" is handled by NOISE.
+    .replace(/^[\s_-]*(?:OceanofPDF\.com|dokumen\.pub|pdfdrive\.com|ebook3000\.com)[\s_-]*/i, '')
+    // Trailing upload IDs / timestamps: "Docker_Notes__1732567871".
+    .replace(/[\s_-]+\d{8,}$/, '');
   // "rust_book", "modern-cpp-programming-cookbook-3rd": separators instead of spaces.
   const machineName = !/\s/.test(rawName.replace(/_(?:B0[0-9A-Z]{8}).*$/i, ''));
   let base = rawName
@@ -115,6 +120,8 @@ export const parseFileName = (fileName) => {
     .replace(/(?<![A-Za-z0-9])([CcFf])__(?![A-Za-z0-9])/g, '$1++') // "C__" is how "C++" survives many downloads
     .replace(/[_]+/g, ' ');
   if (machineName) base = base.replace(/(?<=[A-Za-z0-9+])-(?=[A-Za-z0-9])/g, ' ');
+  // "SystemDesign" -> "System Design": exactly two joined words, so "ByteByteGo" or "McGraw" stay intact.
+  if (machineName) base = base.replace(/\b([A-Z][a-z]{2,})([A-Z][a-z]{2,})\b/g, '$1 $2');
   base = base
     .replace(/\bcpp\b/gi, 'C++')
     .replace(/\bcsharp\b/gi, 'C#')

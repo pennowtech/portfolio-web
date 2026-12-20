@@ -1,33 +1,33 @@
-import React, { useState } from 'react';
+// Quick add: a book (AI lookup -> review -> save, or manual entry), a batch import, or an issue.
+// Opened from the books page ("Add Book", `n`) and from the admin header's Quick Add menu.
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/router';
 import {
   FiX,
   FiBookOpen,
-  FiTrello,
   FiEdit3,
   FiCheck,
   FiCamera,
   FiHash,
   FiSearch,
+  FiArrowLeft,
   FiArrowRight,
   FiRotateCw,
-  FiGlobe,
   FiUploadCloud,
-  FiExternalLink,
-  FiBookmark,
-  FiCheckCircle,
   FiCode,
   FiCopy,
-  FiLayers
+  FiAlertTriangle,
+  FiStar,
+  FiExternalLink
 } from 'react-icons/fi';
-import { LuSparkles } from 'react-icons/lu';
 import { getBookCoverSrc, BOOK_SHELVES } from '@utils/books/bookService';
 import { createPersistedBook, updatePersistedBook } from '@utils/books/bookApi';
 import { loadAiConfig, getActiveProviderCreds } from '@utils/admin/aiConfigStore';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
 import BatchImportStudio from './books/BatchImportStudio';
 import WhyReadContent from './books/WhyReadContent';
-import AIModelBadge from './AIModelBadge';
+import { useActiveAiModel } from './AIModelBadge';
 import MarkdownEditor from '@components/issueboard/MarkdownEditor';
 
 const renderHighlightedJson = (obj) => {
@@ -37,18 +37,12 @@ const renderHighlightedJson = (obj) => {
   return escaped.replace(
     /("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
     (match) => {
-      let cls = 'text-amber-700 dark:text-amber-400 font-medium';
-      if (/^"/.test(match)) {
-        if (/:$/.test(match)) {
-          cls = 'text-indigo-700 dark:text-indigo-300 font-bold';
-        } else {
-          cls = 'text-emerald-800 dark:text-emerald-300';
-        }
-      } else if (/true|false/.test(match)) {
-        cls = 'text-purple-700 dark:text-purple-300 font-semibold';
-      } else if (/null/.test(match)) {
-        cls = 'text-rose-600 dark:text-rose-400 italic font-semibold';
-      }
+      let cls = 'text-amber-800 dark:text-amber-300';
+      if (/^"/.test(match))
+        cls = /:$/.test(match)
+          ? 'text-slate-900 font-semibold dark:text-white'
+          : 'text-emerald-800 dark:text-emerald-300';
+      else if (/true|false|null/.test(match)) cls = 'text-rose-700 dark:text-rose-300';
       return `<span class="${cls}">${match}</span>`;
     }
   );
@@ -66,61 +60,96 @@ const cleanIsbn = (str) =>
     .replace(/[^0-9X]/gi, '')
     .toUpperCase();
 
+/** "Thinking in Systems by Donella Meadows" -> { title, author } */
+const parseTitleAuthor = (text) => {
+  const value = String(text || '').trim();
+  if (!/\s+by\s+/i.test(value)) return { title: value, author: '' };
+  const parts = value.split(/\s+by\s+/i);
+  return { title: parts[0].trim(), author: parts.slice(1).join(' by ').trim() };
+};
+
+/**
+ * Library match for a lookup. `strength` decides what the owner may do next:
+ * 'isbn' = this exact edition (no "add anyway"); 'title' = same title (maybe another edition);
+ * 'similar' = one title contains the other (a possible match, never a hard block).
+ */
 const findBookInList = (books, { title, author, isbn }) => {
   if (!Array.isArray(books) || !books.length) return null;
   const targetIsbn = cleanIsbn(isbn);
   if (targetIsbn && targetIsbn.length >= 9) {
-    const match = books.find((b) => {
-      const bIsbn = cleanIsbn(b.isbn || b.isbn13);
-      return bIsbn && bIsbn === targetIsbn;
-    });
-    if (match) return match;
+    const match = books.find((b) => cleanIsbn(b.isbn || b.isbn13) === targetIsbn);
+    if (match) return { book: match, strength: 'isbn' };
   }
-
   const targetTitle = cleanForMatching(title);
   const targetAuthor = cleanForMatching(author);
-
-  if (targetTitle) {
-    const exactMatch = books.find((b) => cleanForMatching(b.title) === targetTitle);
-    if (exactMatch) return exactMatch;
-
-    if (targetTitle.length >= 5) {
-      const closeMatch = books.find((b) => {
-        const bTitle = cleanForMatching(b.title);
-        const titleMatches = bTitle.includes(targetTitle) || targetTitle.includes(bTitle);
-        if (!titleMatches) return false;
-        if (!targetAuthor) return true;
-        const bAuthor = cleanForMatching(b.author);
-        return bAuthor.includes(targetAuthor) || targetAuthor.includes(bAuthor);
-      });
-      if (closeMatch) return closeMatch;
-    }
+  if (!targetTitle) return null;
+  const exact = books.find((b) => cleanForMatching(b.title) === targetTitle);
+  if (exact) return { book: exact, strength: 'title' };
+  if (targetTitle.length >= 5) {
+    const similar = books.find((b) => {
+      const bTitle = cleanForMatching(b.title);
+      if (!(bTitle.includes(targetTitle) || targetTitle.includes(bTitle))) return false;
+      if (!targetAuthor) return true;
+      const bAuthor = cleanForMatching(b.author);
+      return bAuthor.includes(targetAuthor) || targetAuthor.includes(bAuthor);
+    });
+    if (similar) return { book: similar, strength: 'similar' };
   }
-
   return null;
 };
 
-const EMPTY_AUTOFILL_EXTRA = {
+const MATCH_COPY = {
+  isbn: 'This edition is already in your library.',
+  title: 'A book with this title is already in your library.',
+  similar: 'This looks like a book already in your library.'
+};
+
+const EMPTY_EXTRA = {
   isbn: '',
   publisher: '',
   publishedYear: null,
   coverUrl: '',
   whyRead: '',
+  publicRating: null,
   targetAudience: [],
   similarBooks: [],
   notableQuotes: [],
   legacy: ''
 };
 
+// Same words the bookshelf uses for these states.
 const READING_STATUS_OPTIONS = [
-  { id: 'wishlist', label: 'Wishlist & Up Next' },
-  { id: 'reading', label: 'Currently Reading' },
-  { id: 'completed', label: 'Completed' },
   { id: 'queued', label: 'Queued' },
+  { id: 'reading', label: 'Reading' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'wishlist', label: 'Wishlist' },
   { id: 'reference', label: 'Reference' }
 ];
 
+const SOURCES = [
+  { id: 'title', label: 'Title', hint: 'Type a title, optionally “by” the author', icon: FiSearch },
+  { id: 'isbn', label: 'ISBN', hint: 'Finds the exact edition', icon: FiHash },
+  { id: 'cover', label: 'Cover photo', hint: 'Reads the title from a photo', icon: FiCamera }
+];
+
 const MAX_COVER_PHOTO_BYTES = 4 * 1024 * 1024;
+
+// ─── shared styles ───────────────────────────────────────────────────────────
+const RING = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600';
+const LABEL = 'block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1';
+const HINT = 'mt-1 text-xs text-slate-600 dark:text-slate-400';
+const FIELD =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 placeholder:text-slate-500 outline-none transition-colors focus:border-amber-600 focus:ring-2 focus:ring-amber-500/25 pointer-coarse:min-h-11 sm:text-sm dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-amber-500';
+const BTN_PRIMARY = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-60 pointer-coarse:min-h-11 ${RING}`;
+const BTN_SECONDARY = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-sm font-medium text-slate-800 transition-colors hover:bg-slate-50 disabled:opacity-60 pointer-coarse:min-h-11 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:hover:bg-slate-800 ${RING}`;
+const BTN_QUIET = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 hover:text-slate-950 pointer-coarse:min-h-11 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white ${RING}`;
+
+const ExtraRow = ({ label, children }) => (
+  <div className='grid gap-1 py-2.5 sm:grid-cols-[10rem_1fr] sm:gap-4'>
+    <dt className='text-xs font-medium text-slate-600 dark:text-slate-400'>{label}</dt>
+    <dd className='text-sm text-slate-800 dark:text-slate-200'>{children}</dd>
+  </div>
+);
 
 export const QuickAddModal = ({
   isOpen,
@@ -131,340 +160,408 @@ export const QuickAddModal = ({
   existingBooks = []
 }) => {
   const router = useRouter();
+  const uid = useId();
+  const ids = (name) => `${uid}-${name}`;
+  const ai = useActiveAiModel();
+  const hasAi = !ai.builtin;
+  // Opened from the bookshelf (it passes onBookCreated): only the book modes belong here.
+  const bookOnly = typeof onBookCreated === 'function';
+
   const [mode, setMode] = useState(initialMode || 'issue');
   const [loading, setLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState('');
   const [bookError, setBookError] = useState('');
+  const [toast, setToast] = useState(null);
 
-  // Evidence Studio Source Tab ('title' | 'isbn' | 'cover')
+  // Lookup step
   const [studioSource, setStudioSource] = useState('title');
-  const [studioQuery, setStudioQuery] = useState('');
+  const [titleQuery, setTitleQuery] = useState('');
+  const [isbnQuery, setIsbnQuery] = useState('');
   const [studioShelf, setStudioShelf] = useState('technical');
   const [studioStatus, setStudioStatus] = useState('queued');
+  const [coverImageDataUrl, setCoverImageDataUrl] = useState('');
+  const [coverImageName, setCoverImageName] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const [autofillMode, setAutofillMode] = useState(''); // '' | 'title-author' | 'isbn' | 'image'
+  const [autofillError, setAutofillError] = useState('');
 
-  // Book Form State (values being reviewed & enriched)
+  // Review step ('ai' | 'manual')
+  const [showResultScreen, setShowResultScreen] = useState(false);
+  const [reviewSource, setReviewSource] = useState('ai');
   const [bookTitle, setBookTitle] = useState('');
   const [bookAuthor, setBookAuthor] = useState('');
-  const [bookTotalPages, setBookTotalPages] = useState('320');
-  const [bookCurrentPage, setBookCurrentPage] = useState('0');
-  const [bookRating, setBookRating] = useState('5');
+  const [bookTotalPages, setBookTotalPages] = useState('');
+  const [bookCurrentPage, setBookCurrentPage] = useState('');
+  const [bookRating, setBookRating] = useState('');
   const [bookGenre, setBookGenre] = useState('');
   const [bookLanguage, setBookLanguage] = useState('English');
-  const [bookCoverLocalPath, setBookCoverLocalPath] = useState('');
   const [bookKeyThemes, setBookKeyThemes] = useState('');
   const [bookDescription, setBookDescription] = useState('');
   const [bookWhyRead, setBookWhyRead] = useState('');
   const [bookNotes, setBookNotes] = useState('');
-
-  // AI Autofill Pipeline & Extra Metadata
-  const [coverImageDataUrl, setCoverImageDataUrl] = useState('');
-  const [coverImageName, setCoverImageName] = useState('');
-  const [autofillMode, setAutofillMode] = useState(''); // '' | 'title-author' | 'isbn' | 'image'
-  const [pipelineStep, setPipelineStep] = useState(0); // 0: idle, 1: AI running, 2: Google Books cover, 3: ready
-  const [autofillMessage, setAutofillMessage] = useState('');
-  const [autofillError, setAutofillError] = useState('');
-  const [autofillExtra, setAutofillExtra] = useState(EMPTY_AUTOFILL_EXTRA);
+  const [autofillExtra, setAutofillExtra] = useState(EMPTY_EXTRA);
   const [rawAiResponse, setRawAiResponse] = useState(null);
   const [showJsonModal, setShowJsonModal] = useState(false);
   const [copiedJson, setCopiedJson] = useState(false);
 
-  // Existing book in DB detection
-  const [existingBookFound, setExistingBookFound] = useState(null);
-  const [overwritingBookId, setOverwritingBookId] = useState(null);
+  // Library match / overwrite
+  const [existingMatch, setExistingMatch] = useState(null); // { book, strength }
+  const [overwritingBook, setOverwritingBook] = useState(null);
 
-  // Review & Edit controls
-  const [showResultScreen, setShowResultScreen] = useState(false);
-  const [isEditingFields, setIsEditingFields] = useState(false);
-
-  // Issue Form State
+  // Issue form
   const [issueProject, setIssueProject] = useState('PORT');
   const [issueTitle, setIssueTitle] = useState('');
   const [issueType, setIssueType] = useState('task');
   const [issuePriority, setIssuePriority] = useState('medium');
   const [issueDesc, setIssueDesc] = useState('');
 
-  // Reset when opening
-  React.useEffect(() => {
-    if (isOpen) {
-      setMode(initialMode || 'issue');
-      setSuccessMessage('');
-      setBookError('');
-      setStudioSource('title');
-      setStudioQuery('');
-      setStudioShelf('technical');
-      setStudioStatus('queued');
-      setBookTitle('');
-      setBookAuthor('');
-      setBookTotalPages('320');
-      setBookCurrentPage('0');
-      setBookRating('5');
-      setBookGenre('');
-      setBookLanguage('English');
-      setBookCoverLocalPath('');
-      setBookKeyThemes('');
-      setBookDescription('');
-      setBookWhyRead('');
-      setBookNotes('');
-      setCoverImageDataUrl('');
-      setCoverImageName('');
-      setAutofillMode('');
-      setPipelineStep(0);
-      setAutofillMessage('');
-      setAutofillError('');
-      setAutofillExtra(EMPTY_AUTOFILL_EXTRA);
-      setRawAiResponse(null);
-      setShowJsonModal(false);
-      setCopiedJson(false);
-      setExistingBookFound(null);
-      setOverwritingBookId(null);
-      setShowResultScreen(false);
-      setIsEditingFields(false);
-    }
+  const panelRef = useRef(null);
+  const jsonRef = useRef(null);
+  const returnFocusRef = useRef(null);
+
+  const resetBookFields = () => {
+    setBookTitle('');
+    setBookAuthor('');
+    setBookTotalPages('');
+    setBookCurrentPage('');
+    setBookRating('');
+    setBookGenre('');
+    setBookLanguage('English');
+    setBookKeyThemes('');
+    setBookDescription('');
+    setBookWhyRead('');
+    setBookNotes('');
+    setAutofillExtra(EMPTY_EXTRA);
+    setRawAiResponse(null);
+  };
+
+  // Reset when opening.
+  useEffect(() => {
+    if (!isOpen) return;
+    setMode(initialMode || 'issue');
+    setSuccessMessage('');
+    setBookError('');
+    setStudioSource('title');
+    setTitleQuery('');
+    setIsbnQuery('');
+    setStudioShelf('technical');
+    setStudioStatus('queued');
+    setCoverImageDataUrl('');
+    setCoverImageName('');
+    setAutofillMode('');
+    setAutofillError('');
+    setShowResultScreen(false);
+    setReviewSource('ai');
+    resetBookFields();
+    setShowJsonModal(false);
+    setCopiedJson(false);
+    setExistingMatch(null);
+    setOverwritingBook(null);
   }, [isOpen, initialMode]);
 
-  if (!isOpen) return null;
+  // Dialog focus: remember the opener, keep the page behind inert, focus the first field, restore on close.
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    returnFocusRef.current = document.activeElement;
+    const app = document.getElementById('__next');
+    app?.setAttribute('inert', '');
+    const frame = requestAnimationFrame(() => {
+      const first =
+        panelRef.current?.querySelector('[data-autofocus]') ||
+        panelRef.current?.querySelector('input, select, textarea, button');
+      first?.focus();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      app?.removeAttribute('inert');
+      const target = returnFocusRef.current;
+      if (target && document.contains(target)) target.focus?.();
+    };
+  }, [isOpen]);
 
-  const handleCoverFileChange = (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  // Confirmation toast after saving; the modal itself closes at once.
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 7000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const openSavedBook = (book) => {
+    setToast(null);
+    if (onOpenDetail) onOpenDetail(book);
+    else router.push(`/admin/books/${encodeURIComponent(book.id)}`);
+  };
+
+  const toastNode =
+    toast && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            role='status'
+            className='fixed bottom-4 left-1/2 z-[80] flex w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.35)] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+          >
+            <FiCheck aria-hidden='true' className='size-4 shrink-0 text-emerald-700 dark:text-emerald-400' />
+            <span className='min-w-0 flex-1'>{toast.text}</span>
+            {toast.book && (
+              <button type='button' onClick={() => openSavedBook(toast.book)} className={BTN_QUIET}>
+                Open
+              </button>
+            )}
+            <button
+              type='button'
+              aria-label='Dismiss'
+              onClick={() => setToast(null)}
+              className={`grid size-9 place-items-center rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 ${RING}`}
+            >
+              <FiX aria-hidden='true' className='size-4' />
+            </button>
+          </div>,
+          document.body
+        )
+      : null;
+
+  if (!isOpen) return toastNode;
+
+  const reviewDirty = mode === 'book' && showResultScreen;
+  const requestClose = () => {
+    if (reviewDirty && !window.confirm('Discard this book? The details on screen will be lost.')) return;
+    onClose();
+  };
+
+  const handlePanelKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      if (showJsonModal) setShowJsonModal(false);
+      else requestClose();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const scope = (showJsonModal && jsonRef.current) || panelRef.current;
+    const focusable = [
+      ...scope.querySelectorAll(
+        'a[href], button:not([disabled]), input:not([disabled]), select, textarea, [tabindex="0"]'
+      )
+    ].filter((el) => el.offsetParent !== null || el.classList.contains('sr-only'));
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  const focusSoon = (selector) => requestAnimationFrame(() => panelRef.current?.querySelector(selector)?.focus());
+
+  const readCoverFile = (file) => {
     setAutofillError('');
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAutofillError('That file is not an image. Choose a photo of the front cover.');
+      return;
+    }
     if (file.size > MAX_COVER_PHOTO_BYTES) {
-      setAutofillError('That cover photo is too large (max 4MB).');
+      setAutofillError('That photo is larger than 4 MB. Choose a smaller one or crop it.');
       return;
     }
     const reader = new FileReader();
     reader.onload = () => setCoverImageDataUrl(typeof reader.result === 'string' ? reader.result : '');
-    reader.onerror = () => setAutofillError('Could not read that image file.');
+    reader.onerror = () => setAutofillError('Could not read that image file. Try another photo.');
     reader.readAsDataURL(file);
     setCoverImageName(file.name);
   };
 
-  const runEvidenceStudioEnrichment = async (options = {}) => {
+  const openManualEntry = () => {
+    const parsed = parseTitleAuthor(titleQuery);
+    resetBookFields();
+    setBookTitle(parsed.title);
+    setBookAuthor(parsed.author);
+    if (studioSource === 'isbn' && isbnQuery.trim()) setAutofillExtra({ ...EMPTY_EXTRA, isbn: isbnQuery.trim() });
     setAutofillError('');
-    setAutofillMessage('');
-    // A normal lookup is a new book; only an explicit refetch may target an existing record.
-    if (!options.forceRefetch) setOverwritingBookId(null);
+    setExistingMatch(null);
+    setReviewSource('manual');
+    setShowResultScreen(true);
+    focusSoon(`#${CSS.escape(ids('title'))}`);
+  };
 
-    if (!options.forceRefetch && studioSource === 'title' && !studioQuery.trim() && !bookTitle.trim()) {
-      setAutofillError('Enter a title (and optionally author) first.');
+  const runLookup = async (options = {}) => {
+    setAutofillError('');
+    if (!options.forceRefetch) setOverwritingBook(null);
+
+    if (!options.forceRefetch && studioSource === 'title' && !titleQuery.trim()) {
+      setAutofillError('Type a title first, for example “Thinking in Systems by Donella Meadows”.');
       return;
     }
-    if (!options.forceRefetch && studioSource === 'isbn' && !studioQuery.trim()) {
-      setAutofillError('Enter an ISBN first.');
+    if (!options.forceRefetch && studioSource === 'isbn' && cleanIsbn(isbnQuery).length < 10) {
+      setAutofillError('An ISBN has 10 or 13 digits. Check the number on the back cover.');
       return;
     }
     if (!options.forceRefetch && studioSource === 'cover' && !coverImageDataUrl) {
-      setAutofillError('Select or drop a cover photo first.');
+      setAutofillError('Choose a cover photo first.');
       return;
     }
 
     const requestMode =
       options.mode || (studioSource === 'cover' ? 'image' : studioSource === 'isbn' ? 'isbn' : 'title-author');
-    setAutofillMode(requestMode);
-    setPipelineStep(1);
+    const parsed = parseTitleAuthor(titleQuery);
 
-    // Fast client-side duplicate check if existingBooks is provided (unless forceRefetching)
-    if (!options.forceRefetch && Array.isArray(existingBooks) && existingBooks.length > 0) {
-      const queryText = options.title ? options.title : studioQuery.trim() || bookTitle.trim();
-      const clientMatch = findBookInList(existingBooks, {
-        title: requestMode === 'title-author' ? queryText : '',
-        isbn: requestMode === 'isbn' ? options.isbn || queryText : ''
+    // Library check before spending an AI call (skipped for "Add anyway" and refetches).
+    if (!options.forceRefetch && !options.skipDuplicateCheck && requestMode !== 'image') {
+      const match = findBookInList(existingBooks, {
+        title: requestMode === 'title-author' ? parsed.title : '',
+        author: requestMode === 'title-author' ? parsed.author : '',
+        isbn: requestMode === 'isbn' ? isbnQuery : ''
       });
-      if (clientMatch) {
-        setExistingBookFound(clientMatch);
-        setPipelineStep(3);
-        setAutofillMode('');
+      if (match) {
+        setExistingMatch(match);
         return;
       }
     }
 
+    setExistingMatch(null);
+    if (!hasAi) {
+      setAutofillError('Lookup needs an AI provider. Choose one in Settings, or enter the details yourself.');
+      return;
+    }
+    setAutofillMode(requestMode);
     try {
       const creds = getActiveProviderCreds(loadAiConfig());
-      const bookSettings = loadBookSettings();
       const payload = {
         mode: requestMode,
         provider: creds.provider,
         apiKey: creds.apiKey,
         baseUrl: creds.baseUrl,
         model: creds.model,
-        googleBooksApiKey: bookSettings.googleBooksApiKey,
+        googleBooksApiKey: loadBookSettings().googleBooksApiKey,
         forceRefetch: Boolean(options.forceRefetch)
       };
-
-      if (requestMode === 'isbn') {
-        payload.isbn = options.isbn || studioQuery.trim();
-      } else if (requestMode === 'title-author') {
-        const queryText = options.title
-          ? (options.title + (options.author ? ` by ${options.author}` : '')).trim()
-          : studioQuery.trim() || bookTitle.trim();
-        if (/\s+by\s+/i.test(queryText)) {
-          const parts = queryText.split(/\s+by\s+/i);
-          payload.title = parts[0].trim();
-          payload.author = parts.slice(1).join(' by ').trim();
-        } else {
-          payload.title = options.title || queryText;
-          if (options.author || bookAuthor.trim()) payload.author = options.author || bookAuthor.trim();
-        }
-      } else if (requestMode === 'image') {
-        payload.imageDataUrl = coverImageDataUrl;
-      }
-
-      setPipelineStep(2);
+      if (requestMode === 'isbn') payload.isbn = options.isbn || isbnQuery.trim();
+      else if (requestMode === 'title-author') {
+        payload.title = options.title || parsed.title;
+        const author = options.title ? options.author : parsed.author;
+        if (author) payload.author = author;
+      } else payload.imageDataUrl = coverImageDataUrl;
 
       const response = await fetch('/api/admin/books/ai-autofill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
       });
-      const data = await response.json();
-      if (!data.ok) {
-        setAutofillError(data.message || 'Evidence Studio autofill failed.');
-        setPipelineStep(0);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.ok) {
+        setAutofillError(`${data.message || 'The lookup failed.'} Try again, or enter the details yourself.`);
         return;
       }
-
-      // Check if book was identified as already existing in DB (unless forceRefetching)
-      if (!options.forceRefetch && data.alreadyExists && data.existingBook) {
-        setExistingBookFound(data.existingBook);
-        setRawAiResponse(data.existingBook);
-        setPipelineStep(3);
-        setAutofillMode('');
+      if (!options.forceRefetch && !options.skipDuplicateCheck && data.alreadyExists && data.existingBook) {
+        setExistingMatch({ book: data.existingBook, strength: 'title' });
         return;
       }
 
       const b = data.book || data;
-      setRawAiResponse(data.book || data);
-      if (b.shelf) setStudioShelf(b.shelf);
-      if (b.title) setBookTitle(b.title);
-      if (b.author) setBookAuthor(b.author);
+      resetBookFields();
+      setRawAiResponse(b);
+      if (b.shelf && BOOK_SHELVES.some((s) => s.id === b.shelf)) setStudioShelf(b.shelf);
+      setBookTitle(b.title || parsed.title || '');
+      setBookAuthor(b.author || parsed.author || '');
       if (b.genre) setBookGenre(b.genre);
       if (b.language) setBookLanguage(b.language);
       if (b.totalPages || b.pages) setBookTotalPages(String(b.totalPages || b.pages));
       if (b.description) setBookDescription(b.description);
       if (b.whyRead) setBookWhyRead(b.whyRead);
       if (Array.isArray(b.keyThemes) && b.keyThemes.length) setBookKeyThemes(b.keyThemes.join(', '));
-      if (typeof b.rating === 'number' && b.rating > 0) setBookRating(String(Math.round(b.rating)));
-
-      const targetAudience = Array.isArray(b.targetAudience) ? b.targetAudience : [];
-      const similarBooks = Array.isArray(b.similarBooks) ? b.similarBooks : [];
-      const notableQuotes = Array.isArray(b.notableQuotes) ? b.notableQuotes : [];
-
       setAutofillExtra({
         isbn: b.isbn13 || b.isbn || '',
         publisher: b.publisher || '',
         publishedYear: b.publishedYear || null,
         coverUrl: b.coverUrl || '',
         whyRead: b.whyRead || '',
-        targetAudience,
-        similarBooks,
-        notableQuotes,
+        // The public average stays information; your own rating is yours to set.
+        publicRating: typeof b.rating === 'number' && b.rating > 0 ? b.rating : null,
+        targetAudience: Array.isArray(b.targetAudience) ? b.targetAudience.filter(Boolean) : [],
+        similarBooks: Array.isArray(b.similarBooks) ? b.similarBooks.filter(Boolean) : [],
+        notableQuotes: Array.isArray(b.notableQuotes) ? b.notableQuotes.filter(Boolean) : [],
         legacy: b.legacy || ''
       });
-
-      setPipelineStep(3);
+      setReviewSource('ai');
       setShowResultScreen(true);
-      setAutofillMessage(
-        options.forceRefetch
-          ? 'Fresh metadata refetched with AI. Review details below before saving to overwrite your database record.'
-          : 'Complete record generated by AI and Google Books. Review details below before saving.'
-      );
+      focusSoon(`#${CSS.escape(ids('title'))}`);
     } catch {
-      setAutofillError('Could not reach the server to autofill this book.');
-      setPipelineStep(0);
+      setAutofillError(
+        'Could not reach the server. Check your connection and try again, or enter the details yourself.'
+      );
     } finally {
       setAutofillMode('');
     }
   };
 
   const handleRefetchAndOverwrite = async () => {
-    if (!existingBookFound) return;
-    const targetId = existingBookFound.id;
-    const refetchTitle = existingBookFound.title;
-    const refetchAuthor = existingBookFound.author;
-    const refetchIsbn = existingBookFound.isbn || existingBookFound.isbn13;
-    setOverwritingBookId(targetId);
-    setExistingBookFound(null);
-
-    if (refetchIsbn) {
-      await runEvidenceStudioEnrichment({ mode: 'isbn', forceRefetch: true, isbn: refetchIsbn });
-    } else {
-      await runEvidenceStudioEnrichment({
-        mode: 'title-author',
-        forceRefetch: true,
-        title: refetchTitle,
-        author: refetchAuthor
-      });
-    }
+    if (!existingMatch) return;
+    const target = existingMatch.book;
+    setOverwritingBook(target);
+    setExistingMatch(null);
+    const isbn = target.isbn || target.isbn13;
+    if (isbn) await runLookup({ mode: 'isbn', forceRefetch: true, isbn });
+    else await runLookup({ mode: 'title-author', forceRefetch: true, title: target.title, author: target.author });
   };
 
   const handleSaveReviewedBook = async (e) => {
-    if (e) e.preventDefault();
-    const finalTitle = bookTitle.trim() || studioQuery.trim();
-    const finalAuthor = bookAuthor.trim() || 'Unknown Author';
-
+    e?.preventDefault();
+    const finalTitle = bookTitle.trim();
     if (!finalTitle) {
-      setBookError('Please provide a book title.');
+      setBookError('Add a title before saving.');
+      focusSoon(`#${CSS.escape(ids('title'))}`);
       return;
     }
-
     setLoading(true);
     setBookError('');
     try {
       const themes = bookKeyThemes
-        ? bookKeyThemes
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean)
-        : Array.isArray(autofillExtra.keyThemes)
-          ? autofillExtra.keyThemes
-          : [];
-
-      const totalPages = Math.max(1, Number(bookTotalPages) || 300);
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const totalPages = Number(bookTotalPages) > 0 ? Math.round(Number(bookTotalPages)) : undefined;
+      const currentPage =
+        studioStatus === 'reading' && Number(bookCurrentPage) > 0
+          ? Math.min(totalPages || Infinity, Math.round(Number(bookCurrentPage)))
+          : 0;
       const bookPayload = {
         title: finalTitle,
-        author: finalAuthor,
+        author: bookAuthor.trim() || 'Unknown author',
         shelf: studioShelf,
         status: studioStatus,
         totalPages,
         pages: totalPages,
-        currentPage: Math.min(totalPages, Math.max(0, Number(bookCurrentPage) || 0)),
-        rating: Number(bookRating) || 5,
-        genre: bookGenre || 'General',
-        language: bookLanguage || 'English',
-        coverLocalPath: bookCoverLocalPath || null,
+        currentPage,
+        rating: Number(bookRating) || undefined,
+        genre: bookGenre.trim() || 'General',
+        language: bookLanguage.trim() || 'English',
         coverUrl: autofillExtra.coverUrl || null,
         keyThemes: themes,
         targetAudience: autofillExtra.targetAudience,
         similarBooks: autofillExtra.similarBooks,
         notableQuotes: autofillExtra.notableQuotes,
-        description: bookDescription || '',
-        whyRead: bookWhyRead || autofillExtra.whyRead || '',
+        description: bookDescription.trim(),
+        whyRead: bookWhyRead.trim(),
         notes: bookNotes,
         isbn: autofillExtra.isbn || undefined,
         publisher: autofillExtra.publisher || undefined,
         publishedYear: autofillExtra.publishedYear || undefined,
         legacy: autofillExtra.legacy || undefined
       };
-
-      let created;
-      if (overwritingBookId) {
-        created = await updatePersistedBook(overwritingBookId, bookPayload);
-        setSuccessMessage(`"${created.title}" successfully updated & overwritten in your ${studioShelf} shelf!`);
-      } else {
-        created = await createPersistedBook(bookPayload);
-        setSuccessMessage(`"${created.title}" successfully added to your ${studioShelf} shelf!`);
-      }
-
-      onBookCreated?.(created);
-      setTimeout(() => {
-        setOverwritingBookId(null);
-        onClose();
-        router.push(`/admin/books?shelf=${studioShelf}`);
-      }, 700);
+      const shelfLabel = BOOK_SHELVES.find((s) => s.id === studioShelf)?.label || studioShelf;
+      const saved = overwritingBook
+        ? await updatePersistedBook(overwritingBook.id, bookPayload)
+        : await createPersistedBook(bookPayload);
+      onBookCreated?.(saved);
+      setToast({
+        text: overwritingBook ? `Updated “${saved.title}”.` : `Added “${saved.title}” to ${shelfLabel}.`,
+        book: saved
+      });
+      onClose();
     } catch (err) {
-      console.error(err);
-      setBookError(err.message || 'Could not save this book. Please try again.');
+      setBookError(`${err.message || 'Could not save this book.'} Your details are still here; try again.`);
     } finally {
       setLoading(false);
     }
@@ -473,7 +570,6 @@ export const QuickAddModal = ({
   const handleCreateIssue = async (e) => {
     e.preventDefault();
     if (!issueTitle.trim()) return;
-
     setLoading(true);
     try {
       const res = await fetch('/api/issueboard/issues', {
@@ -505,1182 +601,822 @@ export const QuickAddModal = ({
     }
   };
 
-  const activeShelfLabel = BOOK_SHELVES.find((s) => s.id === studioShelf)?.label || 'Tech & Architecture';
-  const activeStatusLabel = READING_STATUS_OPTIONS.find((s) => s.id === studioStatus)?.label || 'Currently Reading';
-  const previewTitle = bookTitle || studioQuery || 'Designing Data-Intensive Applications';
-  const previewAuthor = bookAuthor || 'Martin Kleppmann';
+  const modeTabs = [
+    { id: 'book', label: 'Single book' },
+    { id: 'batch', label: 'Batch import' },
+    ...(bookOnly ? [] : [{ id: 'issue', label: 'New issue' }])
+  ];
+  const heading = mode === 'batch' ? 'Import books' : mode === 'issue' ? 'New issue' : 'Add book';
+  const parsedQuery = parseTitleAuthor(titleQuery);
+  const lookupBusy = Boolean(autofillMode);
+  const panelWidth =
+    mode === 'batch' ? 'sm:max-w-5xl' : mode === 'book' && showResultScreen ? 'sm:max-w-3xl' : 'sm:max-w-xl';
+  const extrasToShow = [
+    autofillExtra.publicRating && [
+      'Average rating',
+      `${autofillExtra.publicRating.toFixed(1)} out of 5 (not your rating)`
+    ],
+    autofillExtra.targetAudience.length && ['Who it’s for', autofillExtra.targetAudience.join(', ')],
+    autofillExtra.notableQuotes.length && ['Quote', `“${autofillExtra.notableQuotes[0]}”`],
+    autofillExtra.similarBooks.length && ['Similar books', autofillExtra.similarBooks.join(' · ')],
+    autofillExtra.legacy && ['Influence', autofillExtra.legacy]
+  ].filter(Boolean);
+  const coverSrc = autofillExtra.coverUrl;
 
-  return (
-    <div className='fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-3 sm:p-4 backdrop-blur-md overflow-y-auto'>
-      <div
-        className={`relative w-full overflow-hidden rounded-2xl bg-white p-5 sm:p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-sans transition-all duration-300 my-auto ${
-          mode === 'batch' ? 'max-w-5xl xl:max-w-6xl' : mode === 'book' ? 'max-w-4xl xl:max-w-5xl' : 'max-w-xl'
-        }`}
-      >
-        {/* Top Header Row with Tabs and Close */}
-        <div className='flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3'>
-          <div className='flex items-center gap-1.5 flex-wrap'>
+  // ─── book: lookup step ─────────────────────────────────────────────────────
+  const lookupStep = (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        runLookup();
+      }}
+      className='space-y-4'
+      noValidate
+    >
+      {!hasAi && (
+        <p className='flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-100'>
+          <FiAlertTriangle aria-hidden='true' className='mt-0.5 size-4 shrink-0' />
+          <span>
+            Lookup needs an AI provider, and none is set. Choose one in Settings (the gear at the bottom of the left
+            rail), or enter the details yourself.
+          </span>
+        </p>
+      )}
+
+      <fieldset>
+        <legend className={LABEL}>Look up by</legend>
+        <div role='radiogroup' aria-label='Look up by' className='grid grid-cols-3 gap-2'>
+          {SOURCES.map((s) => {
+            const Icon = s.icon;
+            const active = studioSource === s.id;
+            return (
+              <button
+                key={s.id}
+                type='button'
+                role='radio'
+                aria-checked={active}
+                onClick={() => {
+                  setStudioSource(s.id);
+                  setAutofillError('');
+                  setExistingMatch(null);
+                }}
+                className={`flex min-h-11 flex-col items-start justify-center rounded-lg border px-3 py-2 text-left transition-colors ${RING} ${
+                  active
+                    ? 'border-amber-600 bg-amber-50 text-amber-950 dark:border-amber-500/70 dark:bg-amber-500/10 dark:text-amber-100'
+                    : 'border-slate-300 bg-white text-slate-800 hover:border-slate-400 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-500'
+                }`}
+              >
+                <span className='flex items-center gap-1.5 text-sm font-medium'>
+                  <Icon aria-hidden='true' className='size-4' /> {s.label}
+                  {active && <FiCheck aria-hidden='true' className='size-3.5' />}
+                </span>
+                <span className='mt-0.5 hidden text-xs text-slate-600 sm:block dark:text-slate-400'>{s.hint}</span>
+              </button>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      {studioSource === 'title' && (
+        <div>
+          <label htmlFor={ids('q-title')} className={LABEL}>
+            Title
+          </label>
+          <input
+            id={ids('q-title')}
+            data-autofocus
+            type='text'
+            value={titleQuery}
+            onChange={(e) => setTitleQuery(e.target.value)}
+            placeholder='Thinking in Systems by Donella Meadows'
+            autoComplete='off'
+            enterKeyHint='search'
+            className={FIELD}
+            aria-describedby={ids('q-title-hint')}
+          />
+          <p id={ids('q-title-hint')} className={HINT}>
+            Add “by” and the author to find the right book faster.
+          </p>
+        </div>
+      )}
+
+      {studioSource === 'isbn' && (
+        <div>
+          <label htmlFor={ids('q-isbn')} className={LABEL}>
+            ISBN
+          </label>
+          <input
+            id={ids('q-isbn')}
+            data-autofocus
+            type='text'
+            inputMode='numeric'
+            value={isbnQuery}
+            onChange={(e) => setIsbnQuery(e.target.value)}
+            placeholder='978-0-262-04396-9'
+            autoComplete='off'
+            enterKeyHint='search'
+            className={`${FIELD} tabular-nums`}
+            aria-describedby={ids('q-isbn-hint')}
+          />
+          <p id={ids('q-isbn-hint')} className={HINT}>
+            10 or 13 digits, usually above the barcode. Dashes are fine.
+          </p>
+        </div>
+      )}
+
+      {studioSource === 'cover' && (
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={() => setDragOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragOver(false);
+            readCoverFile(e.dataTransfer.files?.[0]);
+          }}
+          className={`flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors ${
+            dragOver
+              ? 'border-amber-500 bg-amber-50 dark:bg-amber-500/10'
+              : 'border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-900/60'
+          }`}
+        >
+          <FiUploadCloud aria-hidden='true' className='size-6 text-slate-500 dark:text-slate-400' />
+          <p className='text-sm font-medium text-slate-800 dark:text-slate-200'>Photo of the front cover</p>
+          <p className='max-w-sm text-xs text-slate-600 dark:text-slate-400'>
+            Drop it here or choose a file. The photo is only used to read the title; it isn’t saved as the cover.
+          </p>
+          <label
+            className={`${BTN_SECONDARY} cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-amber-600`}
+          >
+            <FiCamera aria-hidden='true' className='size-4' />
+            {coverImageName ? 'Choose another photo' : 'Choose photo'}
+            <input
+              data-autofocus
+              type='file'
+              accept='image/*'
+              capture='environment'
+              onChange={(e) => {
+                readCoverFile(e.target.files?.[0]);
+                e.target.value = '';
+              }}
+              className='sr-only'
+            />
+          </label>
+          {coverImageName && (
+            <p className='flex items-center gap-1.5 text-xs text-slate-700 dark:text-slate-300'>
+              <FiCheck aria-hidden='true' className='size-3.5 text-emerald-700 dark:text-emerald-400' />{' '}
+              {coverImageName}
+            </p>
+          )}
+        </div>
+      )}
+
+      {studioSource === 'title' && parsedQuery.title && !existingMatch && (
+        <p className='text-xs text-slate-600 dark:text-slate-400'>
+          Looking for <span className='font-medium text-slate-900 dark:text-white'>{parsedQuery.title}</span>
+          {parsedQuery.author ? (
+            <>
+              {' '}
+              by <span className='font-medium text-slate-900 dark:text-white'>{parsedQuery.author}</span>
+            </>
+          ) : (
+            ', any author'
+          )}
+          .
+        </p>
+      )}
+
+      <div role='status' aria-live='polite' className='text-sm text-slate-700 dark:text-slate-300'>
+        {lookupBusy && (
+          <span className='flex items-center gap-2'>
+            <FiRotateCw aria-hidden='true' className='size-4 animate-spin motion-reduce:animate-none' />
+            {autofillMode === 'image' ? 'Reading the cover photo…' : 'Looking up the book and its cover…'}
+          </span>
+        )}
+      </div>
+
+      {autofillError && (
+        <div
+          role='alert'
+          className='flex flex-col gap-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-sm text-rose-900 sm:flex-row sm:items-center sm:justify-between dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
+        >
+          <span>{autofillError}</span>
+          <button type='button' onClick={openManualEntry} className={`${BTN_SECONDARY} shrink-0`}>
+            Enter manually
+          </button>
+        </div>
+      )}
+
+      {existingMatch && (
+        <section
+          aria-labelledby={ids('match')}
+          className='rounded-lg border border-slate-300 bg-slate-50 p-4 dark:border-slate-600 dark:bg-slate-900/60'
+        >
+          <h3 id={ids('match')} className='text-sm font-semibold text-slate-900 dark:text-white'>
+            {MATCH_COPY[existingMatch.strength]}
+          </h3>
+          <div className='mt-3 flex items-center gap-3'>
+            <div className='grid h-20 w-14 shrink-0 place-items-center overflow-hidden rounded border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800'>
+              {getBookCoverSrc(existingMatch.book) ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={getBookCoverSrc(existingMatch.book)} alt='' className='size-full object-cover' />
+              ) : (
+                <FiBookOpen aria-hidden='true' className='size-5 text-slate-500' />
+              )}
+            </div>
+            <div className='min-w-0 text-sm'>
+              <p className='font-medium text-slate-900 dark:text-white'>{existingMatch.book.title}</p>
+              <p className='text-slate-700 dark:text-slate-300'>
+                {existingMatch.book.author}
+                {existingMatch.book.publishedYear ? ` · ${existingMatch.book.publishedYear}` : ''}
+              </p>
+              <p className='mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600 dark:text-slate-400 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-["·"]'>
+                <span>
+                  {BOOK_SHELVES.find((s) => s.id === existingMatch.book.shelf)?.label || existingMatch.book.shelf}
+                </span>
+                <span>
+                  {READING_STATUS_OPTIONS.find((s) => s.id === existingMatch.book.status)?.label ||
+                    existingMatch.book.status}
+                </span>
+                {Number(existingMatch.book.rating) > 0 && (
+                  <span className='inline-flex items-center gap-0.5'>
+                    <FiStar aria-hidden='true' className='size-3' /> {existingMatch.book.rating}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+          <div className='mt-4 flex flex-wrap items-center gap-2'>
             <button
               type='button'
-              onClick={() => setMode('book')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition font-sans ${
-                mode === 'book'
-                  ? 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/20 dark:text-amber-400 border border-amber-500/30'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
+              onClick={() => {
+                const target = existingMatch.book;
+                onClose();
+                openSavedBook(target);
+              }}
+              className={BTN_PRIMARY}
             >
-              <FiBookOpen className='size-3.5' /> Evidence Studio (Book)
+              <FiExternalLink aria-hidden='true' className='size-4' /> Open book
             </button>
-            <button
-              type='button'
-              onClick={() => setMode('batch')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition font-sans ${
-                mode === 'batch'
-                  ? 'bg-indigo-500/15 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-400 border border-indigo-500/30'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              <FiLayers className='size-3.5' /> Batch Import (CSV / ISBN)
-            </button>
-            <button
-              type='button'
-              onClick={() => setMode('issue')}
-              className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold transition font-sans ${
-                mode === 'issue'
-                  ? 'bg-cyan-500/15 text-cyan-700 dark:bg-cyan-500/20 dark:text-cyan-400 border border-cyan-500/30'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-              }`}
-            >
-              <FiTrello className='size-3.5' /> Issue Ticket
+            {existingMatch.strength !== 'isbn' && (
+              <button type='button' onClick={() => runLookup({ skipDuplicateCheck: true })} className={BTN_SECONDARY}>
+                Add anyway
+              </button>
+            )}
+            <button type='button' onClick={handleRefetchAndOverwrite} disabled={lookupBusy} className={BTN_SECONDARY}>
+              <FiRotateCw aria-hidden='true' className='size-4' /> Look up again and replace details
             </button>
             <button
               type='button'
               onClick={() => {
-                onClose();
-                router.push('/admin/articles/new');
+                setExistingMatch(null);
+                focusSoon('[data-autofocus]');
               }}
-              className='hidden sm:flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-emerald-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-emerald-400 dark:hover:bg-slate-800 transition font-sans'
+              className={BTN_QUIET}
             >
-              <FiEdit3 className='size-3.5' /> Article Editor →
+              Search another
             </button>
           </div>
+        </section>
+      )}
 
-          <button
-            type='button'
-            onClick={onClose}
-            className='rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition'
-            aria-label='Close modal'
-          >
-            <FiX className='size-5' />
+      {!existingMatch && (
+        <div className='flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between'>
+          <button type='button' onClick={openManualEntry} className={BTN_QUIET}>
+            <FiEdit3 aria-hidden='true' className='size-4' /> Enter details manually
+          </button>
+          <button type='submit' disabled={lookupBusy} className={BTN_PRIMARY}>
+            <FiSearch aria-hidden='true' className='size-4' /> {lookupBusy ? 'Looking up…' : 'Look up book'}
           </button>
         </div>
+      )}
+      {hasAi && !existingMatch && (
+        <p className='text-xs text-slate-600 dark:text-slate-400'>
+          Uses {ai.name}
+          {ai.shortModel ? ` · ${ai.shortModel}` : ''}. You’ll check every detail before it’s saved.
+        </p>
+      )}
+    </form>
+  );
 
-        {/* Global Success Alert */}
-        {successMessage && (
-          <div className='mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-300 p-3 text-xs font-bold text-emerald-800 dark:bg-emerald-950/80 dark:border-emerald-500/40 dark:text-emerald-300 font-sans'>
-            <FiCheck className='size-4 shrink-0' /> {successMessage}
+  // ─── book: review step ─────────────────────────────────────────────────────
+  const reviewStep = (
+    <form id={ids('review')} onSubmit={handleSaveReviewedBook} className='space-y-5' noValidate>
+      {overwritingBook && (
+        <div className='flex flex-col gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2.5 text-sm text-amber-950 sm:flex-row sm:items-center sm:justify-between dark:border-amber-600/60 dark:bg-amber-950/40 dark:text-amber-100'>
+          <span className='flex items-start gap-2'>
+            <FiAlertTriangle aria-hidden='true' className='mt-0.5 size-4 shrink-0' />
+            Saving replaces the details of “{overwritingBook.title}”. Your progress, shelf and notes there are kept.
+          </span>
+          <button type='button' onClick={() => setOverwritingBook(null)} className={`${BTN_QUIET} shrink-0`}>
+            Save as a new book instead
+          </button>
+        </div>
+      )}
+
+      <div className='flex items-start gap-4'>
+        <div className='grid h-28 w-20 shrink-0 place-items-center overflow-hidden rounded-md border border-slate-200 bg-slate-100 dark:border-slate-700 dark:bg-slate-800'>
+          {coverSrc ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={coverSrc} alt='' className='size-full object-cover' />
+          ) : (
+            <FiBookOpen aria-hidden='true' className='size-6 text-slate-500' />
+          )}
+        </div>
+        <div className='min-w-0 text-sm'>
+          <p className='text-base font-semibold text-slate-950 text-balance dark:text-white'>
+            {bookTitle.trim() || 'Untitled book'}
+          </p>
+          <p className='text-slate-700 dark:text-slate-300'>
+            {[bookAuthor.trim() || 'Author unknown', autofillExtra.publisher, autofillExtra.publishedYear]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          {autofillExtra.isbn && (
+            <p className='text-xs tabular-nums text-slate-600 dark:text-slate-400'>ISBN {autofillExtra.isbn}</p>
+          )}
+          <p className='mt-2 text-xs text-slate-600 dark:text-slate-400'>
+            {reviewSource === 'manual'
+              ? 'Only the title is required. Everything else can be added later.'
+              : `Filled in by the lookup${coverSrc ? ', cover from Google Books' : ''}. Check the details before saving.`}
+          </p>
+        </div>
+      </div>
+
+      {bookError && (
+        <p
+          role='alert'
+          className='rounded-lg border border-rose-300 bg-rose-50 px-3 py-2.5 text-sm text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
+        >
+          {bookError}
+        </p>
+      )}
+
+      <div className='grid gap-4 sm:grid-cols-2'>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('title')} className={LABEL}>
+            Title (required)
+          </label>
+          <input
+            id={ids('title')}
+            type='text'
+            required
+            value={bookTitle}
+            onChange={(e) => setBookTitle(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('author')} className={LABEL}>
+            Author
+          </label>
+          <input
+            id={ids('author')}
+            type='text'
+            value={bookAuthor}
+            onChange={(e) => setBookAuthor(e.target.value)}
+            className={FIELD}
+            aria-describedby={ids('author-hint')}
+          />
+          <p id={ids('author-hint')} className={HINT}>
+            Leave empty if you don’t know; it’s saved as “Unknown author”.
+          </p>
+        </div>
+        <div>
+          <label htmlFor={ids('shelf')} className={LABEL}>
+            Shelf
+          </label>
+          <select
+            id={ids('shelf')}
+            value={studioShelf}
+            onChange={(e) => setStudioShelf(e.target.value)}
+            className={FIELD}
+          >
+            {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={ids('status')} className={LABEL}>
+            Reading state
+          </label>
+          <select
+            id={ids('status')}
+            value={studioStatus}
+            onChange={(e) => setStudioStatus(e.target.value)}
+            className={FIELD}
+          >
+            {READING_STATUS_OPTIONS.map((st) => (
+              <option key={st.id} value={st.id}>
+                {st.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label htmlFor={ids('pages')} className={LABEL}>
+            Pages
+          </label>
+          <input
+            id={ids('pages')}
+            type='number'
+            inputMode='numeric'
+            min='1'
+            value={bookTotalPages}
+            onChange={(e) => setBookTotalPages(e.target.value)}
+            className={`${FIELD} tabular-nums`}
+          />
+        </div>
+        {studioStatus === 'reading' ? (
+          <div>
+            <label htmlFor={ids('current')} className={LABEL}>
+              Current page
+            </label>
+            <input
+              id={ids('current')}
+              type='number'
+              inputMode='numeric'
+              min='0'
+              max={bookTotalPages || undefined}
+              value={bookCurrentPage}
+              onChange={(e) => setBookCurrentPage(e.target.value)}
+              className={`${FIELD} tabular-nums`}
+            />
+          </div>
+        ) : (
+          <div>
+            <label htmlFor={ids('rating')} className={LABEL}>
+              Your rating
+            </label>
+            <select
+              id={ids('rating')}
+              value={bookRating}
+              onChange={(e) => setBookRating(e.target.value)}
+              className={FIELD}
+            >
+              <option value=''>No rating yet</option>
+              {[5, 4, 3, 2, 1].map((n) => (
+                <option key={n} value={n}>
+                  {n} of 5
+                </option>
+              ))}
+            </select>
           </div>
         )}
-
-        {/* ============================================================== */}
-        {/* MODE 1: CREATE ISSUE TICKET                                     */}
-        {/* ============================================================== */}
-        {mode === 'issue' && (
-          <form onSubmit={handleCreateIssue} className='mt-4 space-y-4 font-sans'>
-            <div className='grid grid-cols-2 gap-3'>
-              <div>
-                <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>Project</label>
-                <select
-                  value={issueProject}
-                  onChange={(e) => setIssueProject(e.target.value)}
-                  className='w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 font-sans'
-                >
-                  <option value='PORT'>Portfolio (PORT)</option>
-                  <option value='LEM'>Lemony Lingora (LEM)</option>
-                </select>
+        <div>
+          <label htmlFor={ids('genre')} className={LABEL}>
+            Genre
+          </label>
+          <input
+            id={ids('genre')}
+            type='text'
+            value={bookGenre}
+            onChange={(e) => setBookGenre(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div>
+          <label htmlFor={ids('lang')} className={LABEL}>
+            Language
+          </label>
+          <input
+            id={ids('lang')}
+            type='text'
+            value={bookLanguage}
+            onChange={(e) => setBookLanguage(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('desc')} className={LABEL}>
+            Description
+          </label>
+          <textarea
+            id={ids('desc')}
+            rows={3}
+            value={bookDescription}
+            onChange={(e) => setBookDescription(e.target.value)}
+            className={FIELD}
+          />
+        </div>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('why')} className={LABEL}>
+            Why read it
+          </label>
+          <textarea
+            id={ids('why')}
+            rows={3}
+            value={bookWhyRead}
+            onChange={(e) => setBookWhyRead(e.target.value)}
+            className={FIELD}
+          />
+          {bookWhyRead.trim() && reviewSource === 'ai' && (
+            <details className='mt-1.5 text-xs text-slate-600 dark:text-slate-400'>
+              <summary className={`cursor-pointer rounded ${RING}`}>Preview formatted</summary>
+              <div className='mt-2'>
+                <WhyReadContent text={bookWhyRead} />
               </div>
+            </details>
+          )}
+        </div>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('themes')} className={LABEL}>
+            Key themes
+          </label>
+          <input
+            id={ids('themes')}
+            type='text'
+            value={bookKeyThemes}
+            onChange={(e) => setBookKeyThemes(e.target.value)}
+            className={FIELD}
+            aria-describedby={ids('themes-hint')}
+          />
+          <p id={ids('themes-hint')} className={HINT}>
+            Separate with commas.
+          </p>
+        </div>
+        <div className='sm:col-span-2'>
+          <label htmlFor={ids('notes')} className={LABEL}>
+            Your notes
+          </label>
+          <textarea
+            id={ids('notes')}
+            rows={2}
+            value={bookNotes}
+            onChange={(e) => setBookNotes(e.target.value)}
+            placeholder='Why you picked it up, what you want from it'
+            className={FIELD}
+          />
+        </div>
+      </div>
 
-              <div>
-                <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>
-                  Issue Type
-                </label>
-                <select
-                  value={issueType}
-                  onChange={(e) => setIssueType(e.target.value)}
-                  className='w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 font-sans'
-                >
-                  <option value='task'>Task</option>
-                  <option value='bug'>Bug</option>
-                  <option value='story'>Story</option>
-                  <option value='epic'>Epic</option>
-                </select>
-              </div>
-            </div>
+      {extrasToShow.length > 0 && (
+        <section aria-labelledby={ids('extras')}>
+          <h3 id={ids('extras')} className='text-sm font-semibold text-slate-900 dark:text-white'>
+            Also found by the lookup
+          </h3>
+          <p className='text-xs text-slate-600 dark:text-slate-400'>
+            Saved with the book; edit them later on its page.
+          </p>
+          <dl className='mt-1 divide-y divide-slate-200 dark:divide-slate-700'>
+            {extrasToShow.map(([label, value]) => (
+              <ExtraRow key={label} label={label}>
+                {value}
+              </ExtraRow>
+            ))}
+          </dl>
+        </section>
+      )}
+    </form>
+  );
 
-            <div>
-              <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>
-                Issue Title *
-              </label>
-              <input
-                required
-                type='text'
-                value={issueTitle}
-                onChange={(e) => setIssueTitle(e.target.value)}
-                placeholder='e.g. Add offline audio cache'
-                className='w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 font-sans'
-              />
-            </div>
+  const reviewFooter = (
+    <div className='flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 dark:border-slate-700 dark:bg-slate-900'>
+      <div className='flex items-center gap-1'>
+        <button
+          type='button'
+          onClick={() => {
+            setShowResultScreen(false);
+            setOverwritingBook(null);
+            setBookError('');
+            focusSoon('[data-autofocus]');
+          }}
+          className={BTN_QUIET}
+        >
+          <FiArrowLeft aria-hidden='true' className='size-4' /> Back to search
+        </button>
+        {rawAiResponse && (
+          <button
+            type='button'
+            onClick={() => setShowJsonModal(true)}
+            className={`${BTN_QUIET.replace('inline-flex ', '')} hidden sm:inline-flex`}
+          >
+            <FiCode aria-hidden='true' className='size-4' /> Raw response
+          </button>
+        )}
+      </div>
+      <div className='flex items-center gap-2'>
+        <button type='button' onClick={requestClose} className={BTN_QUIET}>
+          Cancel
+        </button>
+        <button type='submit' form={ids('review')} disabled={loading} className={BTN_PRIMARY}>
+          {loading ? (
+            <>
+              <FiRotateCw aria-hidden='true' className='size-4 animate-spin motion-reduce:animate-none' /> Saving…
+            </>
+          ) : (
+            <>
+              <FiCheck aria-hidden='true' className='size-4' /> {overwritingBook ? 'Save changes' : 'Add book'}
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
 
-            <div className='grid grid-cols-2 gap-3'>
-              <div>
-                <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>Priority</label>
-                <select
-                  value={issuePriority}
-                  onChange={(e) => setIssuePriority(e.target.value)}
-                  className='w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-900 outline-none focus:border-cyan-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 font-sans'
-                >
-                  <option value='highest'>Highest</option>
-                  <option value='high'>High</option>
-                  <option value='medium'>Medium</option>
-                  <option value='low'>Low</option>
-                  <option value='lowest'>Lowest</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1'>Description</label>
-              <MarkdownEditor
-                value={issueDesc}
-                onChange={(val) => setIssueDesc(val)}
-                placeholder='Optional context or acceptance criteria…'
-                minHeight='min-h-28'
-                ariaLabel='Issue description'
-              />
-            </div>
-
-            <div className='flex justify-end gap-2 pt-2'>
+  const modal = (
+    <div
+      className='fixed inset-0 z-[70] flex items-stretch justify-center bg-slate-950/60 sm:items-center sm:p-6'
+      onPointerDown={(e) => e.target === e.currentTarget && requestClose()}
+    >
+      <div
+        ref={panelRef}
+        role='dialog'
+        aria-modal='true'
+        aria-labelledby={ids('heading')}
+        onKeyDown={handlePanelKeyDown}
+        className={`relative flex h-dvh w-full flex-col overflow-hidden bg-white font-sans text-slate-900 sm:h-auto sm:max-h-[min(90vh,56rem)] sm:rounded-xl sm:border sm:border-slate-200 sm:shadow-[0_24px_48px_-12px_rgba(15,23,42,0.4)] dark:bg-slate-900 dark:text-slate-100 sm:dark:border-slate-700 ${panelWidth}`}
+      >
+        <header className='shrink-0 border-b border-slate-200 px-4 pt-3 sm:px-6 sm:pt-4 dark:border-slate-700'>
+          <div className='flex items-center justify-between gap-3'>
+            <h2 id={ids('heading')} className='text-lg font-semibold text-slate-950 dark:text-white'>
+              {heading}
+            </h2>
+            <button
+              type='button'
+              onClick={requestClose}
+              aria-label='Close'
+              className={`grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-950 pointer-coarse:size-11 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white ${RING}`}
+            >
+              <FiX aria-hidden='true' className='size-5' />
+            </button>
+          </div>
+          <nav aria-label='What to add' className='-mx-1 mt-1 flex gap-1 overflow-x-auto pb-2'>
+            {modeTabs.map((t) => (
+              <button
+                key={t.id}
+                type='button'
+                aria-pressed={mode === t.id}
+                onClick={() => {
+                  if (mode === t.id) return;
+                  if (reviewDirty && !window.confirm('Discard this book? The details on screen will be lost.')) return;
+                  setMode(t.id);
+                  setShowResultScreen(false);
+                }}
+                className={`shrink-0 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-colors pointer-coarse:min-h-11 ${RING} ${
+                  mode === t.id
+                    ? 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-950 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+            {!bookOnly && (
               <button
                 type='button'
-                onClick={onClose}
-                className='rounded-lg px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 font-sans'
+                onClick={() => {
+                  onClose();
+                  router.push('/admin/articles/new');
+                }}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-slate-600 hover:bg-slate-50 hover:text-slate-950 pointer-coarse:min-h-11 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-white ${RING}`}
               >
-                Cancel
+                New article <FiArrowRight aria-hidden='true' className='size-3.5' />
               </button>
-              <button
-                type='submit'
-                disabled={loading}
-                className='rounded-lg bg-cyan-600 px-5 py-2 text-xs font-bold text-white shadow-md shadow-cyan-600/30 hover:bg-cyan-500 transition disabled:opacity-50 font-sans'
-              >
-                {loading ? 'Creating…' : 'Create Issue'}
-              </button>
-            </div>
-          </form>
-        )}
+            )}
+          </nav>
+        </header>
 
-        {/* ============================================================== */}
-        {/* MODE 2: BATCH IMPORT STUDIO (CSV / ISBN LIST)                  */}
-        {/* ============================================================== */}
-        {mode === 'batch' && (
-          <div className='mt-3 space-y-4 font-sans max-h-[82vh] overflow-y-auto pr-1'>
-            <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80 pb-3'>
-              <div>
-                <h3 className='text-base font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans'>
-                  Batch Import Studio
-                  <span className='h-[20px] inline-flex items-center rounded-full bg-indigo-500/10 border border-indigo-500/30 px-2.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 font-sans leading-none'>
-                    Sequential AI Worker
-                  </span>
-                </h3>
-                <p className='text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans'>
-                  Load titles & authors or ISBNs from CSV/text, fetch live metadata sequentially, inspect & edit freely,
-                  and approve into your bookshelf.
-                </p>
+        <div className='min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5'>
+          {successMessage && (
+            <p
+              role='status'
+              className='mb-4 flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:border-emerald-700/60 dark:bg-emerald-950/60 dark:text-emerald-200'
+            >
+              <FiCheck aria-hidden='true' className='size-4 shrink-0' /> {successMessage}
+            </p>
+          )}
+
+          {mode === 'issue' && (
+            <form onSubmit={handleCreateIssue} className='space-y-4'>
+              <div className='grid grid-cols-2 gap-3'>
+                <div>
+                  <label htmlFor={ids('i-project')} className={LABEL}>
+                    Project
+                  </label>
+                  <select
+                    id={ids('i-project')}
+                    value={issueProject}
+                    onChange={(e) => setIssueProject(e.target.value)}
+                    className={FIELD}
+                  >
+                    <option value='PORT'>Portfolio (PORT)</option>
+                    <option value='LEM'>Lemony Lingora (LEM)</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor={ids('i-type')} className={LABEL}>
+                    Issue type
+                  </label>
+                  <select
+                    id={ids('i-type')}
+                    value={issueType}
+                    onChange={(e) => setIssueType(e.target.value)}
+                    className={FIELD}
+                  >
+                    <option value='task'>Task</option>
+                    <option value='bug'>Bug</option>
+                    <option value='story'>Story</option>
+                    <option value='epic'>Epic</option>
+                  </select>
+                </div>
               </div>
-            </div>
-
-            <BatchImportStudio onBookCreated={onBookCreated} onClose={onClose} existingBooks={existingBooks} />
-          </div>
-        )}
-
-        {/* ============================================================== */}
-        {/* MODE 3: EVIDENCE STUDIO (AI BOOK CAPTURE & REVIEW)             */}
-        {/* ============================================================== */}
-        {mode === 'book' && (
-          <div className='mt-3 space-y-4 font-sans max-h-[80vh] overflow-y-auto pr-1'>
-            {/* Studio Subheader */}
-            <div className='flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800/80 pb-3'>
               <div>
-                <h3 className='text-base font-bold text-slate-900 dark:text-white flex items-center gap-2 font-sans'>
-                  Evidence Studio
-                  <span className='h-[20px] inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 font-sans leading-none'>
-                    AI Verified Workflow
-                  </span>
-                </h3>
-                <p className='text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-sans'>
-                  One unified input surface, explicit source boundaries, and complete editorial review before saving.
-                </p>
-                <AIModelBadge className='mt-1.5' />
+                <label htmlFor={ids('i-title')} className={LABEL}>
+                  Title (required)
+                </label>
+                <input
+                  id={ids('i-title')}
+                  data-autofocus
+                  required
+                  type='text'
+                  value={issueTitle}
+                  onChange={(e) => setIssueTitle(e.target.value)}
+                  placeholder='Add offline audio cache'
+                  className={FIELD}
+                />
               </div>
-
-              {showResultScreen && (
-                <button
-                  type='button'
-                  onClick={() => setIsEditingFields(!isEditingFields)}
-                  className='self-start sm:self-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition font-sans'
-                >
-                  <FiEdit3 className='size-3.5' /> {isEditingFields ? 'View Summary Card' : 'Edit All Fields'}
+              <div className='grid grid-cols-2 gap-3'>
+                <div>
+                  <label htmlFor={ids('i-priority')} className={LABEL}>
+                    Priority
+                  </label>
+                  <select
+                    id={ids('i-priority')}
+                    value={issuePriority}
+                    onChange={(e) => setIssuePriority(e.target.value)}
+                    className={FIELD}
+                  >
+                    <option value='highest'>Highest</option>
+                    <option value='high'>High</option>
+                    <option value='medium'>Medium</option>
+                    <option value='low'>Low</option>
+                    <option value='lowest'>Lowest</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <span className={LABEL}>Description</span>
+                <MarkdownEditor
+                  value={issueDesc}
+                  onChange={(val) => setIssueDesc(val)}
+                  placeholder='Optional context or acceptance criteria…'
+                  minHeight='min-h-28'
+                  ariaLabel='Issue description'
+                />
+              </div>
+              <div className='flex justify-end gap-2 pt-2'>
+                <button type='button' onClick={onClose} className={BTN_QUIET}>
+                  Cancel
                 </button>
-              )}
+                <button
+                  type='submit'
+                  disabled={loading}
+                  className={`inline-flex min-h-10 items-center rounded-lg bg-cyan-700 px-4 text-sm font-semibold text-white hover:bg-cyan-800 disabled:opacity-60 ${RING}`}
+                >
+                  {loading ? 'Creating…' : 'Create issue'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {mode === 'batch' && (
+            <div className='space-y-4'>
+              <p className='text-sm text-slate-700 dark:text-slate-300'>
+                Paste titles and authors or ISBNs, or load a CSV. Each book is looked up in turn; check and approve them
+                before they go on your shelves.
+              </p>
+              <BatchImportStudio onBookCreated={onBookCreated} onClose={onClose} existingBooks={existingBooks} />
             </div>
+          )}
 
-            {bookError && (
-              <div
-                role='alert'
-                className='rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 font-sans'
-              >
-                {bookError}
-              </div>
-            )}
+          {mode === 'book' && (showResultScreen ? reviewStep : lookupStep)}
+        </div>
 
-            {/* Split Input + Live Preview Stage */}
-            <div className='grid grid-cols-1 lg:grid-cols-12 gap-5 items-start'>
-              {/* Left Column: Source Selection & Input Fields (7 cols) */}
-              <div className='lg:col-span-7 space-y-3.5'>
-                {/* 3 Source Buttons */}
-                <div className='grid grid-cols-3 gap-2'>
-                  <button
-                    type='button'
-                    onClick={() => {
-                      setStudioSource('title');
-                      setAutofillError('');
-                    }}
-                    className={`min-h-[58px] p-2.5 rounded-xl border text-left transition font-sans flex flex-col justify-center ${
-                      studioSource === 'title'
-                        ? 'border-emerald-600/70 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <span className='text-xs font-bold font-sans flex items-center gap-1.5'>
-                      <FiSearch className='size-3.5' /> Title + author
-                    </span>
-                    <span className='text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight font-sans'>
-                      AI generates all details
-                    </span>
-                  </button>
+        {mode === 'book' && showResultScreen && reviewFooter}
 
-                  <button
-                    type='button'
-                    onClick={() => {
-                      setStudioSource('isbn');
-                      setAutofillError('');
-                    }}
-                    className={`min-h-[58px] p-2.5 rounded-xl border text-left transition font-sans flex flex-col justify-center ${
-                      studioSource === 'isbn'
-                        ? 'border-emerald-600/70 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <span className='text-xs font-bold font-sans flex items-center gap-1.5'>
-                      <FiHash className='size-3.5' /> ISBN code
-                    </span>
-                    <span className='text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight font-sans'>
-                      Resolves official edition
-                    </span>
-                  </button>
-
-                  <button
-                    type='button'
-                    onClick={() => {
-                      setStudioSource('cover');
-                      setAutofillError('');
-                    }}
-                    className={`min-h-[58px] p-2.5 rounded-xl border text-left transition font-sans flex flex-col justify-center ${
-                      studioSource === 'cover'
-                        ? 'border-emerald-600/70 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 shadow-sm'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700'
-                    }`}
-                  >
-                    <span className='text-xs font-bold font-sans flex items-center gap-1.5'>
-                      <FiCamera className='size-3.5' /> Cover photo
-                    </span>
-                    <span className='text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 leading-tight font-sans'>
-                      Vision reads front cover
-                    </span>
-                  </button>
-                </div>
-
-                {/* Input Fields based on selected source */}
-                {studioSource !== 'cover' ? (
-                  <div className='space-y-3'>
-                    <div>
-                      <label className='block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                        {studioSource === 'title' ? 'What are you adding?' : 'Book ISBN-10 or ISBN-13'}
-                      </label>
-                      <input
-                        type='text'
-                        value={studioQuery}
-                        onChange={(e) => setStudioQuery(e.target.value)}
-                        placeholder={
-                          studioSource === 'title'
-                            ? 'e.g. Designing Data-Intensive Applications by Martin Kleppmann'
-                            : 'e.g. 9781449373320 or 1449373321'
-                        }
-                        className='w-full rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3.5 py-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 font-sans shadow-sm'
-                      />
-                    </div>
-
-                    <div className='grid grid-cols-2 gap-3'>
-                      <div>
-                        <label className='block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1 font-sans'>
-                          Shelf Destination
-                        </label>
-                        <select
-                          value={studioShelf}
-                          onChange={(e) => setStudioShelf(e.target.value)}
-                          className='w-full rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500 font-sans shadow-sm'
-                        >
-                          {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className='block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1 font-sans'>
-                          Reading State
-                        </label>
-                        <select
-                          value={studioStatus}
-                          onChange={(e) => setStudioStatus(e.target.value)}
-                          className='w-full rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500 font-sans shadow-sm'
-                        >
-                          {READING_STATUS_OPTIONS.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  /* Cover Photo Dropzone */
-                  <div className='space-y-3'>
-                    <div className='rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-950/60 p-5 text-center flex flex-col items-center justify-center space-y-2'>
-                      <div className='size-10 rounded-full bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400'>
-                        <FiUploadCloud className='size-5' />
-                      </div>
-                      <div className='text-xs font-bold text-slate-800 dark:text-slate-200 font-sans'>
-                        Photograph front cover or book spine
-                      </div>
-                      <p className='text-[11px] text-slate-500 dark:text-slate-400 max-w-sm font-sans'>
-                        AI vision reads visible title and author text. The uploaded photo is used for identification
-                        only and is not saved as the final cover.
-                      </p>
-
-                      <div className='pt-1'>
-                        <label className='inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-4 py-2 text-xs font-bold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shadow-sm transition font-sans'>
-                          <FiCamera className='size-3.5 text-emerald-600 dark:text-emerald-400' />
-                          {coverImageName ? 'Change Cover Photo' : 'Choose Cover Photo'}
-                          <input type='file' accept='image/*' onChange={handleCoverFileChange} className='hidden' />
-                        </label>
-                      </div>
-
-                      {coverImageName && (
-                        <div className='flex items-center gap-2 pt-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 font-sans'>
-                          <FiCheck className='size-3.5' /> Selected: {coverImageName}
-                        </div>
-                      )}
-                    </div>
-
-                    <div className='grid grid-cols-2 gap-3'>
-                      <div>
-                        <label className='block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1 font-sans'>
-                          Shelf Destination
-                        </label>
-                        <select
-                          value={studioShelf}
-                          onChange={(e) => setStudioShelf(e.target.value)}
-                          className='w-full rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500 font-sans shadow-sm'
-                        >
-                          {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div>
-                        <label className='block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1 font-sans'>
-                          Reading State
-                        </label>
-                        <select
-                          value={studioStatus}
-                          onChange={(e) => setStudioStatus(e.target.value)}
-                          className='w-full rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 outline-none focus:border-emerald-500 font-sans shadow-sm'
-                        >
-                          {READING_STATUS_OPTIONS.map((st) => (
-                            <option key={st.id} value={st.id}>
-                              {st.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Find & Enrich Button */}
-                <div className='pt-1'>
-                  <button
-                    type='button'
-                    onClick={runEvidenceStudioEnrichment}
-                    disabled={Boolean(autofillMode)}
-                    className='w-full inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-5 py-3 text-xs font-bold text-white shadow-md shadow-emerald-700/20 transition active:scale-[0.99] disabled:opacity-50 font-sans'
-                  >
-                    {autofillMode ? (
-                      <>
-                        <FiRotateCw className='size-4 animate-spin' />
-                        {autofillMode === 'image'
-                          ? 'AI Vision is reading cover…'
-                          : 'AI is generating 18 fields & retrieving cover…'}
-                      </>
-                    ) : (
-                      <>
-                        <LuSparkles className='size-4' /> Find & Enrich Record
-                      </>
-                    )}
-                  </button>
-                </div>
-
-                {/* Execution Pipeline Tracker */}
-                {(pipelineStep > 0 || autofillMessage) && (
-                  <div className='rounded-xl border border-purple-200 dark:border-purple-500/30 bg-purple-50/50 dark:bg-purple-950/20 p-3 space-y-2 font-sans'>
-                    <div className='flex items-center gap-2 flex-wrap text-[11px] font-bold font-sans'>
-                      <span
-                        className={`px-2 py-0.5 rounded-md transition ${
-                          pipelineStep >= 1
-                            ? 'bg-purple-600 text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                        }`}
-                      >
-                        1. AI identifies + generates
-                      </span>
-                      <FiArrowRight className='size-3 text-purple-400' />
-                      <span
-                        className={`px-2 py-0.5 rounded-md transition ${
-                          pipelineStep >= 2
-                            ? 'bg-purple-600 text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                        }`}
-                      >
-                        2. Google Books finds cover
-                      </span>
-                      <FiArrowRight className='size-3 text-purple-400' />
-                      <span
-                        className={`px-2 py-0.5 rounded-md transition ${
-                          pipelineStep >= 3
-                            ? 'bg-emerald-600 text-white shadow-xs'
-                            : 'bg-white dark:bg-slate-900 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800'
-                        }`}
-                      >
-                        3. Review ready
-                      </span>
-                    </div>
-                    {autofillMessage && (
-                      <p className='text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1 font-sans'>
-                        <FiCheck className='size-3.5 shrink-0' /> {autofillMessage}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {autofillError && (
-                  <div className='rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 font-sans'>
-                    {autofillError}
-                  </div>
-                )}
-              </div>
-
-              {/* Right Column: Live Evidence Review Aside (5 cols) */}
-              <div className='lg:col-span-5 rounded-2xl bg-emerald-50/70 dark:bg-[#141e17] text-slate-900 dark:text-white p-4 sm:p-5 shadow-sm dark:shadow-xl border border-emerald-200/80 dark:border-emerald-950/60 space-y-3.5 font-sans'>
-                <div className='flex items-center justify-between text-[11px] font-bold text-emerald-800 dark:text-emerald-400 border-b border-emerald-200/80 dark:border-emerald-900/60 pb-2 font-sans'>
-                  <span>LIVE EVIDENCE PREVIEW</span>
-                  <div className='flex items-center gap-2'>
-                    {rawAiResponse && (
-                      <button
-                        type='button'
-                        onClick={() => setShowJsonModal(true)}
-                        className='h-[20px] inline-flex items-center gap-1 rounded-full bg-indigo-500/15 text-indigo-700 dark:bg-indigo-500/25 dark:text-indigo-300 border border-indigo-500/30 px-2 text-[10px] font-bold font-sans leading-none hover:bg-indigo-500/25 transition'
-                        title='View AI JSON response'
-                      >
-                        <FiCode className='size-2.5' /> AI JSON
-                      </button>
-                    )}
-                    <span className='h-[18px] inline-flex items-center rounded-full bg-emerald-500/15 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 px-2 text-[9px] uppercase font-bold tracking-wider font-sans leading-none'>
-                      Draft Record
-                    </span>
-                  </div>
-                </div>
-
-                <div className='flex gap-4 items-start'>
-                  {/* Miniature 3D Book Cover */}
-                  <div className='w-24 shrink-0 aspect-[2/3] rounded-lg overflow-hidden shadow-2xl bg-gradient-to-br from-emerald-800 via-neutral-900 to-black border border-emerald-600/30 flex flex-col justify-between p-2 text-left relative'>
-                    {autofillExtra.coverUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={autofillExtra.coverUrl}
-                        alt='Cover'
-                        className='absolute inset-0 size-full object-cover rounded-lg'
-                      />
-                    ) : (
-                      <>
-                        <div className='text-[8px] font-black uppercase tracking-wider text-emerald-300 font-sans'>
-                          {autofillExtra.publisher || "O'REILLY"}
-                        </div>
-                        <div className='text-[9.5px] font-bold leading-tight text-white line-clamp-3 font-sans'>
-                          {previewTitle}
-                        </div>
-                        <div className='text-[8px] font-medium text-emerald-200/80 line-clamp-1 font-sans'>
-                          {previewAuthor}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  <div className='flex-1 min-w-0 space-y-1 text-left font-sans'>
-                    <h4 className='text-sm font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug font-sans'>
-                      {previewTitle}
-                    </h4>
-                    <p className='text-xs text-slate-600 dark:text-emerald-200/70 font-sans'>
-                      by {previewAuthor} · {bookTotalPages || 300} pages
-                    </p>
-                    <div className='pt-1 flex flex-wrap gap-1.5 font-sans'>
-                      <span className='h-[20px] inline-flex items-center rounded-full bg-emerald-100/90 dark:bg-emerald-950/90 border border-emerald-300/80 dark:border-emerald-800/80 px-2.5 text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-300 font-sans leading-none'>
-                        {activeShelfLabel}
-                      </span>
-                      <span className='h-[20px] inline-flex items-center rounded-full bg-emerald-100/90 dark:bg-emerald-950/90 border border-emerald-300/80 dark:border-emerald-800/80 px-2.5 text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-300 font-sans leading-none'>
-                        {activeStatusLabel}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Evidence Facts Rows */}
-                <div className='border-t border-emerald-200/80 dark:border-emerald-900/60 pt-2.5 space-y-2 text-xs font-sans'>
-                  <div className='flex items-center justify-between text-slate-600 dark:text-slate-300 font-sans'>
-                    <span className='text-slate-500 dark:text-slate-400 font-sans'>Publisher</span>
-                    <span className='font-bold text-slate-800 dark:text-white flex items-center gap-1 font-sans'>
-                      {autofillExtra.publisher || 'To be determined'}
-                      {autofillExtra.publisher && (
-                        <span className='h-[16px] inline-flex items-center rounded-full bg-purple-500/20 text-purple-700 dark:bg-purple-500/30 dark:text-purple-300 px-1.5 text-[9px] font-bold leading-none'>
-                          AI
-                        </span>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className='flex items-center justify-between text-slate-600 dark:text-slate-300 font-sans'>
-                    <span className='text-slate-500 dark:text-slate-400 font-sans'>Genre</span>
-                    <span className='font-bold text-slate-800 dark:text-white flex items-center gap-1 font-sans'>
-                      {bookGenre || 'General'}
-                      {bookGenre && (
-                        <span className='h-[16px] inline-flex items-center rounded-full bg-purple-500/20 text-purple-700 dark:bg-purple-500/30 dark:text-purple-300 px-1.5 text-[9px] font-bold leading-none'>
-                          AI
-                        </span>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className='flex items-center justify-between text-slate-600 dark:text-slate-300 font-sans'>
-                    <span className='text-slate-500 dark:text-slate-400 font-sans'>Pages</span>
-                    <span className='font-bold text-slate-800 dark:text-white flex items-center gap-1 font-sans'>
-                      {bookTotalPages || '300'}p
-                      {autofillExtra.publishedYear && (
-                        <span className='h-[16px] inline-flex items-center rounded-full bg-emerald-500/20 text-emerald-700 dark:bg-emerald-500/30 dark:text-emerald-300 px-1.5 text-[9px] font-bold leading-none'>
-                          GB
-                        </span>
-                      )}
-                    </span>
-                  </div>
-
-                  <div className='flex items-center justify-between text-slate-600 dark:text-slate-300 font-sans'>
-                    <span className='text-slate-500 dark:text-slate-400 font-sans'>Confidence</span>
-                    <span className='font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1 font-sans'>
-                      {pipelineStep >= 3 ? '100% High Trust' : 'Ready to Enrich'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* ============================================================== */}
-            {/* BOOK ALREADY IN DATABASE SCREEN                                */}
-            {/* ============================================================== */}
-            {existingBookFound && (
-              <div className='mt-5 rounded-2xl border-2 border-emerald-500/40 bg-gradient-to-br from-emerald-50/90 via-slate-50 to-emerald-50/40 dark:from-emerald-500/10 dark:via-slate-900/80 dark:to-slate-950 p-5 sm:p-6 space-y-5 font-sans animate-in fade-in zoom-in-95 duration-300 shadow-md dark:shadow-2xl'>
-                {/* User-friendly Alert Header */}
-                <div className='flex items-start gap-3.5'>
-                  <div className='size-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-600 dark:bg-emerald-500/20 dark:border-emerald-500/40 dark:text-emerald-400 flex items-center justify-center shrink-0'>
-                    <FiCheckCircle className='size-6' />
-                  </div>
-                  <div className='space-y-1 flex-1 min-w-0 text-left'>
-                    <div className='flex items-center gap-2'>
-                      <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:bg-emerald-500/20 dark:border-emerald-500/40 dark:text-emerald-300 px-2.5 text-[10.5px] font-bold uppercase tracking-wider font-sans leading-none shadow-xs'>
-                        <FiBookmark className='size-3' /> Already in Library
-                      </span>
-                      <span className='text-xs text-slate-500 dark:text-slate-400 font-sans'>
-                        Record exists in database
-                      </span>
-                    </div>
-                    <h3 className='text-base sm:text-lg font-bold text-slate-900 dark:text-white font-sans'>
-                      &ldquo;{existingBookFound.title}&rdquo; is already in your database!
-                    </h3>
-                  </div>
-                </div>
-
-                {/* Existing Book Summary Box */}
-                <div className='rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 p-4 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between text-left shadow-sm'>
-                  <div className='flex items-center gap-4 min-w-0'>
-                    <div className='w-16 h-24 rounded-lg overflow-hidden shrink-0 shadow-md bg-slate-100 dark:bg-neutral-900 border border-slate-200 dark:border-slate-700 flex items-center justify-center'>
-                      {getBookCoverSrc(existingBookFound) ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={getBookCoverSrc(existingBookFound)}
-                          alt={existingBookFound.title}
-                          className='size-full object-cover object-center'
-                        />
-                      ) : (
-                        <FiBookOpen className='size-7 text-slate-400 dark:text-slate-500' />
-                      )}
-                    </div>
-                    <div className='space-y-1 min-w-0'>
-                      <h4 className='text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate font-sans'>
-                        {existingBookFound.title}
-                      </h4>
-                      <p className='text-xs text-slate-500 dark:text-slate-400 font-sans'>
-                        by{' '}
-                        <span className='text-slate-800 dark:text-slate-200 font-medium'>
-                          {existingBookFound.author}
-                        </span>
-                        {existingBookFound.publishedYear ? ` · ${existingBookFound.publishedYear}` : ''}
-                      </p>
-                      <div className='flex flex-wrap items-center gap-2 pt-1 font-sans'>
-                        <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-slate-100 dark:bg-slate-800 px-2.5 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 capitalize border border-slate-200 dark:border-slate-700 font-sans leading-none shadow-2xs'>
-                          Shelf: {existingBookFound.shelf || 'Technical'}
-                        </span>
-                        <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-emerald-100/90 dark:bg-emerald-950/80 border border-emerald-300/80 dark:border-emerald-700/60 px-2.5 text-[10.5px] font-semibold text-emerald-800 dark:text-emerald-300 capitalize font-sans leading-none shadow-2xs'>
-                          Status: {existingBookFound.status || 'Reading'}
-                        </span>
-                        {existingBookFound.rating && (
-                          <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-amber-100/90 dark:bg-amber-950/70 border border-amber-300/80 dark:border-amber-700/50 px-2 text-[10.5px] font-bold text-amber-800 dark:text-amber-300 font-sans leading-none shadow-2xs'>
-                            ★ {existingBookFound.rating}
-                          </span>
-                        )}
-                        {(existingBookFound.pages || existingBookFound.totalPages) && (
-                          <span className='h-[20px] inline-flex items-center rounded-full bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 px-2 text-[10.5px] font-medium text-slate-600 dark:text-slate-400 font-sans leading-none'>
-                            {existingBookFound.pages || existingBookFound.totalPages} pages
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Why Read / Value Preview if available */}
-                {(existingBookFound.whyRead || existingBookFound.description) && (
-                  <div className='p-3.5 rounded-xl border border-indigo-200 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-950/30 text-xs space-y-1.5 font-sans text-left'>
-                    <div>
-                      <span className='h-[20px] inline-flex items-center gap-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 px-2.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 font-sans leading-none'>
-                        <LuSparkles className='size-2.5' />
-                        {existingBookFound.whyRead ? 'Core Value Proposition & ROI' : 'Synopsis'}
-                      </span>
-                    </div>
-                    <p className='line-clamp-2 leading-relaxed text-slate-700 dark:text-slate-300 font-sans'>
-                      {existingBookFound.whyRead || existingBookFound.description}
-                    </p>
-                  </div>
-                )}
-
-                {/* Actions: OK (closes search) and Open Details (opens saved book) */}
-                <div className='flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 font-sans'>
-                  <button
-                    type='button'
-                    onClick={() => {
-                      setExistingBookFound(null);
-                    }}
-                    className='text-xs font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition font-sans'
-                  >
-                    ← Search for a different book
-                  </button>
-
-                  <div className='flex items-center gap-2.5 font-sans w-full sm:w-auto justify-end flex-wrap sm:flex-nowrap'>
-                    <button
-                      type='button'
-                      onClick={handleRefetchAndOverwrite}
-                      disabled={loading || pipelineStep === 1 || pipelineStep === 2}
-                      className='inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 via-purple-600 to-indigo-600 hover:from-amber-600 hover:to-indigo-700 px-4 py-2 text-xs font-bold text-white shadow-md shadow-indigo-500/20 transition active:scale-95 font-sans disabled:opacity-50'
-                      title='Refetch fresh metadata with AI and overwrite this existing record'
-                    >
-                      <LuSparkles className='size-3.5 text-amber-200 animate-pulse' />
-                      Refetch with AI &amp; Overwrite
-                    </button>
-                    {rawAiResponse && (
-                      <button
-                        type='button'
-                        onClick={() => setShowJsonModal(true)}
-                        className='inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white dark:border-slate-800 dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition font-sans shadow-xs'
-                        title='View raw JSON data'
-                      >
-                        <FiCode className='size-3.5 text-indigo-500' /> View JSON
-                      </button>
-                    )}
-                    <button
-                      type='button'
-                      onClick={() => {
-                        setExistingBookFound(null);
-                        onClose();
-                      }}
-                      className='inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 px-4 py-2 text-xs font-bold text-slate-700 dark:text-white transition font-sans'
-                    >
-                      <FiCheck className='size-3.5' /> OK
-                    </button>
-
-                    <button
-                      type='button'
-                      onClick={() => {
-                        const targetBook = existingBookFound;
-                        setExistingBookFound(null);
-                        onClose();
-                        if (onOpenDetail) {
-                          onOpenDetail(targetBook);
-                        } else {
-                          router.push(`/admin/books/${encodeURIComponent(targetBook.id)}`);
-                        }
-                      }}
-                      className='inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-5 py-2 text-xs font-bold text-white shadow-md shadow-emerald-700/20 transition active:scale-95 font-sans'
-                    >
-                      <FiExternalLink className='size-3.5' /> Open Details
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ============================================================== */}
-            {/* EVIDENCE STUDIO COMPLETE REVIEW SCREEN                          */}
-            {/* ============================================================== */}
-            {!existingBookFound && showResultScreen && (
-              <div className='mt-5 border-t border-slate-200 dark:border-slate-800 pt-5 space-y-4 font-sans animate-in fade-in duration-300'>
-                {overwritingBookId && (
-                  <div className='rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 flex items-center justify-between text-amber-900 dark:text-amber-200 font-sans text-xs shadow-xs'>
-                    <div className='flex items-center gap-2.5'>
-                      <FiRotateCw
-                        className='size-4 text-amber-500 shrink-0 animate-spin'
-                        style={{ animationDuration: '4s' }}
-                      />
-                      <div>
-                        <strong className='font-bold block text-slate-900 dark:text-white'>
-                          Overwrite Mode Active
-                        </strong>
-                        <span className='text-slate-600 dark:text-slate-300'>
-                          Saving this reviewed metadata will update and overwrite the existing record in your database.
-                        </span>
-                      </div>
-                    </div>
-                    <button
-                      type='button'
-                      onClick={() => setOverwritingBookId(null)}
-                      className='text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:underline shrink-0 ml-2 font-sans'
-                    >
-                      Cancel Overwrite
-                    </button>
-                  </div>
-                )}
-                {/* Result Screen Header */}
-                <div className='flex flex-col sm:flex-row items-start justify-between gap-4 bg-slate-50 dark:bg-slate-950/70 p-4 rounded-2xl border border-slate-200 dark:border-slate-800'>
-                  <div className='flex items-start gap-4'>
-                    <div className='size-16 shrink-0 rounded-xl overflow-hidden shadow-lg border border-slate-300 dark:border-slate-700 bg-neutral-900'>
-                      {autofillExtra.coverUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={autofillExtra.coverUrl}
-                          alt='Book cover'
-                          className='size-full object-cover object-center'
-                        />
-                      ) : (
-                        <div className='size-full flex items-center justify-center text-xs font-bold text-slate-400'>
-                          Cover
-                        </div>
-                      )}
-                    </div>
-
-                    <div className='space-y-1 text-left font-sans'>
-                      <div className='flex items-center gap-2'>
-                        <span className='h-[20px] inline-flex items-center rounded-full bg-purple-500/10 border border-purple-500/30 px-2.5 text-[10px] font-bold text-purple-700 dark:text-purple-300 font-sans leading-none'>
-                          Metadata by AI
-                        </span>
-                        {autofillExtra.coverUrl && (
-                          <span className='h-[20px] inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 font-sans leading-none'>
-                            Cover from Google Books
-                          </span>
-                        )}
-                      </div>
-                      <h3 className='text-lg font-black text-slate-900 dark:text-white leading-tight font-sans'>
-                        {previewTitle}
-                      </h3>
-                      <p className='text-xs text-slate-500 dark:text-slate-400 font-sans'>
-                        {previewAuthor} · {bookGenre || 'General'} · {autofillExtra.publishedYear || 'Recent Edition'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className='flex items-center gap-2 self-end sm:self-auto'>
-                    {rawAiResponse && (
-                      <button
-                        type='button'
-                        onClick={() => setShowJsonModal(true)}
-                        className='inline-flex items-center gap-1.5 rounded-xl border border-purple-200 dark:border-purple-800/80 bg-purple-50 dark:bg-purple-950/40 px-3 py-1.5 text-xs font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/60 shadow-xs transition font-sans'
-                        title='View raw AI response in syntax-formatted JSON'
-                      >
-                        <FiCode className='size-3.5 text-purple-500' /> View AI JSON
-                      </button>
-                    )}
-                    <button
-                      type='button'
-                      onClick={() => setIsEditingFields(!isEditingFields)}
-                      className='rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 shadow-sm transition font-sans'
-                    >
-                      {isEditingFields ? 'Done Editing' : 'Edit All Fields'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* READ-ONLY REVIEW GRID */}
-                {!isEditingFields && (
-                  <div className='grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 text-left font-sans'>
-                    {/* Description (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Description / Synopsis
-                      </small>
-                      <p className='text-xs text-slate-700 dark:text-slate-300 leading-relaxed font-sans'>
-                        {bookDescription ||
-                          'A comprehensive exploration of the principles, trade-offs, and design decisions behind reliable, scalable, and maintainable systems.'}
-                      </p>
-                    </div>
-
-                    {/* Why Read & Core Value Proposition (Wide, Featured Gradient Card) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-indigo-200/80 dark:border-indigo-800/60 bg-gradient-to-br from-indigo-50/70 via-purple-50/40 to-transparent dark:from-indigo-950/40 dark:via-purple-950/20 dark:to-transparent space-y-1.5'>
-                      <div className='flex items-center gap-1.5'>
-                        <span className='h-[20px] inline-flex items-center rounded-full bg-indigo-500/10 border border-indigo-500/30 px-2.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300 font-sans leading-none'>
-                          <LuSparkles className='size-2.5 mr-1 text-indigo-500' /> Core Value & ROI
-                        </span>
-                        <small className='text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-sans'>
-                          Why Read — Is It Really Worth It?
-                        </small>
-                      </div>
-                      <WhyReadContent
-                        text={
-                          bookWhyRead ||
-                          autofillExtra.whyRead ||
-                          'Essential reading for mastering resilient distributed systems, offering immense mental model returns that justify every hour invested.'
-                        }
-                      />
-                    </div>
-
-                    {/* Key Themes Chips (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Key Themes
-                      </small>
-                      <div className='flex flex-wrap gap-1.5 font-sans'>
-                        {bookKeyThemes ? (
-                          bookKeyThemes
-                            .split(',')
-                            .map((t) => t.trim())
-                            .filter(Boolean)
-                            .map((theme, i) => (
-                              <span
-                                key={i}
-                                className='h-[20px] inline-flex items-center rounded-full bg-purple-500/10 border border-purple-500/30 px-2.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300 leading-none font-sans'
-                              >
-                                {theme}
-                              </span>
-                            ))
-                        ) : (
-                          <span className='text-xs text-slate-400 font-sans'>General Architecture & Engineering</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Target Audience */}
-                    {/* Target Audience (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Target Audience
-                      </small>
-                      <p className='text-xs text-slate-800 dark:text-slate-200 font-sans font-medium'>
-                        {Array.isArray(autofillExtra.targetAudience) && autofillExtra.targetAudience.length
-                          ? autofillExtra.targetAudience.join(', ')
-                          : 'General readers and enthusiasts'}
-                      </p>
-                    </div>
-
-                    {/* Notable Quote (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Notable Quote
-                      </small>
-                      <p className='text-xs italic text-slate-800 dark:text-slate-200 leading-relaxed font-sans'>
-                        &quot;
-                        {(Array.isArray(autofillExtra.notableQuotes) && autofillExtra.notableQuotes[0]) ||
-                          'Reliability is continuing to work correctly even when things go wrong.'}
-                        &quot;
-                      </p>
-                    </div>
-
-                    {/* Similar Books (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Similar Recommended Books
-                      </small>
-                      <p className='text-xs text-slate-700 dark:text-slate-300 font-sans'>
-                        {Array.isArray(autofillExtra.similarBooks) && autofillExtra.similarBooks.length
-                          ? autofillExtra.similarBooks.join(' · ')
-                          : 'Database Internals · Fundamentals of Software Architecture'}
-                      </p>
-                    </div>
-
-                    {/* Cultural Legacy (Wide) */}
-                    <div className='sm:col-span-2 md:col-span-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/40 space-y-1'>
-                      <small className='block text-[10.5px] font-bold uppercase tracking-wider text-slate-400 font-sans'>
-                        Cultural Legacy & Impact
-                      </small>
-                      <p className='text-xs text-slate-700 dark:text-slate-300 font-sans'>
-                        {autofillExtra.legacy ||
-                          'A seminal modern text shaping how teams architect resilient distributed storage systems.'}
-                      </p>
-                    </div>
-                  </div>
-                )}
-
-                {/* INLINE EDITING MODE */}
-                {isEditingFields && (
-                  <div className='p-4 rounded-2xl border border-amber-300/80 dark:border-amber-500/30 bg-amber-50/30 dark:bg-amber-950/10 space-y-3 text-left font-sans'>
-                    <div className='flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 font-sans'>
-                      <FiEdit3 className='size-3.5' /> Editing Book Record Details
-                    </div>
-
-                    <div className='grid grid-cols-1 sm:grid-cols-2 gap-3'>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Title *
-                        </label>
-                        <input
-                          type='text'
-                          value={bookTitle}
-                          onChange={(e) => setBookTitle(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Author *
-                        </label>
-                        <input
-                          type='text'
-                          value={bookAuthor}
-                          onChange={(e) => setBookAuthor(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                    </div>
-
-                    <div className='grid grid-cols-2 sm:grid-cols-4 gap-3'>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Pages
-                        </label>
-                        <input
-                          type='number'
-                          value={bookTotalPages}
-                          onChange={(e) => setBookTotalPages(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Genre
-                        </label>
-                        <input
-                          type='text'
-                          value={bookGenre}
-                          onChange={(e) => setBookGenre(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Language
-                        </label>
-                        <input
-                          type='text'
-                          value={bookLanguage}
-                          onChange={(e) => setBookLanguage(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                      <div>
-                        <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                          Rating (1-5)
-                        </label>
-                        <input
-                          type='number'
-                          min='1'
-                          max='5'
-                          value={bookRating}
-                          onChange={(e) => setBookRating(e.target.value)}
-                          className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                        Description
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={bookDescription}
-                        onChange={(e) => setBookDescription(e.target.value)}
-                        className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                      />
-                    </div>
-
-                    <div>
-                      <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                        Why Read, Tangible Value &amp; ROI (Is it really worth it?)
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={bookWhyRead}
-                        onChange={(e) => setBookWhyRead(e.target.value)}
-                        placeholder='Why should one read this book, what value does it provide, and is it really worth it?'
-                        className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                      />
-                    </div>
-
-                    <div>
-                      <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                        Key Themes (comma-separated)
-                      </label>
-                      <input
-                        type='text'
-                        value={bookKeyThemes}
-                        onChange={(e) => setBookKeyThemes(e.target.value)}
-                        className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                      />
-                    </div>
-
-                    <div>
-                      <label className='block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1 font-sans'>
-                        Personal Notes / Shelf Thesis
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={bookNotes}
-                        onChange={(e) => setBookNotes(e.target.value)}
-                        placeholder='Takeaways, reading goals, mental models…'
-                        className='w-full rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 font-sans'
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* Evidence Studio Review Action Footer */}
-                <div className='flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800 font-sans'>
-                  <div className='flex items-center gap-2'>
-                    <button
-                      type='button'
-                      onClick={() => {
-                        setShowResultScreen(false);
-                        setPipelineStep(0);
-                        setOverwritingBookId(null);
-                      }}
-                      className='inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition font-sans'
-                    >
-                      <FiRotateCw className='size-3.5' /> Regenerate Metadata
-                    </button>
-                    {rawAiResponse && (
-                      <button
-                        type='button'
-                        onClick={() => setShowJsonModal(true)}
-                        className='inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 transition font-sans shadow-xs'
-                      >
-                        <FiCode className='size-3.5 text-indigo-500' /> View AI JSON
-                      </button>
-                    )}
-                  </div>
-
-                  <div className='flex items-center gap-2'>
-                    <button
-                      type='button'
-                      onClick={onClose}
-                      className='rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 font-sans'
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type='button'
-                      onClick={handleSaveReviewedBook}
-                      disabled={loading}
-                      className='inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-emerald-700/20 transition active:scale-95 disabled:opacity-50 font-sans'
-                    >
-                      {loading ? (
-                        <>
-                          <FiRotateCw className='size-3.5 animate-spin' /> Saving Record…
-                        </>
-                      ) : (
-                        <>
-                          <FiCheck className='size-3.5' /> Add Reviewed Book
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* AI Response Plain JSON Viewer Modal */}
         {showJsonModal && rawAiResponse && (
-          <div className='fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs font-sans animate-in fade-in duration-200'>
-            <div className='relative w-full max-w-2xl max-h-[85vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden font-sans'>
-              {/* Modal Header */}
-              <div className='flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 font-sans'>
-                <div className='flex items-center gap-2.5 font-sans'>
-                  <div className='size-8 rounded-lg bg-indigo-500/10 dark:bg-indigo-500/20 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 flex items-center justify-center font-sans'>
-                    <FiCode className='size-4' />
-                  </div>
-                  <div>
-                    <h3 className='text-sm font-bold text-slate-900 dark:text-white font-sans flex items-center gap-2'>
-                      AI Response JSON
-                      <span className='h-[18px] inline-flex items-center rounded-full bg-purple-500/15 border border-purple-500/30 px-2 text-[9.5px] font-bold text-purple-700 dark:text-purple-300 font-sans leading-none'>
-                        Syntax Formatted
-                      </span>
-                    </h3>
-                    <p className='text-[11px] text-slate-500 dark:text-slate-400 font-sans'>
-                      Structured payload received from AI Autofill
-                    </p>
-                  </div>
-                </div>
-
-                <div className='flex items-center gap-2 font-sans'>
+          <div className='absolute inset-0 z-10 flex items-center justify-center bg-slate-950/50 p-4'>
+            <div
+              ref={jsonRef}
+              role='dialog'
+              aria-modal='true'
+              aria-labelledby={ids('json')}
+              className='flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900'
+            >
+              <div className='flex items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-700'>
+                <h3 id={ids('json')} className='text-sm font-semibold text-slate-950 dark:text-white'>
+                  Raw lookup response
+                  <span className='ml-2 font-normal text-slate-600 dark:text-slate-400'>
+                    {Object.keys(rawAiResponse || {}).length} fields
+                  </span>
+                </h3>
+                <div className='flex items-center gap-1'>
                   <button
                     type='button'
                     onClick={() => {
@@ -1688,56 +1424,42 @@ export const QuickAddModal = ({
                       setCopiedJson(true);
                       setTimeout(() => setCopiedJson(false), 2000);
                     }}
-                    className='inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white dark:border-slate-700 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition font-sans shadow-xs'
+                    className={BTN_QUIET}
                   >
                     {copiedJson ? (
-                      <>
-                        <FiCheck className='size-3.5 text-emerald-600 dark:text-emerald-400' />
-                        <span className='text-emerald-600 dark:text-emerald-400 font-semibold'>Copied!</span>
-                      </>
+                      <FiCheck aria-hidden='true' className='size-4' />
                     ) : (
-                      <>
-                        <FiCopy className='size-3.5 text-slate-500' />
-                        <span>Copy JSON</span>
-                      </>
+                      <FiCopy aria-hidden='true' className='size-4' />
                     )}
+                    {copiedJson ? 'Copied' : 'Copy'}
                   </button>
                   <button
                     type='button'
+                    autoFocus
                     onClick={() => setShowJsonModal(false)}
-                    className='size-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition font-sans'
+                    aria-label='Close raw response'
+                    className={`grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 ${RING}`}
                   >
-                    <FiX className='size-4' />
+                    <FiX aria-hidden='true' className='size-4' />
                   </button>
                 </div>
               </div>
-
-              {/* Modal Body - JSON syntax viewer */}
-              <div className='p-4 overflow-y-auto max-h-[calc(85vh-115px)] bg-slate-50 dark:bg-slate-950 font-sans border-y border-slate-200 dark:border-slate-800/80'>
-                <pre
-                  className='text-xs leading-relaxed font-sans whitespace-pre text-slate-800 dark:text-slate-200 selection:bg-indigo-500/20 font-normal'
-                  dangerouslySetInnerHTML={{
-                    __html: renderHighlightedJson(rawAiResponse)
-                  }}
-                />
-              </div>
-
-              {/* Modal Footer */}
-              <div className='px-5 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 font-sans'>
-                <span className='font-sans'>{Object.keys(rawAiResponse || {}).length} properties returned</span>
-                <button
-                  type='button'
-                  onClick={() => setShowJsonModal(false)}
-                  className='px-3 py-1 rounded-md text-xs font-semibold text-slate-700 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800 transition font-sans'
-                >
-                  Close
-                </button>
-              </div>
+              <pre
+                className='overflow-auto bg-slate-50 p-4 font-mono text-xs leading-relaxed whitespace-pre text-slate-800 dark:bg-slate-950 dark:text-slate-200'
+                dangerouslySetInnerHTML={{ __html: renderHighlightedJson(rawAiResponse) }}
+              />
             </div>
           </div>
         )}
       </div>
     </div>
+  );
+
+  return (
+    <>
+      {createPortal(modal, document.body)}
+      {toastNode}
+    </>
   );
 };
 

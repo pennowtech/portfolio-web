@@ -4,15 +4,17 @@
 // (OpenAI-style chat/completions vs Anthropic's Messages API) live in one
 // place instead of three.
 //
-// Two more kinds live here too, each routed to its own module rather than
+// Three more kinds live here too, each routed to its own module rather than
 // a generic HTTP call: ghcopilot (GitHub Copilot's device-flow sign-in,
-// ported from the architecture project -- see utils/githubCopilot.js) and
-// claudecode (the local Claude Code CLI relay, local-only -- see
-// utils/claudeCli.js). Both degrade to a clean AiProviderError instead of
-// throwing/crashing when their prerequisite (a GitHub sign-in, or the CLI
-// binary) isn't present, which is always the case on the deployed site.
+// ported from the architecture project -- see utils/githubCopilot.js),
+// claudecode (the local Claude Code CLI relay -- see utils/claudeCli.js),
+// and codexcli (the local OpenAI Codex CLI relay -- see utils/codexCli.js).
+// All three degrade to a clean AiProviderError instead of throwing/crashing
+// when their prerequisite (a GitHub sign-in, or the CLI binary) isn't
+// present, which is always the case on the deployed site.
 import { exchangeCopilotToken, listCopilotModels, copilotRequestHeaders, GithubCopilotError } from './githubCopilot';
 import { claudeCliTurn, ClaudeCliError } from './claudeCli';
+import { codexCliTurn, CodexCliError } from './codexCli';
 
 const DEFAULT_BASE_URLS = {
   groq: 'https://api.groq.com/openai/v1',
@@ -36,7 +38,9 @@ export class AiProviderError extends Error {}
 // messages -- just rethrown as the one error type every caller already
 // knows to treat as "show this message", not a 500.
 const asAiError = (error) => {
-  if (error instanceof GithubCopilotError || error instanceof ClaudeCliError) return new AiProviderError(error.message);
+  if (error instanceof GithubCopilotError || error instanceof ClaudeCliError || error instanceof CodexCliError) {
+    return new AiProviderError(error.message);
+  }
   return error;
 };
 
@@ -209,6 +213,13 @@ export const listModels = async (provider, { apiKey, baseUrl, connOpts } = {}) =
     return ['sonnet', 'opus', 'haiku'];
   }
 
+  if (provider === 'codexcli') {
+    // Codex's own CLI has no "list models" call either; its valid model
+    // names change over time, so these are offered as a starting point and
+    // can be freely overridden with any model id Codex itself accepts.
+    return ['gpt-5.1-codex', 'gpt-5.1', 'gpt-5.1-codex-mini'];
+  }
+
   throw new AiProviderError(`Unknown provider "${provider}".`);
 };
 
@@ -347,6 +358,23 @@ export const chatComplete = async (
     }
   }
 
+  if (provider === 'codexcli') {
+    try {
+      const result = await codexCliTurn({
+        model,
+        systemPrompt,
+        messages: [{ role: 'user', content: userText }],
+        tools: [],
+        bin: connOpts?.cxBin,
+        imageDataUrls: imageDataUrl ? [imageDataUrl] : undefined
+      });
+      if (!result.text) throw new AiProviderError('Codex did not return any text.');
+      return result.text;
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
   throw new AiProviderError(`Unknown provider "${provider}".`);
 };
 
@@ -388,7 +416,11 @@ const toOpenAiMessages = (messages, imageDataUrls) => {
         tool_calls: m.toolCalls.map((tc) => ({
           id: tc.id,
           type: 'function',
-          function: { name: tc.name, arguments: JSON.stringify(tc.args || {}) }
+          function: { name: tc.name, arguments: JSON.stringify(tc.args || {}) },
+          // Echoes Gemini's thought_signature back unchanged where captured
+          // (see fromOpenAiToolCalls) -- required on the very next request
+          // or Gemini 3+ rejects it with HTTP 400.
+          ...(tc.extra ? { extra_content: tc.extra } : {})
         }))
       };
     }
@@ -462,6 +494,21 @@ const safeJsonParse = (text) => {
   }
 };
 
+// Gemini 3+ (including through its OpenAI-compatibility layer) attaches an
+// opaque `extra_content.google.thought_signature` to each tool call and
+// rejects the *next* request with HTTP 400 ("Function call is missing a
+// thought_signature...") unless that exact field is echoed back unchanged
+// on the matching tool_calls entry. Every other OpenAI-compatible provider
+// just ignores a tool_calls field it doesn't recognize, so carrying this
+// through unconditionally is harmless for them.
+const fromOpenAiToolCalls = (toolCalls) =>
+  (toolCalls || []).map((tc) => ({
+    id: tc.id,
+    name: tc.function?.name,
+    args: safeJsonParse(tc.function?.arguments),
+    ...(tc.extra_content ? { extra: tc.extra_content } : {})
+  }));
+
 export const chatCompleteWithTools = async (
   provider,
   {
@@ -503,11 +550,7 @@ export const chatCompleteWithTools = async (
     const data = await response.json();
     const message = data.choices?.[0]?.message;
     if (!message) throw new AiProviderError('Provider response did not include a message.');
-    const toolCalls = (message.tool_calls || []).map((tc) => ({
-      id: tc.id,
-      name: tc.function?.name,
-      args: safeJsonParse(tc.function?.arguments)
-    }));
+    const toolCalls = fromOpenAiToolCalls(message.tool_calls);
     return { text: message.content || '', toolCalls, finishReason: data.choices?.[0]?.finish_reason };
   }
 
@@ -567,11 +610,7 @@ export const chatCompleteWithTools = async (
       const data = await response.json();
       const message = data.choices?.[0]?.message;
       if (!message) throw new AiProviderError('Copilot response did not include a message.');
-      const toolCalls = (message.tool_calls || []).map((tc) => ({
-        id: tc.id,
-        name: tc.function?.name,
-        args: safeJsonParse(tc.function?.arguments)
-      }));
+      const toolCalls = fromOpenAiToolCalls(message.tool_calls);
       return { text: message.content || '', toolCalls, finishReason: data.choices?.[0]?.finish_reason };
     } catch (error) {
       throw asAiError(error);
@@ -581,6 +620,14 @@ export const chatCompleteWithTools = async (
   if (provider === 'claudecode') {
     try {
       return await claudeCliTurn({ model, systemPrompt, messages, tools, bin: connOpts?.ccBin, signal, imageDataUrls });
+    } catch (error) {
+      throw asAiError(error);
+    }
+  }
+
+  if (provider === 'codexcli') {
+    try {
+      return await codexCliTurn({ model, systemPrompt, messages, tools, bin: connOpts?.cxBin, signal, imageDataUrls });
     } catch (error) {
       throw asAiError(error);
     }

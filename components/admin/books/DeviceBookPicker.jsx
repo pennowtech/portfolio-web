@@ -20,6 +20,8 @@ import {
 import { fetchBooks } from '@utils/books/bookApi';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
 import { PICKABLE_EXTENSIONS, extensionOfName, readPickedBook } from '@utils/books/library/browserBookMeta';
+import { coverBlobToDataUrl, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
+import { hasAiProvider, lookupBookDetails } from '@utils/books/bookLookupClient';
 import {
   SHELF_OPTIONS,
   STATUS_OPTIONS,
@@ -36,7 +38,7 @@ const KINDS = [
   { id: 'kindle', label: 'Kindle', Icon: FiBook },
   { id: 'folder', label: 'Computer', Icon: FiMonitor }
 ];
-const SAVE_BATCH = 25;
+const SAVE_BATCH = 10;
 const LOOKUP_BATCH = 10;
 const DETAIL_FIELDS = [
   'description',
@@ -93,6 +95,9 @@ const DeviceBookPicker = () => {
   const [shelf, setShelf] = useState('auto');
   const [status, setStatus] = useState('queued');
   const [saving, setSaving] = useState(false);
+  // Upload the picked files to Cloudflare R2 after saving, so the books open on any device.
+  const [uploadToCloud, setUploadToCloud] = useState(true);
+  const [uploadProgress, setUploadProgress] = useState('');
   const [saveResult, setSaveResult] = useState(null);
   const [message, setMessage] = useState('');
   const [folderPicking, setFolderPicking] = useState(false);
@@ -164,7 +169,17 @@ const DeviceBookPicker = () => {
           items: chunk.map((t) => ({ key: t.id, title: t.edit.title, author: t.edit.author, isbn: t.edit.isbn }))
         });
         for (const t of chunk) {
-          const result = data.results[t.id];
+          let result = data.results[t.id];
+          // Not found or not certain: ask the AI provider, like "Look up book" in Add Book does.
+          if (!result?.ok && hasAiProvider()) {
+            update(t.id, { lookup: 'loading' });
+            result = await lookupBookDetails({ title: t.edit.title, author: t.edit.author, isbn: t.edit.isbn })
+              .then(({ book }) => ({ ok: true, book }))
+              .catch((error) => ({
+                ok: false,
+                message: `${result?.message || 'No match found online.'} AI: ${error.message}`
+              }));
+          }
           update(t.id, (item) => {
             if (!result?.ok) return { lookup: 'none', lookupMessage: result?.message || 'No match found online.' };
             const edit = mergeLookup(item.edit, result.book);
@@ -244,6 +259,7 @@ const DeviceBookPicker = () => {
                 error: meta.metadataError,
                 fingerprint,
                 preview,
+                coverBlob: coverBlob || null,
                 edit,
                 match,
                 duplicateOf,
@@ -274,6 +290,32 @@ const DeviceBookPicker = () => {
   const label = device.label.trim();
   const labelInvalid = /[/\\]/.test(label);
 
+  // Uploads each saved file to R2, one at a time (phones have little memory and bandwidth to spare).
+  // Books already in the cloud are skipped. Stops early if R2 isn't configured.
+  const uploadSavedFiles = async (results) => {
+    const inCloud = new Set((library || []).filter((b) => b.cloudKey).map((b) => b.id));
+    const targets = results
+      .filter((r) => r.bookId && !inCloud.has(r.bookId))
+      .map((r) => ({ result: r, item: readyItems.find((c) => c.relativePath === r.relativePath) }))
+      .filter((t) => t.item?.file);
+    const summary = { uploaded: 0, skipped: results.filter((r) => r.bookId).length - targets.length, failed: [] };
+    for (const [i, { result, item }] of targets.entries()) {
+      setUploadProgress(`Uploading ${i + 1} of ${targets.length} to Cloudflare: ${item.edit.title || item.name}…`);
+      try {
+        await uploadBookFileToCloud(result.bookId, item.file);
+        summary.uploaded += 1;
+      } catch (error) {
+        summary.failed.push({ relativePath: item.relativePath, error: error.message });
+        if (error.status === 400 && /not configured/i.test(error.message)) {
+          summary.notConfigured = true;
+          break;
+        }
+      }
+    }
+    setUploadProgress('');
+    return summary;
+  };
+
   const save = async () => {
     if (!label || labelInvalid || !readyItems.length) return;
     setSaving(true);
@@ -283,9 +325,15 @@ const DeviceBookPicker = () => {
     try {
       for (let i = 0; i < readyItems.length; i += SAVE_BATCH) {
         const chunk = readyItems.slice(i, i + SAVE_BATCH);
+        // New books without an online cover keep the cover embedded in the file.
+        const covers = await Promise.all(
+          chunk.map((item) =>
+            item.add && !item.match && !item.edit.coverUrl && item.coverBlob ? coverBlobToDataUrl(item.coverBlob) : ''
+          )
+        );
         const data = await postJson('/api/admin/books/devices/picked', {
           device: { label, kind: device.kind },
-          files: chunk.map((item) => ({
+          files: chunk.map((item, index) => ({
             relativePath: item.relativePath,
             name: item.name,
             ext: item.ext,
@@ -301,11 +349,14 @@ const DeviceBookPicker = () => {
                   add: {
                     shelf: shelf === 'auto' ? item.edit.shelf || 'wishlist' : shelf,
                     status,
-                    details: Object.fromEntries(
-                      DETAIL_FIELDS.filter(
-                        (k) => item.edit[k] !== undefined && item.edit[k] !== '' && item.edit[k] !== null
-                      ).map((k) => [k, item.edit[k]])
-                    )
+                    details: {
+                      ...Object.fromEntries(
+                        DETAIL_FIELDS.filter(
+                          (k) => item.edit[k] !== undefined && item.edit[k] !== '' && item.edit[k] !== null
+                        ).map((k) => [k, item.edit[k]])
+                      ),
+                      ...(covers[index] ? { coverImage: covers[index] } : {})
+                    }
                   }
                 }
               : {})
@@ -322,11 +373,13 @@ const DeviceBookPicker = () => {
             });
         }
       }
+      const cloud = uploadToCloud ? await uploadSavedFiles(results) : null;
       setSaveResult({
         catalogued: results.filter((r) => r.catalogId).length,
         added: results.filter((r) => r.added).length,
         linked: results.filter((r) => r.linked).length,
-        failed: results.filter((r) => r.error)
+        failed: results.filter((r) => r.error),
+        cloud
       });
     } catch (error) {
       setMessage(error.message);
@@ -634,6 +687,24 @@ const DeviceBookPicker = () => {
             {saveResult.added ? ` ${saveResult.added} added to the library.` : ''}
             {saveResult.linked ? ` ${saveResult.linked} linked to books already there.` : ''}
           </p>
+          {saveResult.cloud && (
+            <p>
+              {saveResult.cloud.notConfigured
+                ? 'Not uploaded to Cloudflare: R2 isn’t configured on the server (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET).'
+                : `${saveResult.cloud.uploaded} uploaded to Cloudflare, so they open on any device.${
+                    saveResult.cloud.skipped ? ` ${saveResult.cloud.skipped} already there.` : ''
+                  }`}
+            </p>
+          )}
+          {saveResult.cloud?.failed.length > 0 && !saveResult.cloud.notConfigured && (
+            <ul className='list-disc pl-5 text-rose-800 dark:text-rose-300'>
+              {saveResult.cloud.failed.map((f) => (
+                <li key={`cloud-${f.relativePath}`}>
+                  {f.relativePath}: not uploaded ({f.error}). Try again from the book’s page.
+                </li>
+              ))}
+            </ul>
+          )}
           {saveResult.failed.length > 0 && (
             <ul className='list-disc pl-5 text-rose-800 dark:text-rose-300'>
               {saveResult.failed.map((f) => (
@@ -659,15 +730,31 @@ const DeviceBookPicker = () => {
         <div className='fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95'>
           {/* Right padding keeps Save clear of the floating Ask AI button (bottom-right) on narrower screens. */}
           <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 pr-32 xl:pr-0'>
-            <p className='min-w-0 text-xs text-stone-700 dark:text-stone-300'>
-              <strong>{readyItems.length}</strong> file{readyItems.length === 1 ? '' : 's'} to “{label || '…'}”
-              {toAdd.length ? (
-                <>
-                  , <strong>{toAdd.length}</strong> new to the library
-                </>
-              ) : null}
-              {library === null && !libraryError ? ' · loading your library…' : ''}
-            </p>
+            <div className='min-w-0 space-y-1'>
+              <p className='text-xs text-stone-700 dark:text-stone-300' aria-live='polite'>
+                {uploadProgress || (
+                  <>
+                    <strong>{readyItems.length}</strong> file{readyItems.length === 1 ? '' : 's'} to “{label || '…'}”
+                    {toAdd.length ? (
+                      <>
+                        , <strong>{toAdd.length}</strong> new to the library
+                      </>
+                    ) : null}
+                    {library === null && !libraryError ? ' · loading your library…' : ''}
+                  </>
+                )}
+              </p>
+              <label className='flex min-h-6 items-center gap-2 text-xs text-stone-800 dark:text-stone-200'>
+                <input
+                  type='checkbox'
+                  checked={uploadToCloud}
+                  onChange={(e) => setUploadToCloud(e.target.checked)}
+                  disabled={saving}
+                  className='size-4 rounded border-stone-400 accent-amber-600'
+                />
+                Also upload the files to Cloudflare, so they open on any device
+              </label>
+            </div>
             <button
               type='button'
               onClick={save}
@@ -679,7 +766,7 @@ const DeviceBookPicker = () => {
               ) : (
                 <FiCheck className='size-4' aria-hidden='true' />
               )}
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
             </button>
           </div>
         </div>

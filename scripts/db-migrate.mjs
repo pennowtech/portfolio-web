@@ -32,7 +32,14 @@ if (!dbPassword) {
 const migrationsDir = path.join(rootDir, 'supabase', 'migrations');
 const caPath = path.join(rootDir, 'supabase', 'certs', 'supabase-root-ca.pem');
 
-const NETWORK_ERROR_CODES = new Set(['ENETUNREACH', 'ENOTFOUND', 'ECONNRESET', 'ETIMEDOUT', 'EHOSTUNREACH']);
+const NETWORK_ERROR_CODES = new Set([
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'ECONNRESET',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'SELF_SIGNED_CERT_IN_CHAIN'
+]);
 
 const managementApiRunner = () => {
   const accessToken = process.env.SUPABASE_ACCESS_TOKEN;

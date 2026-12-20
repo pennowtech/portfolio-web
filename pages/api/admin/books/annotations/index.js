@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBookForFile, insertAnnotation, listAnnotations } from '@utils/books/annotationRepository';
+import { findBook, listBooks } from '@utils/books/bookRepository';
 import {
   quickFingerprint,
   requireLibraryAccess,
@@ -28,7 +29,7 @@ const locationSchema = z
   .strict();
 
 const createSchema = z.object({
-  fileKey: z.string().regex(/^fp1:[0-9a-f]{40}$/),
+  fileKey: z.string().regex(/^(fp1:[0-9a-f]{40}|book:[a-zA-Z0-9_-]+)$/),
   bookId: z.string().max(200).nullable().optional(),
   kind: annotationKindSchema,
   color: annotationColorSchema.optional(),
@@ -42,16 +43,39 @@ export const config = { api: { bodyParser: { sizeLimit: '256kb' } } };
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
-    const actor = await requireLibraryAccess(req, res);
+    const actor = await requireIssueboardAdminApi(req, res);
     if (!actor) return;
     try {
-      const filePath = resolveSafePath(req.query.path, { bookFile: true });
-      const { localPath, stat } = await localBookFile(filePath);
-      const fileKey = await quickFingerprint(localPath, stat.size);
-      const [book, annotations] = await Promise.all([
-        findBookForFile(filePath, fileKey).catch(() => null),
-        listAnnotations(fileKey)
-      ]);
+      const bookIdParam = String(req.query.bookId || '').trim();
+      const rawPath = String(req.query.path || '').trim();
+
+      if (rawPath) {
+        try {
+          const libActor = await requireLibraryAccess(req, res);
+          if (!libActor) return;
+          const filePath = resolveSafePath(rawPath, { bookFile: true });
+          const { localPath, stat } = await localBookFile(filePath);
+          const fileKey = await quickFingerprint(localPath, stat.size);
+          const [book, annotations] = await Promise.all([
+            findBookForFile(filePath, fileKey).catch(() => null),
+            listAnnotations(fileKey)
+          ]);
+          return res.status(200).json({ ok: true, fileKey, book, annotations });
+        } catch {
+          // Fall through to cloud/DB lookup if local file is unavailable on this device
+        }
+      }
+
+      let book = bookIdParam ? await findBook(bookIdParam) : null;
+      if (!book && rawPath) {
+        const all = await listBooks();
+        book = all.find((b) => b.filePath === rawPath) || null;
+      }
+      if (!book) {
+        return res.status(404).json({ ok: false, error: { message: 'Book annotations could not be resolved.' } });
+      }
+      const fileKey = book.fileHash || `book:${book.id}`;
+      const annotations = await listAnnotations(fileKey);
       return res.status(200).json({ ok: true, fileKey, book, annotations });
     } catch (error) {
       if (error?.code || error?.status) return sendLibraryError(res, error, 'Annotations could not be loaded.');

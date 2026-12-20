@@ -30,9 +30,37 @@ const words = (text) =>
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 
 // Lookups run automatically after a scan, so a loose hit must not silently fill in another book's details.
+// "(German Edition)", "[Kindle Edition]" and series notes like "(Sumpfloch-Saga-Sammelband 1)" are labels
+// from the store, not part of the title the lookup sources know.
+const coreTitle = (title) =>
+  String(title || '')
+    .replace(/[([][^)\]]*\b(?:edition|ausgabe|series|reihe|band|volume|vol\.?|book|sammelband)\b[^)\]]*[)\]]/gi, ' ')
+    .trim();
+const uniqueWords = (text) => [...new Set(words(text))];
+
+const sameAuthor = (item, book) => {
+  const surname = words(String(item.author || '').split(',')[0]).pop();
+  return Boolean(surname && book.author && words(book.author).includes(surname));
+};
+
 const isConfidentMatch = (item, book) => {
-  const wanted = words(item.title);
+  const wanted = uniqueWords(coreTitle(item.title) || item.title);
   const found = new Set(words(book.title));
+  // The source has our main title (before any ":", " - " or bracket) and the same author; ours only adds a
+  // subtitle or series name. "Effective Modern C++" still doesn't accept "Effective C++".
+  const mainTitle = uniqueWords(String(item.title || '').split(/\s*[:([]|\s[-–—]\s/)[0]);
+  if (
+    mainTitle.length >= 2 &&
+    sameAuthor(item, book) &&
+    mainTitle.every((w) => found.has(w)) &&
+    [...found].every((w) => wanted.includes(w))
+  )
+    return true;
+  // File names lose the colon: "The Lean CEO Leading the Way" is "Lean CEO" + subtitle. Accept when the
+  // source title is the first words of ours, in order, by the same author ("Effective C++" isn't the start
+  // of "Effective Modern C++").
+  const foundInOrder = words(book.title);
+  if (foundInOrder.length >= 2 && sameAuthor(item, book) && foundInOrder.every((w, i) => wanted[i] === w)) return true;
   // ISBN sources occasionally return an unrelated book (978-0812985849 came back as a Lady Bird Johnson
   // biography), so an ISBN hit must still share a title word when we know the title.
   if (item.isbn) return !wanted.length || wanted.some((w) => found.has(w));
@@ -43,6 +71,9 @@ const isConfidentMatch = (item, book) => {
   if (wanted.length - matched > Math.floor(wanted.length / 5)) return false;
   // "Rust Book" with no author is too vague to trust whatever comes back first.
   if (!item.author && wanted.length < 2) return false;
+  // Without an author, a much longer title is another book that merely contains our words
+  // ("Docker Notes" is not "Notes on the Docker Family of Westmorland").
+  if (!item.author && found.size - matched > 1) return false;
   if (item.author) {
     const surname = words(item.author.split(',')[0]).pop();
     // A different author is fine for a long, exactly-matching title (embedded authors are sometimes the typesetter).

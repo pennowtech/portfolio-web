@@ -49,7 +49,7 @@ const readToc = async (filePath, pkg) =>
   });
 
 export default async function handler(req, res) {
-  const actor = await requireLibraryAccess(req, res);
+  const actor = await requireLibraryAccess(req, res, req.query.path);
   if (!actor) return;
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');

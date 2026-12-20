@@ -17,7 +17,7 @@ const request = async (url, options) => {
  * Loads every annotation of the opened file once, then keeps local state in
  * sync optimistically: changes show immediately and roll back if the save fails.
  */
-export const useAnnotations = (filePath) => {
+export const useAnnotations = (filePath, bookId = '') => {
   const [state, setState] = useState({ status: 'loading', fileKey: '', book: null, error: '' });
   const [items, setItems] = useState([]);
   const [saveError, setSaveError] = useState('');
@@ -27,10 +27,11 @@ export const useAnnotations = (filePath) => {
   }, [items]);
 
   useEffect(() => {
-    if (!filePath) return undefined;
+    if (!filePath && !bookId) return undefined;
     let cancelled = false;
     setState({ status: 'loading', fileKey: '', book: null, error: '' });
-    request(`${API}?path=${encodeURIComponent(filePath)}`)
+    const qs = bookId ? `bookId=${encodeURIComponent(bookId)}` : `path=${encodeURIComponent(filePath)}`;
+    request(`${API}?${qs}`)
       .then((data) => {
         if (cancelled) return;
         setItems(data.annotations);
@@ -40,7 +41,7 @@ export const useAnnotations = (filePath) => {
     return () => {
       cancelled = true;
     };
-  }, [filePath]);
+  }, [filePath, bookId]);
 
   const create = useCallback(
     async (annotation) => {

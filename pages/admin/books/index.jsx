@@ -52,6 +52,9 @@ import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
 import QuickAddModal from '@components/admin/QuickAddModal';
+import StatusDropdown from '@components/admin/books/StatusDropdown';
+import { takeBookFlash } from '@components/admin/books/BookToast';
+import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
@@ -930,16 +933,29 @@ const coverSourcesOf = (book) =>
     book?.coverImage || null
   ].filter(Boolean);
 
-// Opens the book's file in the reader (new tab). Rendered only when the file is reachable.
-const readerHref = (book) => `/admin/books/read?path=${encodeURIComponent(book.filePath)}`;
-const ReadLink = ({ book, className, children }) => (
+// Opens the book's file in the reader (new tab). Uses local file when reachable, or cloud R2 copy.
+// A Study Book has no uploaded file at all -- its chapters are plain
+// markdown, so it always goes to the markdown reader instead.
+const readerHref = (book, preferCloud = false) =>
+  book.bookKind === 'study_book'
+    ? `/admin/books/study-read?bookId=${encodeURIComponent(book.id)}`
+    : !preferCloud && book.filePath
+      ? `/admin/books/read?path=${encodeURIComponent(book.filePath)}`
+      : `/admin/books/read?bookId=${encodeURIComponent(book.id)}`;
+const ReadLink = ({ book, className, children, preferCloud = false }) => (
   <a
-    href={readerHref(book)}
+    href={readerHref(book, preferCloud)}
     target='_blank'
     rel='noopener noreferrer'
     onClick={(e) => e.stopPropagation()}
     className={className}
-    title={`Read ${book.fileFormat || 'file'} · ${book.filePath}`}
+    title={
+      book.bookKind === 'study_book'
+        ? 'Read chapters'
+        : book.cloudKey && preferCloud
+          ? `Read from Cloud · ${book.cloudFileName}`
+          : `Read ${book.fileFormat || 'file'} · ${book.filePath || book.cloudFileName}`
+    }
   >
     {children}
   </a>
@@ -1029,6 +1045,11 @@ const BooksPage = ({ adminEmail }) => {
     toastTimerRef.current = setTimeout(() => setToast(null), next?.undo ? 8000 : 4000);
   }, []);
   useEffect(() => () => clearTimeout(toastTimerRef.current), []);
+  // A message left by the book page (e.g. after removing a book there and coming back here).
+  useEffect(() => {
+    const message = takeBookFlash();
+    if (message) showToast({ message });
+  }, [showToast]);
 
   const openBookDetail = useCallback((book) => {
     setActiveDetailBook(book);
@@ -1238,7 +1259,16 @@ const BooksPage = ({ adminEmail }) => {
     .filter(Boolean)
     .join('\n');
   useEffect(() => {
-    if (!filePathsKey) return setReadableIds(new Set());
+    // Study Books have no uploaded file at all -- their chapters are
+    // plain markdown, read in their own reader (study-read.jsx), so
+    // they're always "readable" regardless of the file-availability check
+    // below, which only makes sense for an actual uploaded file.
+    const studyIds = books.filter((b) => b.bookKind === 'study_book').map((b) => b.id);
+    const cloudIds = books.filter((b) => b.cloudKey).map((b) => b.id);
+    if (!filePathsKey) {
+      setReadableIds(new Set([...cloudIds, ...studyIds]));
+      return undefined;
+    }
     let cancelled = false;
     fetch('/api/admin/books/library/availability', {
       method: 'POST',
@@ -1249,9 +1279,15 @@ const BooksPage = ({ adminEmail }) => {
       .then((data) => {
         if (cancelled || !data?.ok) return;
         const available = new Set(data.available);
-        setReadableIds(new Set(books.filter((b) => available.has(b.filePath)).map((b) => b.id)));
+        setReadableIds(
+          new Set(
+            books.filter((b) => available.has(b.filePath) || b.cloudKey || b.bookKind === 'study_book').map((b) => b.id)
+          )
+        );
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setReadableIds(new Set([...cloudIds, ...studyIds]));
+      });
     return () => {
       cancelled = true;
     };
@@ -1999,9 +2035,14 @@ const BooksPage = ({ adminEmail }) => {
                     setAddModalInitialMode('book');
                     setAddModalOpen(true);
                   }}
+                  title='Add a book (N)'
+                  aria-keyshortcuts='n'
                   className='inline-flex flex-1 min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-4 text-xs font-bold text-black shadow-sm hover:bg-amber-400 transition active:scale-95 sm:flex-none'
                 >
                   <FiPlus className='size-4' /> Add Book
+                  <kbd className='ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] font-semibold leading-4 pointer-fine:inline'>
+                    N
+                  </kbd>
                 </button>
               </div>
             </div>
@@ -2591,18 +2632,23 @@ const BooksPage = ({ adminEmail }) => {
                   <div className='flex flex-wrap items-center gap-2'>
                     {!detailEditMode ? (
                       <>
-                        {activeDetailBook.filePath && readableIds.has(activeDetailBook.id) && (
-                          <a
-                            href={`/admin/books/read?path=${encodeURIComponent(activeDetailBook.filePath)}`}
-                            target='_blank'
-                            rel='noopener noreferrer'
-                            className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
-                            title={`Open ${activeDetailBook.filePath}`}
-                          >
-                            <FiBookOpen className='size-3.5' />
-                            Read file
-                          </a>
-                        )}
+                        {readableIds.has(activeDetailBook.id) &&
+                          (activeDetailBook.filePath || activeDetailBook.bookKind === 'study_book') && (
+                            <a
+                              href={readerHref(activeDetailBook)}
+                              target='_blank'
+                              rel='noopener noreferrer'
+                              className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-500 transition shadow-sm'
+                              title={
+                                activeDetailBook.bookKind === 'study_book'
+                                  ? 'Read chapters'
+                                  : `Open ${activeDetailBook.filePath}`
+                              }
+                            >
+                              <FiBookOpen className='size-3.5' />
+                              {activeDetailBook.bookKind === 'study_book' ? 'Read Chapters' : 'Read file'}
+                            </a>
+                          )}
                         <button
                           type='button'
                           onClick={() =>
@@ -2614,6 +2660,16 @@ const BooksPage = ({ adminEmail }) => {
                           <LuSparkles className='size-3.5 text-amber-700 dark:text-amber-400' aria-hidden='true' />
                           Ask AI
                         </button>
+                        <RefreshDetailsButton
+                          book={activeDetailBook}
+                          onApply={async (updates) => {
+                            const updated = await updatePersistedBook(activeDetailBook.id, updates);
+                            setBooks((current) => current.map((b) => (b.id === updated.id ? updated : b)));
+                            setActiveDetailBook(updated);
+                            setDetailPageInput(String(updated?.currentPage || 0));
+                          }}
+                          onNotify={(message) => showToast({ message })}
+                        />
                         <button
                           type='button'
                           onClick={() => {
@@ -2829,28 +2885,15 @@ const BooksPage = ({ adminEmail }) => {
                         {renderStatusBadge(activeDetailBook.status)}
                       </div>
 
-                      {/* Quick Status Toggles: the full status vocabulary, one segmented row */}
-                      <div
-                        role='group'
-                        aria-label='Reading status'
-                        className='pt-2 border-t border-stone-200 grid grid-cols-3 gap-1 dark:border-neutral-800/80'
-                      >
-                        {STATUS_ORDER.map((id) => (
-                          <button
-                            key={id}
-                            type='button'
-                            title={STATUS_HELP[id]}
-                            aria-pressed={activeDetailBook.status === id}
-                            onClick={() => handleUpdateBookStatus(activeDetailBook.id, id)}
-                            className={`min-h-9 inline-flex items-center justify-center px-1 rounded-md text-[11px] font-sans font-semibold leading-tight transition ${
-                              activeDetailBook.status === id
-                                ? 'bg-amber-100 text-amber-900 border border-amber-400 font-bold dark:bg-amber-500/20 dark:text-amber-200 dark:border-amber-500/50'
-                                : 'border border-transparent text-stone-700 hover:bg-stone-100 hover:text-stone-900 dark:text-neutral-400 dark:hover:text-neutral-200 dark:hover:bg-neutral-800/50'
-                            }`}
-                          >
-                            {STATUS_LABELS[id]}
-                          </button>
-                        ))}
+                      {/* Reading status: one dropdown with all five states and what each means */}
+                      <div className='pt-2 border-t border-stone-200 dark:border-neutral-800/80'>
+                        <StatusDropdown
+                          value={activeDetailBook.status}
+                          options={STATUS_ORDER}
+                          labels={STATUS_LABELS}
+                          help={STATUS_HELP}
+                          onChange={(id) => handleUpdateBookStatus(activeDetailBook.id, id)}
+                        />
                       </div>
                     </div>
                   </div>

@@ -33,13 +33,13 @@ const MIME = {
 };
 
 export default async function handler(req, res) {
-  const actor = await requireLibraryAccess(req, res);
+  const [encoded, ...entryParts] = Array.isArray(req.query.slug) ? req.query.slug : [];
+  const actor = await requireLibraryAccess(req, res, Buffer.from(encoded || '', 'base64url').toString('utf8'));
   if (!actor) return;
   if (req.method !== 'GET') {
     res.setHeader('Allow', 'GET');
     return res.status(405).json({ ok: false, error: { message: 'Method not allowed.' } });
   }
-  const [encoded, ...entryParts] = Array.isArray(req.query.slug) ? req.query.slug : [];
   const entry = entryParts.join('/');
   if (!encoded || !entry) return res.status(400).json({ ok: false, error: { message: 'Missing book or entry.' } });
   try {

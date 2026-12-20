@@ -66,6 +66,13 @@ const toRow = (book, { partial = false } = {}) => {
   set('legacy', book.legacy || '');
   set('sales', book.sales || '');
   if (book.bookKind !== undefined) set('book_kind', book.bookKind === 'study_book' ? 'study_book' : 'library');
+  if (book.cloudKey !== undefined) {
+    set('cloud_key', book.cloudKey || null);
+    set('cloud_file_name', book.cloudFileName || null);
+    set('cloud_file_size', Number.isFinite(Number(book.cloudFileSize)) ? Number(book.cloudFileSize) : null);
+    set('cloud_provider', book.cloudProvider || null);
+    set('cloud_uploaded_at', book.cloudUploadedAt || null);
+  }
   // File-location columns come from the 20261130120000_books_library_files
   // migration. Only written when the caller actually has file data, so the
   // regular add/edit flows keep working on a database without that migration.
@@ -125,6 +132,15 @@ const fromRow = (row) => {
     legacy: row.legacy,
     sales: row.sales,
     bookKind: row.book_kind || 'library',
+    ...('cloud_key' in row
+      ? {
+          cloudKey: row.cloud_key || null,
+          cloudFileName: row.cloud_file_name || null,
+          cloudFileSize: row.cloud_file_size === null ? null : Number(row.cloud_file_size),
+          cloudProvider: row.cloud_provider || null,
+          cloudUploadedAt: row.cloud_uploaded_at || null
+        }
+      : {}),
     ...('location' in row ? { location: row.location || '' } : {}),
     ...('file_path' in row
       ? {

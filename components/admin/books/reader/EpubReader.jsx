@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FiChevronLeft, FiChevronRight, FiList, FiMinus, FiPlus } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiChevronsDown, FiList, FiMinus, FiPlus } from 'react-icons/fi';
 import {
   describeSelection,
   isSingleWord,
@@ -13,6 +13,15 @@ import { HIGHLIGHT_COLORS, KIND_UNDERLINE } from '@utils/books/reader/useAnnotat
 
 const API = '/api/admin/books/library';
 const POSITION_KEY = 'sb_books_reader_positions';
+const MODE_KEY = 'sb_books_reader_mode';
+// Scroll: one long read; keep scrolling at a chapter's end (or start) to move on (or back).
+// Pages: the chapter is laid out in pages; swipe, tap the edges, or use the arrow keys.
+const MODES = [
+  { id: 'scroll', label: 'Scroll' },
+  { id: 'pages', label: 'Pages' }
+];
+// How far to keep scrolling past a chapter's end before the next one opens.
+const OVERSCROLL_PX = 220;
 
 const buttonClass =
   'inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -43,12 +52,33 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
   const [fontScale, setFontScale] = useState(100);
   const [tocOpen, setTocOpen] = useState(true);
   const [loadedEntry, setLoadedEntry] = useState('');
+  const [mode, setMode] = useState('scroll');
+  const [page, setPage] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
+  const [atChapterEnd, setAtChapterEnd] = useState(false);
+  // Where to land in the next chapter that loads: its start, or its end when going back.
+  const landRef = useRef('start');
+  // Position in the chapter as a fraction (0 = first page, 1 = last), kept across re-layouts.
+  const pagePosRef = useRef(0);
+  // How far the chapter is shifted left (px) to show the current page.
+  const offsetRef = useRef(0);
   const frameRef = useRef(null);
   const pendingFocusRef = useRef(null);
   const callbacksRef = useRef({ onSelection, onAnnotationClick });
   useEffect(() => {
     callbacksRef.current = { onSelection, onAnnotationClick };
   }, [onSelection, onAnnotationClick]);
+
+  // Touch screens start in Pages (swipe); others in Scroll. The choice is remembered.
+  useEffect(() => {
+    const saved = localStorage.getItem(MODE_KEY);
+    if (MODES.some((m) => m.id === saved)) setMode(saved);
+    else if (window.matchMedia('(pointer: coarse)').matches) setMode('pages');
+  }, []);
+  const chooseMode = (next) => {
+    setMode(next);
+    localStorage.setItem(MODE_KEY, next);
+  };
 
   useEffect(() => {
     fetch(`${API}/epub-manifest?path=${encodeURIComponent(filePath)}`)
@@ -81,10 +111,77 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
       style.id = 'sb-reader-style';
       (doc.head || doc.documentElement).appendChild(style);
     }
-    style.textContent = `html{font-size:${fontScale}%;} body{max-width:42rem;margin:2rem auto !important;padding:0 1.25rem 4rem !important;line-height:1.7;font-family:Georgia,'Iowan Old Style',serif;${dark ? 'background:#0f0d0b !important;color:#e7e2da !important;' : 'background:#fffdf8;color:#1f1a14;'}} img,svg{max-width:100%;height:auto;} a{color:${dark ? '#fbbf24' : '#b45309'};}\n${annotationCss()}`;
-  }, [fontScale]);
+    const colors = dark
+      ? 'background:#0f0d0b !important;color:#e7e2da !important;'
+      : 'background:#fffdf8;color:#1f1a14;';
+    const base = `html{font-size:${fontScale}%;${dark ? 'background:#0f0d0b;' : 'background:#fffdf8;'}} body{line-height:1.7;font-family:Georgia,'Iowan Old Style',serif;${colors}} a{color:${dark ? '#fbbf24' : '#b45309'};}`;
+    // Pages: CSS columns exactly one frame wide, so each "page" is a column and turning a page is
+    // scrolling sideways by the frame width. The side margin keeps lines at a readable length.
+    // Pages: CSS columns exactly one frame wide, so each "page" is a column and turning a page is
+    // scrolling sideways by the frame width. Whole pixels: fractional column widths drift a little
+    // with every page, and after 30 pages the text sits visibly off-centre.
+    const width = Math.floor(frameRef.current?.contentWindow?.innerWidth || 0);
+    const side = Math.max(20, Math.floor((width - 672) / 2));
+    const layout =
+      mode === 'pages' && width
+        ? `html{height:100%;overflow:hidden;touch-action:pinch-zoom;} body{box-sizing:border-box;height:100vh;width:${width}px;max-width:none;margin:0 !important;padding:2rem ${side}px !important;column-width:${width - 2 * side}px;column-gap:${2 * side}px;column-fill:auto;overflow:visible;} @media (prefers-reduced-motion:no-preference){body{transition:transform .18s ease-out;}} img,svg{max-width:100%;max-height:calc(100vh - 4rem);height:auto;object-fit:contain;break-inside:avoid;}`
+        : `body{max-width:42rem;margin:2rem auto !important;padding:0 1.25rem 4rem !important;} img,svg{max-width:100%;height:auto;}`;
+    style.textContent = `${base} ${layout}\n${annotationCss()}`;
+  }, [fontScale, mode]);
 
-  useEffect(() => styleFrame(), [styleFrame]);
+  // â”€â”€â”€ pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  const pageWidth = () => frameRef.current?.contentWindow?.innerWidth || 1;
+  // Pages are shown by shifting the chapter left with a transform, not by scrolling: the browser leaves
+  // the last page's right margin out of the scroll width, so scrolling can't reach the last page exactly.
+  const measurePages = useCallback(() => {
+    const doc = frameDoc();
+    if (!doc?.scrollingElement) return 1;
+    // The shift moves content out of the scroll width; add it back.
+    const width = doc.scrollingElement.scrollWidth + offsetRef.current;
+    const count = Math.max(1, Math.ceil((width - 2) / pageWidth()));
+    setPageCount(count);
+    return count;
+  }, []);
+  const showPage = useCallback((next, count) => {
+    const doc = frameDoc();
+    if (!doc?.scrollingElement) return;
+    const p = Math.max(0, Math.min((count || 1) - 1, next));
+    offsetRef.current = p * pageWidth();
+    doc.scrollingElement.scrollLeft = 0;
+    if (doc.body) doc.body.style.transform = offsetRef.current ? `translateX(-${offsetRef.current}px)` : '';
+    pagePosRef.current = count > 1 ? p / (count - 1) : 0;
+    setPage(p);
+  }, []);
+  /** The page an element (heading, annotation) is on. */
+  const pageOf = (el) => {
+    const doc = frameDoc();
+    if (!el || !doc?.scrollingElement) return 0;
+    return Math.floor((el.getBoundingClientRect().left + offsetRef.current + 1) / pageWidth());
+  };
+
+  // Re-lay out when the mode, the text size or the window size changes, keeping your place.
+  useEffect(() => {
+    styleFrame();
+    const doc = frameDoc();
+    if (!doc?.scrollingElement) return undefined;
+    if (mode !== 'pages') {
+      offsetRef.current = 0;
+      if (doc.body) doc.body.style.transform = '';
+      return undefined;
+    }
+    const relayout = () => {
+      styleFrame(); // the page width depends on the frame's size
+      const count = measurePages();
+      showPage(Math.round(pagePosRef.current * (count - 1)), count);
+    };
+    const raf = requestAnimationFrame(relayout);
+    const win = frameRef.current?.contentWindow;
+    win?.addEventListener('resize', relayout);
+    return () => {
+      cancelAnimationFrame(raf);
+      win?.removeEventListener('resize', relayout);
+    };
+  }, [styleFrame, mode, measurePages, showPage, loadedEntry]);
 
   // Draw the annotations of the loaded chapter.
   useEffect(() => {
@@ -112,11 +209,13 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
       pendingFocusRef.current = null;
       const target = focus.id ? doc.querySelector(`mark[data-annotation-id="${focus.id}"]`) : null;
       if (target) {
-        target.scrollIntoView({ block: 'center' });
+        if (mode === 'pages') showPage(pageOf(target), measurePages());
+        else target.scrollIntoView({ block: 'center' });
         target.classList.add('ann-flash');
         setTimeout(() => target.classList.remove('ann-flash'), 1600);
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [annotations, entry, loadedEntry]);
 
   const reportSelection = useCallback(() => {
@@ -151,6 +250,7 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
     const frame = frameRef.current;
     frame?.contentWindow?.scrollTo(0, 0);
     styleFrame();
+    setAtChapterEnd(false);
     const doc = frame?.contentDocument;
     const loc = frame?.contentWindow?.location?.pathname || '';
     if (manifest && loc.startsWith(manifest.base)) {
@@ -162,6 +262,79 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
       }
     }
     if (doc) {
+      const land = landRef.current;
+      landRef.current = 'start';
+      const anchor = hash ? doc.getElementById(hash) : null;
+      pagePosRef.current = land === 'end' ? 1 : 0;
+      offsetRef.current = 0;
+      if (mode === 'pages')
+        requestAnimationFrame(() => {
+          const count = measurePages();
+          showPage(land === 'end' ? count - 1 : anchor ? pageOf(anchor) : 0, count);
+        });
+      else if (land === 'end') frame.contentWindow.scrollTo(0, doc.scrollingElement.scrollHeight);
+      else anchor?.scrollIntoView();
+
+      // Page turns, swipes and "keep scrolling for the next chapter". Handlers read the latest state via navRef.
+      const win = frame.contentWindow;
+      const atBottom = () => doc.scrollingElement.scrollTop + win.innerHeight >= doc.scrollingElement.scrollHeight - 4;
+      const atTop = () => doc.scrollingElement.scrollTop <= 2;
+      let lastTurn = 0;
+      const turnOnce = (dir) => {
+        const now = Date.now();
+        if (now - lastTurn < 350) return; // one page per wheel flick / trackpad swipe
+        lastTurn = now;
+        navRef.current.turn(dir);
+      };
+      let overscroll = 0;
+      doc.addEventListener(
+        'wheel',
+        (e) => {
+          if (navRef.current.mode === 'pages') {
+            const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+            if (Math.abs(d) > 4) turnOnce(d > 0 ? 1 : -1);
+            return;
+          }
+          if ((e.deltaY > 0 && atBottom()) || (e.deltaY < 0 && atTop())) {
+            overscroll += e.deltaY;
+            if (Math.abs(overscroll) > OVERSCROLL_PX) {
+              const dir = Math.sign(overscroll);
+              overscroll = 0;
+              navRef.current.chapter(dir);
+            }
+          } else overscroll = 0;
+        },
+        { passive: true }
+      );
+      doc.addEventListener('scroll', () => navRef.current.mode === 'scroll' && setAtChapterEnd(atBottom()), {
+        passive: true
+      });
+      let touch = null;
+      doc.addEventListener(
+        'touchstart',
+        (e) => {
+          const t = e.touches[0];
+          touch = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, top: atTop(), bottom: atBottom() } : null;
+        },
+        { passive: true }
+      );
+      doc.addEventListener(
+        'touchend',
+        (e) => {
+          const start = touch;
+          touch = null;
+          if (!start || !doc.getSelection()?.isCollapsed) return;
+          const t = e.changedTouches[0];
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (navRef.current.mode === 'pages') {
+            if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) navRef.current.turn(dx < 0 ? 1 : -1);
+          } else if (start.bottom && atBottom() && dy < -90) navRef.current.chapter(1);
+          else if (start.top && atTop() && dy > 90) navRef.current.chapter(-1);
+        },
+        { passive: true }
+      );
+      doc.addEventListener('keydown', (e) => navRef.current.key(e, atBottom()));
       // Listeners live in this (scripted) page; the framed chapter itself runs no scripts.
       doc.addEventListener('mouseup', () => setTimeout(reportSelection, 0));
       doc.addEventListener('keyup', (e) => e.shiftKey && reportSelection());
@@ -169,7 +342,14 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
       doc.addEventListener('click', (event) => {
         if (!doc.getSelection()?.isCollapsed) return;
         const mark = event.target.closest?.('mark[data-annotation-id]');
-        if (!mark) return;
+        if (!mark) {
+          // Pages: tap or click the outer fifths of the page to turn it.
+          if (navRef.current.mode !== 'pages' || event.target.closest?.('a[href]')) return;
+          const x = event.clientX / frame.contentWindow.innerWidth;
+          if (x < 0.2) navRef.current.turn(-1);
+          else if (x > 0.8) navRef.current.turn(1);
+          return;
+        }
         const frameRect = frame.getBoundingClientRect();
         const r = mark.getBoundingClientRect();
         callbacksRef.current.onAnnotationClick(mark.dataset.annotationId, {
@@ -179,7 +359,6 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
           right: frameRect.left + r.right
         });
       });
-      if (hash) doc.getElementById(hash)?.scrollIntoView();
     }
     setLoadedEntry(entry);
   };
@@ -193,6 +372,44 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
     },
     [manifest]
   );
+
+  const lastIndex = (manifest?.spine.length || 1) - 1;
+  const chapter = (dir) => {
+    const target = index + dir;
+    if (target < 0 || target > lastIndex) return;
+    landRef.current = dir < 0 ? 'end' : 'start';
+    go(target);
+  };
+  const turn = (dir) => {
+    if (mode !== 'pages') return chapter(dir);
+    if (dir > 0 && page < pageCount - 1) return showPage(page + 1, pageCount);
+    if (dir < 0 && page > 0) return showPage(page - 1, pageCount);
+    return chapter(dir);
+  };
+  const onKey = (e, atBottom = false) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+    const forward = ['ArrowRight', 'PageDown'].includes(e.key) || (e.key === ' ' && !e.shiftKey);
+    const back = ['ArrowLeft', 'PageUp'].includes(e.key) || (e.key === ' ' && e.shiftKey);
+    if (mode === 'pages' && (forward || back)) {
+      e.preventDefault();
+      turn(forward ? 1 : -1);
+    } else if (mode === 'scroll' && atBottom && (e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey))) {
+      e.preventDefault();
+      chapter(1);
+    }
+  };
+  const navRef = useRef({});
+  useEffect(() => {
+    navRef.current = { mode, turn, chapter, key: onKey };
+  });
+  // Arrow keys also turn pages when the focus is on the reader's toolbar rather than in the book.
+  useEffect(() => {
+    if (mode !== 'pages') return undefined;
+    const onWindowKey = (e) => navRef.current.key(e);
+    window.addEventListener('keydown', onWindowKey);
+    return () => window.removeEventListener('keydown', onWindowKey);
+  }, [mode]);
 
   useImperativeHandle(
     readerRef,
@@ -216,13 +433,13 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
   );
 
   if (error) return <p className='p-6 text-sm text-rose-600'>{error}</p>;
-  if (!manifest) return <p className='p-6 text-sm text-slate-500'>Opening book…</p>;
+  if (!manifest) return <p className='p-6 text-sm text-slate-500'>Opening bookâ€¦</p>;
   if (!manifest.spine.length) return <p className='p-6 text-sm text-slate-500'>This EPUB has no readable chapters.</p>;
 
   const src = `${manifest.base}${entry.split('/').map(encodeURIComponent).join('/')}`;
 
   return (
-    <div className='flex min-h-0 flex-1'>
+    <div className='flex min-h-0 min-w-0 flex-1'>
       {tocOpen && (
         <nav
           className='hidden w-64 shrink-0 overflow-y-auto border-r border-slate-200 p-3 text-sm dark:border-slate-800 lg:block'
@@ -250,10 +467,39 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
         </nav>
       )}
       <div className='flex min-w-0 flex-1 flex-col'>
-        <div className='flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
-          <button type='button' className={buttonClass} onClick={() => setTocOpen((v) => !v)}>
-            <FiList /> Contents
-          </button>
+        <div className='flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
+          <div className='flex items-center gap-2'>
+            <button type='button' className={buttonClass} onClick={() => setTocOpen((v) => !v)}>
+              <FiList /> <span className='hidden sm:inline'>Contents</span>
+            </button>
+            <div
+              role='radiogroup'
+              aria-label='Reading mode'
+              className='inline-flex rounded-lg border border-slate-300 p-0.5 dark:border-slate-700'
+            >
+              {MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type='button'
+                  role='radio'
+                  aria-checked={mode === m.id}
+                  onClick={() => chooseMode(m.id)}
+                  title={
+                    m.id === 'pages'
+                      ? 'Pages: swipe, tap the page edges, or use the arrow keys'
+                      : 'Scroll: keep scrolling at the end of a chapter for the next one'
+                  }
+                  className={`min-h-8 rounded-md px-2.5 text-xs font-semibold transition ${
+                    mode === m.id
+                      ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className='flex items-center gap-1'>
             <button
               type='button'
@@ -277,8 +523,17 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
             <button type='button' className={buttonClass} disabled={index === 0} onClick={() => go(index - 1)}>
               <FiChevronLeft /> Prev
             </button>
-            <span className='text-xs text-slate-500'>
-              {index + 1} / {manifest.spine.length}
+            <span className='text-center text-xs tabular-nums text-slate-500'>
+              {mode === 'pages' && (
+                <span className='block sm:inline'>
+                  Page {page + 1}/{pageCount}
+                  <span className='hidden sm:inline'> Â· </span>
+                </span>
+              )}
+              <span className={mode === 'pages' ? 'hidden sm:inline' : ''}>
+                {mode === 'pages' ? 'Chapter ' : ''}
+                {index + 1} / {manifest.spine.length}
+              </span>
             </span>
             <button
               type='button'
@@ -290,16 +545,53 @@ const EpubReader = ({ filePath, annotations, onSelection, onAnnotationClick, rea
             </button>
           </div>
         </div>
-        {/* No allow-scripts: book content can't run code; allow-same-origin keeps the admin session for images/CSS. */}
-        <iframe
-          ref={frameRef}
-          key={src}
-          src={src}
-          title='Book chapter'
-          sandbox='allow-same-origin'
-          onLoad={handleFrameLoad}
-          className='min-h-0 w-full flex-1 bg-white dark:bg-[#0f0d0b]'
-        />
+        <div className='relative flex min-h-0 flex-1'>
+          {/* No allow-scripts: book content can't run code; allow-same-origin keeps the admin session for images/CSS. */}
+          <iframe
+            ref={frameRef}
+            key={src}
+            src={src}
+            title='Book chapter'
+            sandbox='allow-same-origin'
+            onLoad={handleFrameLoad}
+            className='min-h-0 w-full flex-1 bg-white dark:bg-[#0f0d0b]'
+          />
+          {mode === 'pages' && (
+            <>
+              <button
+                type='button'
+                onClick={() => turn(-1)}
+                disabled={page === 0 && index === 0}
+                aria-label='Previous page'
+                className='absolute inset-y-0 left-0 hidden w-12 items-center justify-center text-slate-400 opacity-0 transition hover:bg-gradient-to-r hover:from-black/5 hover:opacity-100 focus-visible:opacity-100 disabled:hidden pointer-fine:flex dark:hover:from-white/5'
+              >
+                <FiChevronLeft className='size-6' />
+              </button>
+              <button
+                type='button'
+                onClick={() => turn(1)}
+                disabled={page >= pageCount - 1 && index >= lastIndex}
+                aria-label='Next page'
+                className='absolute inset-y-0 right-0 hidden w-12 items-center justify-center text-slate-400 opacity-0 transition hover:bg-gradient-to-l hover:from-black/5 hover:opacity-100 focus-visible:opacity-100 disabled:hidden pointer-fine:flex dark:hover:from-white/5'
+              >
+                <FiChevronRight className='size-6' />
+              </button>
+            </>
+          )}
+          {mode === 'scroll' && atChapterEnd && index < lastIndex && (
+            <button
+              type='button'
+              onClick={() => chapter(1)}
+              className='absolute bottom-4 left-1/2 inline-flex min-h-9 -translate-x-1/2 items-center gap-1.5 rounded-full border border-amber-200 bg-white/95 px-3.5 text-xs font-semibold text-amber-800 shadow-md backdrop-blur dark:border-amber-900/60 dark:bg-slate-900/95 dark:text-amber-300'
+            >
+              <FiChevronsDown className='size-3.5' aria-hidden='true' />
+              Keep scrolling for the next chapter
+              {manifest.toc.find((t) => t.entry === manifest.spine[index + 1])?.label
+                ? `: ${manifest.toc.find((t) => t.entry === manifest.spine[index + 1]).label}`
+                : ''}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

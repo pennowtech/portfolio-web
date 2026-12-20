@@ -10,13 +10,38 @@ import { linkCatalogFile, pickedFilePath, recordPickedFiles } from '@utils/books
 
 const SHELVES = ['technical', 'philosophy', 'fiction', 'business', 'wishlist'];
 const STATUSES = ['wishlist', 'queued', 'reading', 'completed', 'reference'];
-const text = (max) => z.string().trim().max(max).optional().default('');
-const list = z.array(z.string().trim().max(300)).max(20).optional();
+// Details may come from an AI lookup: trim overlong values rather than rejecting the whole batch.
+const text = (max) =>
+  z
+    .string()
+    .optional()
+    .default('')
+    .transform((v) => v.trim().slice(0, max));
+const list = z
+  .array(z.string())
+  .optional()
+  .transform((a) =>
+    a
+      ? a
+          .map((v) => v.trim().slice(0, 600))
+          .filter(Boolean)
+          .slice(0, 20)
+      : a
+  );
 
 const detailsSchema = z
   .object({
     description: text(8000),
-    coverUrl: z.union([z.literal(''), z.string().trim().url().max(2000)]).optional(),
+    coverUrl: z
+      .string()
+      .optional()
+      .transform((v) => (v && /^https?:\/\/\S+$/i.test(v.trim()) && v.length <= 2000 ? v.trim() : '')),
+    // The file's own embedded cover, resized in the browser (used when no online cover was found).
+    coverImage: z
+      .string()
+      .regex(/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/)
+      .max(200000)
+      .optional(),
     publisher: text(300),
     publishedYear: z.coerce.number().int().min(0).max(3000).nullable().optional(),
     totalPages: z.coerce.number().int().positive().max(100000).nullable().optional(),
@@ -77,7 +102,8 @@ const schema = z.object({
 });
 
 // The page sends 25 files per request; descriptions make that up to ~250 KB.
-export const config = { api: { bodyParser: { sizeLimit: '2mb' } } };
+// Room for a batch of small embedded covers (each at most ~180 KB as a data URL).
+export const config = { api: { bodyParser: { sizeLimit: '6mb' } } };
 
 const FORMAT_LABELS = { epub: 'EPUB', pdf: 'PDF', mobi: 'MOBI', azw: 'AZW', azw3: 'AZW3', kfx: 'KFX', fb2: 'FB2' };
 const folderOf = (relativePath) => relativePath.split('/').slice(0, -1).join('/') || '/';

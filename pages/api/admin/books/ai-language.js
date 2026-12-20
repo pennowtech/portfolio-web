@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { AiProviderError, chatComplete } from '@utils/aiProviders';
+import { PROVIDER_KINDS } from '@utils/admin/aiConfigStore';
 
 const requestSchema = z.object({
   mode: z.enum(['translate', 'word']),
@@ -24,7 +25,12 @@ const ENV_KEYS = {
   groq: 'GROQ_API_KEY',
   mistral: 'MISTRAL_API_KEY'
 };
-const KEYLESS = new Set(['ollama', 'unsloth']);
+// Any PROVIDER_KINDS entry marked `local` (Ollama/Unsloth/Magnitude/Claude
+// Code) never has a key, so it must never be blocked for having none --
+// a hardcoded two-kind list here is what kept Claude Code's own requests
+// 400-ing with "Configure an active AI provider" (it was simply missing
+// from the list, despite being configured and ready).
+const isKeylessLocal = (provider) => Boolean(PROVIDER_KINDS[provider]?.local);
 
 const parseJson = (text) => {
   const cleaned = String(text || '')
@@ -106,7 +112,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: { message: 'Select an AI provider in AI Configure first.' } });
   // Only the selected provider: fall back to the server's key for that same provider, never another one.
   const apiKey = parsed.data.apiKey?.trim() || (ENV_KEYS[provider] && process.env[ENV_KEYS[provider]]?.trim()) || '';
-  if (!apiKey && !KEYLESS.has(provider))
+  if (!apiKey && !isKeylessLocal(provider))
     return res
       .status(400)
       .json({ ok: false, error: { message: `No API key for ${provider}. Add one in AI Configure.` } });

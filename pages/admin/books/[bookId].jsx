@@ -24,7 +24,9 @@ import {
   FiCheckCircle,
   FiSave,
   FiX,
-  FiPlus
+  FiPlus,
+  FiCloud,
+  FiUploadCloud
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
 import { getBookCoverSrc, BOOK_SHELVES } from '@utils/books/bookService';
@@ -32,7 +34,10 @@ import { deletePersistedBook, fetchBook, updatePersistedBook } from '@utils/book
 import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
+import { isPickedPath, pickedDeviceLabel, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
 import StudyBookReader from '@components/admin/books/study/StudyBookReader';
+import { BookToastRegion, leaveBookFlash, useBookToast } from '@components/admin/books/BookToast';
+import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 
 // ─── Inline editable text component ────────────────────────────────────────
 const InlineText = ({
@@ -481,6 +486,10 @@ const BookDetailPage = ({ adminEmail }) => {
   const [addingSimilar, setAddingSimilar] = useState(false);
   const [newSimilarDraft, setNewSimilarDraft] = useState('');
   const [detailsExpanded, setDetailsExpanded] = useState(false);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudRenameInput, setCloudRenameInput] = useState('');
+  const [cloudMessage, setCloudMessage] = useState('');
+  const cloudFileInputRef = useRef(null);
 
   const flashTimerRef = useRef(null);
   const notesTimerRef = useRef(null);
@@ -531,6 +540,7 @@ const BookDetailPage = ({ adminEmail }) => {
         setBook(found);
         setCurrentPageInput(String(found.currentPage || 0));
         setNotesInput(found.notes || '');
+        setCloudRenameInput(found.cloudFileName || '');
       } catch (error) {
         if (!cancelled) setSaveError(error.message);
       } finally {
@@ -556,11 +566,21 @@ const BookDetailPage = ({ adminEmail }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [confirmDeleteOpen, deletingBook]);
 
-  const flashSaved = useCallback(() => {
-    setSaveFlash(true);
-    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    flashTimerRef.current = setTimeout(() => setSaveFlash(false), 1800);
-  }, []);
+  // Every save, removal and failure is confirmed in a toast at the bottom, visible wherever you've scrolled.
+  const { toast, showToast, dismiss: dismissToast } = useBookToast();
+  useEffect(() => {
+    if (saveError && book) showToast(saveError, { tone: 'error' });
+  }, [saveError, book, showToast]);
+
+  const flashSaved = useCallback(
+    (message = 'Saved.') => {
+      showToast(message);
+      setSaveFlash(true);
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
+      flashTimerRef.current = setTimeout(() => setSaveFlash(false), 1800);
+    },
+    [showToast]
+  );
 
   const handleFieldSave = useCallback(
     async (fieldOrUpdates, value) => {
@@ -591,8 +611,9 @@ const BookDetailPage = ({ adminEmail }) => {
         return null;
       });
       if (updated) {
+        const before = Array.isArray(book[field]) ? book[field].length : 0;
         setBook(updated);
-        flashSaved();
+        flashSaved(arr.length < before ? 'Removed.' : arr.length > before ? 'Added.' : 'Saved.');
       }
     },
     [book, flashSaved]
@@ -610,7 +631,7 @@ const BookDetailPage = ({ adminEmail }) => {
     if (updated) {
       setBook(updated);
       setCurrentPageInput(String(pages));
-      flashSaved();
+      flashSaved(`Progress saved: page ${pages} of ${totalPgs}.`);
     }
   };
 
@@ -624,7 +645,7 @@ const BookDetailPage = ({ adminEmail }) => {
     });
     if (updated) {
       setBook(updated);
-      flashSaved();
+      flashSaved(nextRating ? `Rated ${nextRating} of 5.` : 'Rating cleared.');
     }
   };
 
@@ -637,7 +658,7 @@ const BookDetailPage = ({ adminEmail }) => {
     });
     if (updated) {
       setBook(updated);
-      flashSaved();
+      flashSaved('Moved to another shelf.');
     }
   };
 
@@ -656,7 +677,7 @@ const BookDetailPage = ({ adminEmail }) => {
     });
     if (updated) {
       setBook(updated);
-      flashSaved();
+      flashSaved(`Status: ${newStatus.charAt(0).toUpperCase()}${newStatus.slice(1)}.`);
     }
   };
 
@@ -668,6 +689,7 @@ const BookDetailPage = ({ adminEmail }) => {
       const updated = await updatePersistedBook(book.id, { notes: notesInput });
       setBook(updated);
       setNotesSaved(true);
+      showToast('Notes saved.');
       if (notesTimerRef.current) clearTimeout(notesTimerRef.current);
       notesTimerRef.current = setTimeout(() => setNotesSaved(false), 2500);
     } catch (error) {
@@ -686,6 +708,7 @@ const BookDetailPage = ({ adminEmail }) => {
       .writeText(quoteText)
       .then(() => {
         setCopiedQuote(index);
+        showToast('Quote copied.');
         if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
         copyTimerRef.current = setTimeout(() => setCopiedQuote(null), 2000);
       })
@@ -698,11 +721,79 @@ const BookDetailPage = ({ adminEmail }) => {
     setSaveError('');
     try {
       await deletePersistedBook(book.id);
+      leaveBookFlash(`Removed “${book.title}” from your library.`);
       router.push('/admin/books');
     } catch (error) {
       setSaveError(error.message);
       setDeletingBook(false);
       setConfirmDeleteOpen(false);
+    }
+  };
+
+  const handleUploadLocalToCloud = async () => {
+    if (!book?.id || !book.filePath || cloudBusy) return;
+    setCloudBusy(true);
+    setCloudMessage('');
+    setSaveError('');
+    try {
+      const res = await fetch('/api/admin/books/cloud/upload-local', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookId: book.id, filePath: book.filePath })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) throw new Error(data?.message || 'Cloud upload failed.');
+      setBook(data.book);
+      setCloudRenameInput(data.book.cloudFileName || '');
+      setCloudMessage('Uploaded to Cloudflare R2.');
+      flashSaved('Uploaded to Cloudflare. It now opens on any device.');
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleDirectCloudUpload = async (file) => {
+    if (!book?.id || !file || cloudBusy) return;
+    setCloudBusy(true);
+    setCloudMessage('');
+    setSaveError('');
+    try {
+      const uploaded = await uploadBookFileToCloud(book.id, file);
+      setBook(uploaded);
+      setCloudRenameInput(uploaded.cloudFileName || '');
+      setCloudMessage('Uploaded to Cloudflare R2.');
+      flashSaved('Uploaded to Cloudflare. It now opens on any device.');
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setCloudBusy(false);
+    }
+  };
+
+  const handleRenameInCloud = async (e) => {
+    e.preventDefault();
+    if (!book?.id || !book.cloudKey || !cloudRenameInput.trim() || cloudBusy) return;
+    setCloudBusy(true);
+    setCloudMessage('');
+    setSaveError('');
+    try {
+      const res = await fetch('/api/admin/books/cloud/rename', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookId: book.id, newFileName: cloudRenameInput.trim() })
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.ok) throw new Error(data?.message || 'Could not rename cloud file.');
+      setBook(data.book);
+      setCloudRenameInput(data.book.cloudFileName || '');
+      setCloudMessage('Renamed in cloud.');
+      flashSaved('Renamed in Cloudflare.');
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setCloudBusy(false);
     }
   };
 
@@ -800,7 +891,7 @@ const BookDetailPage = ({ adminEmail }) => {
 
             <div className='flex flex-wrap items-center gap-3'>
               <span
-                aria-live='polite'
+                aria-hidden='true'
                 className={`inline-flex items-center gap-1 text-xs font-medium transition-all duration-300 ${saveFlash ? 'text-emerald-600 dark:text-emerald-400 opacity-100' : 'opacity-0 pointer-events-none'}`}
               >
                 <FiCheck className='size-3.5' /> Saved
@@ -814,6 +905,16 @@ const BookDetailPage = ({ adminEmail }) => {
                 <LuSparkles className='size-3.5 text-amber-300' />
                 <span>Ask AI</span>
               </button>
+              <RefreshDetailsButton
+                book={book}
+                label='Refresh details'
+                onApply={async (updates) => {
+                  const updated = await updatePersistedBook(book.id, updates);
+                  setBook(updated);
+                  if (updates.totalPages) setCurrentPageInput(String(updated.currentPage || 0));
+                }}
+                onNotify={(message, options) => showToast(message, options)}
+              />
               <span className='text-xs text-slate-500 dark:text-neutral-400 italic'>Click any text to edit inline</span>
               <button
                 type='button'
@@ -1027,6 +1128,118 @@ const BookDetailPage = ({ adminEmail }) => {
                   </select>
                 </div>
               </div>
+
+              {/* Cloud Storage (R2) */}
+              {book.bookKind !== 'study_book' && (
+                <div className='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 space-y-3'>
+                  <div className='flex items-center justify-between'>
+                    <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 flex items-center gap-1.5'>
+                      <FiCloud className='size-3.5 text-emerald-600 dark:text-emerald-400' /> Cloud Reader (R2)
+                    </h2>
+                    {book.cloudKey && (
+                      <span className='rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'>
+                        Synced
+                      </span>
+                    )}
+                  </div>
+
+                  {book.cloudKey ? (
+                    <>
+                      <a
+                        href={`/admin/books/read?bookId=${encodeURIComponent(book.id)}`}
+                        target='_blank'
+                        rel='noopener noreferrer'
+                        className='flex w-full min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-600 transition'
+                      >
+                        <FiBookOpen className='size-3.5' /> Read from Cloud
+                      </a>
+                      <form onSubmit={handleRenameInCloud} className='flex gap-1.5'>
+                        <input
+                          type='text'
+                          aria-label='Cloud file name'
+                          value={cloudRenameInput}
+                          onChange={(e) => setCloudRenameInput(e.target.value)}
+                          placeholder='book-name.pdf'
+                          className='min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
+                        />
+                        <button
+                          type='submit'
+                          disabled={cloudBusy || !cloudRenameInput.trim()}
+                          className='min-h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
+                        >
+                          Rename
+                        </button>
+                      </form>
+                    </>
+                  ) : isPickedPath(book.filePath) ? (
+                    <p className='text-xs text-slate-600 dark:text-neutral-300'>
+                      This book’s file is on <strong>{pickedDeviceLabel(book.filePath)}</strong>, where it was added
+                      from the browser, so the server can’t open it. Choose the file below to upload it to Cloudflare;
+                      then you can read it on any device.
+                    </p>
+                  ) : (
+                    <p className='text-xs text-slate-500 dark:text-neutral-400'>
+                      Upload this book to Cloudflare R2 to read and sync notes across all devices.
+                    </p>
+                  )}
+
+                  <div className='flex flex-wrap gap-2'>
+                    {book.filePath && !isPickedPath(book.filePath) && (
+                      <button
+                        type='button'
+                        disabled={cloudBusy}
+                        onClick={handleUploadLocalToCloud}
+                        className='inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      >
+                        <FiUploadCloud className='size-3.5' />
+                        {cloudBusy ? 'Uploading…' : book.cloudKey ? 'Re-sync Local' : 'Upload Local File'}
+                      </button>
+                    )}
+                    <button
+                      type='button'
+                      disabled={cloudBusy}
+                      onClick={() => cloudFileInputRef.current?.click()}
+                      className='inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
+                    >
+                      <FiUploadCloud className='size-3.5' />
+                      {isPickedPath(book.filePath) ? 'Choose the file to upload' : 'Pick File'}
+                    </button>
+                    <input
+                      ref={cloudFileInputRef}
+                      type='file'
+                      accept='.pdf,.epub,.mobi,.azw,.azw3,.txt'
+                      className='sr-only'
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handleDirectCloudUpload(f);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                  {cloudMessage && (
+                    <p className='text-[11px] font-medium text-emerald-700 dark:text-emerald-400'>{cloudMessage}</p>
+                  )}
+                </div>
+              )}
+
+              {/* Study Book: no uploaded file -- its chapters are plain markdown,
+                  read in their own simple reading view instead of the
+                  file-based Cloud Reader above. */}
+              {book.bookKind === 'study_book' && (
+                <div className='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 space-y-3'>
+                  <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 flex items-center gap-1.5'>
+                    <FiBookOpen className='size-3.5 text-emerald-600 dark:text-emerald-400' /> Study Book
+                  </h2>
+                  <a
+                    href={`/admin/books/study-read?bookId=${encodeURIComponent(book.id)}`}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='flex w-full min-h-10 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-600 transition'
+                  >
+                    <FiBookOpen className='size-3.5' /> Read Chapters
+                  </a>
+                </div>
+              )}
             </div>
 
             {/* ================= RIGHT COLUMN ================= */}
@@ -1461,6 +1674,7 @@ const BookDetailPage = ({ adminEmail }) => {
             </div>
           </div>
         )}
+        <BookToastRegion toast={toast} onDismiss={dismissToast} />
       </AdminLayout>
     </BookAiProvider>
   );

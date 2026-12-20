@@ -100,7 +100,19 @@ export const PROVIDER_KINDS = {
     keyHint: '',
     blurb:
       'Uses the Claude Code program already signed in on this computer (shared with the VS Code/Cursor/Windsurf extension) -- your Claude plan, no API key. Works only while this app runs locally, not on a deployed site.',
+    local: true,
     fallbackModels: ['sonnet', 'opus', 'haiku']
+  },
+  codexcli: {
+    label: 'Codex (sign in)',
+    api: 'codexcli',
+    signIn: 'codexcli',
+    baseUrl: '',
+    keyHint: '',
+    blurb:
+      'Uses the OpenAI Codex app/CLI already signed in on this computer with your ChatGPT account -- your ChatGPT plan, no API key. Works only while this app runs locally, not on a deployed site.',
+    local: true,
+    fallbackModels: ['gpt-5.1-codex', 'gpt-5.1', 'gpt-5.1-codex-mini']
   },
   custom: {
     label: 'Other',
@@ -154,7 +166,10 @@ export const blankProviderInstance = (kind) => {
     ghUser: '',
     // Claude Code CLI relay (kind: claudecode): optional override of the
     // `claude` executable path; left empty, the server looks for it itself.
-    ccBin: ''
+    ccBin: '',
+    // Codex CLI relay (kind: codexcli): optional override of the `codex`
+    // executable path; left empty, the server looks for it itself.
+    cxBin: ''
   };
 };
 
@@ -190,6 +205,7 @@ export const isProviderReady = (instance) => {
   // ghcopilot needs its GitHub sign-in token, exactly like architecture's
   // ready(p) for these two kinds.
   if (instance.kind === 'claudecode') return !!instance.model;
+  if (instance.kind === 'codexcli') return !!instance.model;
   if (instance.kind === 'ghcopilot') return !!(instance.ghToken && instance.model);
   return !!(
     instance.baseUrl &&
@@ -364,6 +380,7 @@ const credsFromInstance = (config, instance) => {
     insecure: instance.insecure,
     ghHost: instance.ghHost,
     ccBin: instance.ccBin,
+    cxBin: instance.cxBin,
     temperature: config.temperature,
     systemPrompt: config.systemPrompt,
     personas: config.personas

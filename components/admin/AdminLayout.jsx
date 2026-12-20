@@ -21,7 +21,11 @@ export const AdminLayout = ({
   // Optional live counts for the context sidebar's shelf links ({ all, technical, … }); hidden when absent.
   shelfCounts = null,
   // Optional real connection state for the sidebar footer: 'ok' | 'loading' | 'warning' | 'error'.
-  syncState = null
+  syncState = null,
+  // A page that embeds its own BookAiPanel inline (e.g. Study Studio) sets
+  // this so the floating docked one doesn't also appear -- otherwise the
+  // same chat would have two separate on-screen entry points.
+  hideBookAiPanel = false
 }) => {
   const router = useRouter();
   // The book assistant panel only makes sense where there's book data to
@@ -177,7 +181,7 @@ export const AdminLayout = ({
       <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
 
       {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
-      {isBooksSection && <BookAiPanel />}
+      {isBooksSection && !hideBookAiPanel && <BookAiPanel />}
     </div>
   );
 };

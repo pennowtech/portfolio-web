@@ -48,7 +48,7 @@ export default function AIModelBadge({ className = '' }) {
   const text = builtin ? 'No AI provider selected' : `${name}${shortModel ? ` · ${shortModel}` : ''}`;
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-tight ${
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight ${
         builtin
           ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
           : 'border-emerald-500/30 bg-emerald-50/60 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'

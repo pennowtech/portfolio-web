@@ -3,6 +3,7 @@ import { authOptions, isAdminSession } from '@utils/authOptions';
 import { getServerSession } from 'next-auth/next';
 import { isSameOriginRequest } from '@utils/requestSecurity';
 import { chatComplete, AiProviderError } from '@utils/aiProviders';
+import { PROVIDER_KINDS } from '@utils/admin/aiConfigStore';
 
 export const config = { api: { bodyParser: { sizeLimit: '2mb' } } };
 
@@ -55,8 +56,11 @@ export default async function handler(req, res) {
   let { provider, apiKey, baseUrl, model } = parsed.data;
 
   // If credentials are not provided in the request body, fallback to server environment variables
-  // Keyless local providers (Ollama/Unsloth) must never receive a cloud key from the server environment.
-  const keylessLocalProvider = provider === 'ollama' || provider === 'unsloth';
+  // Keyless local providers (any PROVIDER_KINDS entry marked `local`, e.g.
+  // Ollama/Unsloth/Magnitude/Claude Code) must never receive a cloud key
+  // from the server environment, and must never be blocked here just for
+  // having no key -- they never have one.
+  const keylessLocalProvider = Boolean(PROVIDER_KINDS[provider]?.local);
   if (!apiKey?.trim() && !keylessLocalProvider) {
     if (process.env.GEMINI_API_KEY) {
       provider = provider || 'gemini';

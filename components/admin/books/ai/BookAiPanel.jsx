@@ -12,7 +12,9 @@ import {
   FiCornerDownLeft,
   FiBookOpen,
   FiAlertTriangle,
-  FiCamera
+  FiCamera,
+  FiCopy,
+  FiEdit3
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
 import { useBookAiContext } from './BookAiContext';
@@ -274,7 +276,11 @@ const PendingApprovalCard = ({ chat }) => {
 // architecture project's click-the-model-badge switcher. Scoped to the
 // chat that's currently open: picking one here never moves any other chat,
 // and switching to another chat shows that chat's own choice instead.
-const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings }) => {
+// Exported so other book surfaces (the EPUB/PDF/markdown readers) can show
+// the same "which AI, which model, click to switch" control without a chat
+// -- same dropdown, same provider list, just pointed at whatever onPick
+// does for that surface instead of one chat's own provider/model.
+export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings }) => {
   const [config] = useState(() => loadAiConfig());
   const providers = config.providers || [];
 
@@ -346,7 +352,95 @@ const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, on
   );
 };
 
-export const BookAiPanel = () => {
+// A hover-only toolbar on each message bubble: copy its text, and (user
+// messages only) load it back into the composer so it can be appended to
+// and re-sent without retyping it.
+const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
+  const [copied, setCopied] = useState(false);
+  const { onSaveMessage } = useBookAiContext();
+  const text = typeof msg.content === 'string' ? msg.content : '';
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard permission denied or unavailable -- the button just won't flip to "Copied"
+    }
+  };
+
+  return (
+    <div className={`group flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+      <div className={`flex max-w-[88%] flex-col gap-1 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
+        <div
+          className={`rounded-2xl px-3.5 py-2.5 text-[13px] ${
+            msg.role === 'user'
+              ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white'
+              : 'border border-slate-200 bg-slate-100/80 text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100'
+          }`}
+        >
+          {msg.role === 'user' ? (
+            <p className='whitespace-pre-wrap leading-relaxed'>{msg.content}</p>
+          ) : (
+            <>
+              {msg.content ? <MarkdownMessage content={msg.content} /> : null}
+              {msg.toolCalls?.length > 0 && (
+                <div className='mt-2 space-y-1.5'>
+                  {msg.toolCalls
+                    .filter((call) => toolResultsByCallId[call.id])
+                    .map((call) => (
+                      <ToolChip key={call.id} call={call} result={toolResultsByCallId[call.id]} chatId={chat.id} />
+                    ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {text && (
+          <div className='flex items-center gap-2 px-1 opacity-0 transition-opacity group-hover:opacity-100'>
+            <button
+              type='button'
+              onClick={handleCopy}
+              title='Copy text'
+              className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+            >
+              {copied ? <FiCheck className='size-3 text-emerald-500' /> : <FiCopy className='size-3' />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            {msg.role === 'user' && (
+              <button
+                type='button'
+                onClick={() => onReuse(text)}
+                title='Load this back into the composer to edit and re-send'
+                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+              >
+                <FiEdit3 className='size-3' /> Edit & resend
+              </button>
+            )}
+            {msg.role === 'assistant' && onSaveMessage && (
+              <button
+                type='button'
+                onClick={() => onSaveMessage(text)}
+                title='Save this reply as a chapter in your Study Book'
+                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+              >
+                <FiBookOpen className='size-3' /> Save to Study Book
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// `embedded`: renders the exact same chat (header model badge/switcher,
+// history, message log, tool chips, approval cards, composer) inline in
+// the page's own layout instead of as the floating docked panel -- same
+// component, same chatStore state, just a different shell around it, so a
+// page that wants "its own chat box" never reimplements the chat itself.
+export const BookAiPanel = ({ embedded = false } = {}) => {
   const { focusedBook } = useBookAiContext();
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats();
@@ -361,6 +455,7 @@ export const BookAiPanel = () => {
   const [attachments, setAttachments] = useState([]); // [{kind:'image'|'text', name, dataUrl|text}]
   const logRef = useRef(null);
   const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
   const activeModel = useChatActiveModel(chat);
 
   const hasImageAttachment = attachments.some((a) => a.kind === 'image');
@@ -378,6 +473,14 @@ export const BookAiPanel = () => {
     () => Object.fromEntries((chat?.messages || []).filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m])),
     [chat?.messages]
   );
+
+  // Embedded mode has no floating launcher to click -- make sure there's
+  // always a live chat to show, same as clicking "Ask AI" would create.
+  useEffect(() => {
+    if (embedded && !activeChatId) {
+      openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
+    }
+  }, [embedded, activeChatId, focusedBook?.id, focusedBook?.title]);
 
   const handleOpen = () => {
     openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
@@ -415,6 +518,14 @@ export const BookAiPanel = () => {
     fileInputRef.current?.click();
   };
 
+  // "Edit & resend" on a past message: loads its text back into the
+  // composer (appending to whatever's already typed, if anything) instead
+  // of resending it outright, so it can be tweaked first.
+  const handleReuse = (text) => {
+    setInput((cur) => (cur.trim() ? `${cur}\n${text}` : text));
+    textareaRef.current?.focus();
+  };
+
   const handleSend = async (e) => {
     e?.preventDefault();
     const text = input.trim();
@@ -433,7 +544,7 @@ export const BookAiPanel = () => {
     }
   };
 
-  if (!isOpen) {
+  if (!embedded && !isOpen) {
     return (
       <>
         <button
@@ -455,10 +566,13 @@ export const BookAiPanel = () => {
   }
 
   const busy = chat ? isChatBusy(chat.id) || chat.status === 'running' : false;
+  const wrapperClass = embedded
+    ? 'flex h-full w-full flex-col rounded-2xl border border-slate-200 bg-white font-sans text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
+    : 'fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-slate-200 bg-white font-sans text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100';
 
   return (
     <>
-      <aside className='fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-slate-200 bg-white font-sans text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'>
+      <aside className={wrapperClass}>
         {/* HEADER */}
         <div className='flex items-center gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800'>
           <LuSparkles className='size-4 shrink-0 text-amber-500' />
@@ -582,14 +696,16 @@ export const BookAiPanel = () => {
               </div>
             )}
           </div>
-          <button
-            type='button'
-            title='Close'
-            onClick={closePanel}
-            className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
-          >
-            <FiX className='size-4' />
-          </button>
+          {!embedded && (
+            <button
+              type='button'
+              title='Close'
+              onClick={closePanel}
+              className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+            >
+              <FiX className='size-4' />
+            </button>
+          )}
         </div>
 
         {focusedBook && (
@@ -630,37 +746,13 @@ export const BookAiPanel = () => {
             chat.messages
               .filter((m) => m.role !== 'tool')
               .map((msg, idx) => (
-                <div key={idx} className={`flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div
-                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] ${
-                      msg.role === 'user'
-                        ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white'
-                        : 'border border-slate-200 bg-slate-100/80 text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100'
-                    }`}
-                  >
-                    {msg.role === 'user' ? (
-                      <p className='whitespace-pre-wrap leading-relaxed'>{msg.content}</p>
-                    ) : (
-                      <>
-                        {msg.content ? <MarkdownMessage content={msg.content} /> : null}
-                        {msg.toolCalls?.length > 0 && (
-                          <div className='mt-2 space-y-1.5'>
-                            {msg.toolCalls
-                              .filter((call) => toolResultsByCallId[call.id])
-                              .map((call) => (
-                                <ToolChip
-                                  key={call.id}
-                                  call={call}
-                                  result={toolResultsByCallId[call.id]}
-                                  chatId={chat.id}
-                                />
-                              ))}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
+                <MessageBubble
+                  key={idx}
+                  msg={msg}
+                  chat={chat}
+                  toolResultsByCallId={toolResultsByCallId}
+                  onReuse={handleReuse}
+                />
               ))
           )}
 
@@ -776,6 +868,7 @@ export const BookAiPanel = () => {
               }}
             />
             <textarea
+              ref={textareaRef}
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}

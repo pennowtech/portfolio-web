@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   FiBookOpen,
   FiCheckCircle,
+  FiCloud,
   FiFolder,
   FiHardDrive,
   FiPlus,
@@ -10,9 +11,11 @@ import {
   FiSearch,
   FiSmartphone,
   FiTablet,
+  FiUploadCloud,
   FiXCircle
 } from 'react-icons/fi';
 import { formatBytes } from '@utils/books/library/scannerModel';
+import { isPickedPath, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
 
 const KIND_ICONS = { phone: FiSmartphone, kindle: FiTablet, ereader: FiTablet, drive: FiHardDrive, folder: FiFolder };
 const PAGE = 100;
@@ -46,7 +49,29 @@ const DevicesCatalog = () => {
   const [sort, setSort] = useState('title');
   const [limit, setLimit] = useState(PAGE);
   const [busyId, setBusyId] = useState(null);
+  const [selectedFileIds, setSelectedFileIds] = useState(() => new Set());
+  const [bulkUploading, setBulkUploading] = useState(false);
   const [notice, setNotice] = useState('');
+  // Files added from a device's browser can't be read by the server: upload them from this browser instead.
+  const pickInputRef = useRef(null);
+  const [pickTarget, setPickTarget] = useState(null);
+  const uploadPickedFile = async (target, file) => {
+    setBusyId(target.id);
+    setNotice(`Uploading “${file.name}” to Cloudflare…`);
+    try {
+      const book = await uploadBookFileToCloud(target.bookId, file);
+      setFiles((current) =>
+        current.map((f) =>
+          f.id === target.id ? { ...f, cloudKey: book.cloudKey, cloudFileName: book.cloudFileName } : f
+        )
+      );
+      setNotice(`Uploaded “${book.cloudFileName}” to Cloudflare. It now opens on any device.`);
+    } catch (err) {
+      setNotice(`Not uploaded: ${err.message}`);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const load = async () => {
     setError('');
@@ -135,6 +160,57 @@ const DevicesCatalog = () => {
     } finally {
       setBusyId(null);
     }
+  };
+
+  const uploadToCloud = async (file, { silent = false } = {}) => {
+    setBusyId(file.id);
+    if (!silent) setNotice('');
+    try {
+      let targetBookId = file.bookId;
+      if (!targetBookId) {
+        const { book } = await request('/api/admin/books/devices', {
+          method: 'POST',
+          body: JSON.stringify({ id: file.id })
+        });
+        targetBookId = book.id;
+      }
+      const res = await fetch('/api/admin/books/cloud/upload-local', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookId: targetBookId, filePath: file.path })
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) throw new Error(payload?.message || 'Cloud upload failed.');
+      setFiles((current) =>
+        current.map((f) =>
+          f.id === file.id
+            ? { ...f, bookId: targetBookId, cloudKey: payload.book.cloudKey, cloudFileName: payload.book.cloudFileName }
+            : f
+        )
+      );
+      if (!silent) setNotice(`Uploaded “${payload.book.cloudFileName || file.name}” to Cloudflare R2.`);
+      return true;
+    } catch (err) {
+      if (!silent) setNotice(err.message);
+      return false;
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const uploadSelectedToCloud = async () => {
+    const targets = visible.filter((f) => selectedFileIds.has(f.id) && available.has(f.path));
+    if (!targets.length) return;
+    setBulkUploading(true);
+    let okCount = 0;
+    for (let i = 0; i < targets.length; i++) {
+      setNotice(`Uploading ${i + 1} of ${targets.length}: ${targets[i].title || targets[i].name}…`);
+      const ok = await uploadToCloud(targets[i], { silent: true });
+      if (ok) okCount += 1;
+    }
+    setBulkUploading(false);
+    setSelectedFileIds(new Set());
+    setNotice(`Uploaded ${okCount} of ${targets.length} books to Cloudflare R2.`);
   };
 
   if (error)
@@ -284,16 +360,47 @@ const DevicesCatalog = () => {
           </button>
         </div>
 
-        <p className='px-4 pt-3 text-xs text-slate-500'>
-          {visible.length} file{visible.length === 1 ? '' : 's'}
-          {view === 'missing' && ' that were on the device at an earlier scan but not at the latest one'}
-        </p>
+        <div className='flex flex-wrap items-center justify-between gap-2 px-4 pt-3'>
+          <p className='text-xs text-slate-500'>
+            {visible.length} file{visible.length === 1 ? '' : 's'}
+            {view === 'missing' && ' that were on the device at an earlier scan but not at the latest one'}
+          </p>
+          {selectedFileIds.size > 0 && (
+            <button
+              type='button'
+              disabled={bulkUploading}
+              onClick={uploadSelectedToCloud}
+              className='inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60'
+            >
+              <FiUploadCloud className='size-3.5' />
+              {bulkUploading ? 'Uploading…' : `Upload ${selectedFileIds.size} selected to Cloud`}
+            </button>
+          )}
+        </div>
         <ul className='divide-y divide-slate-100 dark:divide-slate-800'>
           {visible.slice(0, limit).map((f) => {
             const Icon = KIND_ICONS[f.deviceKind] || FiFolder;
-            const canRead = available.has(f.path) && ['pdf', 'epub', 'txt'].includes(f.ext);
+            const isAccessible = available.has(f.path);
+            const canRead = isAccessible && ['pdf', 'epub', 'txt'].includes(f.ext);
+            const isSelected = selectedFileIds.has(f.id);
             return (
               <li key={f.id} className='flex flex-wrap items-center gap-3 px-4 py-2.5 lg:flex-nowrap'>
+                {isAccessible && (
+                  <input
+                    type='checkbox'
+                    aria-label={`Select ${f.title || f.name} for cloud upload`}
+                    checked={isSelected}
+                    onChange={() =>
+                      setSelectedFileIds((curr) => {
+                        const next = new Set(curr);
+                        if (next.has(f.id)) next.delete(f.id);
+                        else next.add(f.id);
+                        return next;
+                      })
+                    }
+                    className='accent-emerald-600'
+                  />
+                )}
                 <span className='grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 text-[10px] font-bold text-slate-500 dark:bg-slate-800'>
                   {f.ext.toUpperCase()}
                 </span>
@@ -343,6 +450,46 @@ const DevicesCatalog = () => {
                       </button>
                     )
                   )}
+                  {isAccessible && (
+                    <button
+                      type='button'
+                      disabled={busyId === f.id || bulkUploading}
+                      onClick={() => uploadToCloud(f)}
+                      className='inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      title={
+                        f.cloudKey
+                          ? `Uploaded as ${f.cloudFileName} — click to re-sync`
+                          : 'Upload this book to Cloudflare R2'
+                      }
+                    >
+                      {f.cloudKey ? <FiCloud className='size-3.5' /> : <FiUploadCloud className='size-3.5' />}
+                      {f.cloudKey ? 'In Cloud' : 'Upload to Cloud'}
+                    </button>
+                  )}
+                  {isPickedPath(f.path) && f.bookId && !f.cloudKey && (
+                    <button
+                      type='button'
+                      disabled={busyId === f.id}
+                      onClick={() => {
+                        setPickTarget(f);
+                        pickInputRef.current?.click();
+                      }}
+                      className='inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                      title={`This file is on ${f.deviceLabel}. Choose it here to upload it to Cloudflare.`}
+                    >
+                      <FiUploadCloud className='size-3.5' /> Choose file to upload
+                    </button>
+                  )}
+                  {isPickedPath(f.path) && f.cloudKey && (
+                    <a
+                      href={`/admin/books/read?bookId=${encodeURIComponent(f.bookId)}`}
+                      target='_blank'
+                      rel='noopener noreferrer'
+                      className='inline-flex h-8 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 text-xs font-bold text-white hover:bg-emerald-500'
+                    >
+                      <FiBookOpen className='size-3.5' /> Read
+                    </a>
+                  )}
                   {canRead && (
                     <a
                       href={`/admin/books/read?path=${encodeURIComponent(f.path)}`}
@@ -358,6 +505,19 @@ const DevicesCatalog = () => {
             );
           })}
         </ul>
+        <input
+          ref={pickInputRef}
+          type='file'
+          accept='.pdf,.epub,.mobi,.azw,.azw3,.txt'
+          className='sr-only'
+          tabIndex={-1}
+          aria-hidden='true'
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file && pickTarget) uploadPickedFile(pickTarget, file);
+          }}
+        />
         {visible.length > limit && (
           <div className='border-t border-slate-200 p-3 text-center dark:border-slate-800'>
             <button

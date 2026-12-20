@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { insertBook } from '@utils/books/bookRepository';
 import { findCatalogFile, linkCatalogFile, listCatalog } from '@utils/books/fileCatalogRepository';
+import { getIssueboardSupabaseAdmin } from '@utils/issueboard/supabaseAdmin';
 
 const addSchema = z.object({
   id: z.string().uuid(),
@@ -31,7 +32,23 @@ export default async function handler(req, res) {
   const actor = await requireIssueboardAdminApi(req, res);
   if (!actor) return;
   try {
-    if (req.method === 'GET') return res.status(200).json({ ok: true, files: await listCatalog() });
+    if (req.method === 'GET') {
+      const files = await listCatalog();
+      // Which linked books already have a Cloudflare copy (lets the page offer Read instead of Upload).
+      const { data: inCloud } = await getIssueboardSupabaseAdmin()
+        .from('books_library')
+        .select('id, cloud_key, cloud_file_name')
+        .not('cloud_key', 'is', null);
+      const cloud = new Map((inCloud || []).map((b) => [b.id, b]));
+      return res.status(200).json({
+        ok: true,
+        files: files.map((f) =>
+          cloud.has(f.bookId)
+            ? { ...f, cloudKey: cloud.get(f.bookId).cloud_key, cloudFileName: cloud.get(f.bookId).cloud_file_name }
+            : f
+        )
+      });
+    }
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'GET, POST');
       return res.status(405).json({ ok: false, error: { message: 'Method not allowed.' } });

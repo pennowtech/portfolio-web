@@ -5,6 +5,7 @@ import { BOOK_TOOLS, BOOK_TOOLS_BY_NAME } from '@utils/books/bookAiTools';
 import { extractUrls, readUrl, WebReadError } from '@utils/books/webReader';
 import { chatCompleteWithTools, AiProviderError } from '@utils/aiProviders';
 import { withBusyRetry } from '@utils/aiRetry';
+import { PROVIDER_KINDS } from '@utils/admin/aiConfigStore';
 
 // The book assistant's agent loop: tool-calling, multi-turn, streamed as
 // newline-delimited JSON so the client can show a live busy-retry countdown
@@ -16,7 +17,20 @@ export const config = { api: { bodyParser: { sizeLimit: '8mb' } } };
 const messageSchema = z.object({
   role: z.enum(['user', 'assistant', 'tool']),
   content: z.any().optional(),
-  toolCalls: z.array(z.object({ id: z.string(), name: z.string(), args: z.record(z.any()).optional() })).optional(),
+  toolCalls: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        args: z.record(z.any()).optional(),
+        // Gemini's thought_signature (see fromOpenAiToolCalls in
+        // utils/aiProviders.js) -- must round-trip through here unchanged
+        // or the client's stored history loses it on every later turn,
+        // which is exactly what re-triggers Gemini's 400.
+        extra: z.any().optional()
+      })
+    )
+    .optional(),
   toolCallId: z.string().optional(),
   name: z.string().optional()
 });
@@ -45,7 +59,8 @@ const requestSchema = z.object({
       proxy: z.string().optional(),
       insecure: z.boolean().optional(),
       ghHost: z.string().optional(),
-      ccBin: z.string().optional()
+      ccBin: z.string().optional(),
+      cxBin: z.string().optional()
     })
     .optional(),
   permissionMode: z.enum(['ask-each', 'ask-list', 'auto']).default('ask-list'),
@@ -111,7 +126,13 @@ export default async function handler(req, res) {
     resolvePendingCalls
   } = parsed.data;
 
-  const keylessLocalProvider = provider === 'ollama' || provider === 'unsloth';
+  // Reads straight from PROVIDER_KINDS' own `local` flag rather than a
+  // hardcoded list of kinds -- missing claudecode here (a local, never-a-key
+  // kind that just hadn't been added to the old ollama/unsloth-only list) is
+  // exactly what made every Claude Code CLI request fail immediately with
+  // "Configure an active AI provider in Settings first.", even though it
+  // was configured and ready.
+  const keylessLocalProvider = Boolean(PROVIDER_KINDS[provider]?.local);
   if (!provider || (!apiKey?.trim() && !keylessLocalProvider)) {
     return res
       .status(400)

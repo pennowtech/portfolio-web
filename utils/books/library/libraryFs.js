@@ -12,6 +12,36 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { requireIssueboardAdminApi } from '@utils/issueboard/api';
 import { PhoneError, isPhonePath, listPhones, materialize, parsePhonePath } from './phoneStorage';
+import { createPresignedR2Url, isR2Configured } from '@utils/books/cloudR2';
+
+// A book's Cloudflare R2 copy, addressed by its object key: cloud://books/<bookId>/<file name>.
+// The server downloads it into a temp cache, so the EPUB reader works for books whose
+// file only lives on a phone or another computer. Allowed everywhere, Vercel included,
+// since it never touches the server's own disk outside the cache.
+const CLOUD_PATH = /^cloud:\/\/(books\/[A-Za-z0-9_-]+\/[^/\\]+)$/i;
+export const isCloudPath = (value) => CLOUD_PATH.test(String(value || '').trim());
+const CLOUD_CACHE_DIR = path.join(os.tmpdir(), 'sb-book-cloud-cache');
+
+const materializeCloud = async (uri) => {
+  const key = uri.match(CLOUD_PATH)[1];
+  const file = path.join(
+    CLOUD_CACHE_DIR,
+    `${createHash('sha1').update(key).digest('hex').slice(0, 20)}${path.extname(key).toLowerCase()}`
+  );
+  if (await fs.stat(file).catch(() => null)) return file;
+  if (!isR2Configured()) throw new LibraryAccessError('Cloudflare R2 is not configured on the server.', 400);
+  const response = await fetch(createPresignedR2Url({ method: 'GET', key, expiresIn: 120 }));
+  if (!response.ok)
+    throw new LibraryAccessError(
+      response.status === 404 ? 'The cloud copy of this book is missing.' : 'Could not download the cloud copy.',
+      response.status === 404 ? 404 : 502
+    );
+  await fs.mkdir(CLOUD_CACHE_DIR, { recursive: true });
+  const partial = `${file}.${process.pid}.${Date.now().toString(36)}.part`;
+  await fs.writeFile(partial, Buffer.from(await response.arrayBuffer()));
+  await fs.rename(partial, file);
+  return file;
+};
 
 export const BOOK_FORMATS = {
   epub: { label: 'EPUB', mime: 'application/epub+zip', viewer: 'epub' },
@@ -77,10 +107,10 @@ export const isLibraryFileAccessEnabled = () => {
   return process.env.NODE_ENV === 'development' || process.env.BOOK_FILE_ACCESS === 'true';
 };
 
-export const requireLibraryAccess = async (req, res) => {
+export const requireLibraryAccess = async (req, res, requestedPath = '') => {
   const actor = await requireIssueboardAdminApi(req, res);
   if (!actor) return null;
-  if (!isLibraryFileAccessEnabled()) {
+  if (!isLibraryFileAccessEnabled() && !isCloudPath(requestedPath)) {
     res.status(403).json({
       ok: false,
       error: {
@@ -133,6 +163,11 @@ const samePathCase = (p) => (process.platform === 'win32' || process.platform ==
 export const resolveSafePath = (input, { bookFile = false } = {}) => {
   const raw = typeof input === 'string' ? input.trim().replace(/^["']|["']$/g, '') : '';
   if (!raw || raw.length > 1024 || raw.includes('\0')) throw new LibraryAccessError('A valid path is required.');
+  if (isCloudPath(raw)) {
+    if (bookFile && !BOOK_FORMATS[extensionOf(raw)])
+      throw new LibraryAccessError('Only e-book files (EPUB, PDF, MOBI, AZW…) can be accessed.', 403);
+    return raw;
+  }
   // Files catalogued from a phone or Kindle browser: the server has no way to reach them.
   if (/^picked:\/\//i.test(raw))
     throw new LibraryAccessError(
@@ -166,7 +201,11 @@ export const extensionOf = (filePath) => path.extname(filePath).slice(1).toLower
  * path a cached copy (fetched from the phone on first use).
  */
 export const localBookFile = async (resolved) => {
-  const localPath = isPhonePath(resolved) ? await materialize(resolved) : resolved;
+  const localPath = isCloudPath(resolved)
+    ? await materializeCloud(resolved)
+    : isPhonePath(resolved)
+      ? await materialize(resolved)
+      : resolved;
   return { localPath, stat: await statBookFile(localPath), phone: isPhonePath(resolved) };
 };
 

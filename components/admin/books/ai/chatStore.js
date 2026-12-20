@@ -289,7 +289,8 @@ export const sendMessage = async (chatId, { text, images = [], textFiles = [] })
       proxy: creds.proxy,
       insecure: creds.insecure,
       ghHost: creds.ghHost,
-      ccBin: creds.ccBin
+      ccBin: creds.ccBin,
+      cxBin: creds.cxBin
     },
     permissionMode: config.permissionMode || 'ask-list'
   });
@@ -316,7 +317,8 @@ export const resolvePendingCalls = async (chatId, resolutions) => {
       proxy: creds.proxy,
       insecure: creds.insecure,
       ghHost: creds.ghHost,
-      ccBin: creds.ccBin
+      ccBin: creds.ccBin,
+      cxBin: creds.cxBin
     },
     permissionMode: config.permissionMode || 'ask-list',
     resolvePendingCalls: resolutions

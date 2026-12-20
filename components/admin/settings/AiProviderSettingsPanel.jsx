@@ -243,14 +243,15 @@ const GithubSignIn = ({ instance, onChange }) => {
 const ClaudeCodeSetup = ({ instance, onChange }) => {
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
-  const check = async () => {
+  const check = async (bin) => {
     setChecking(true);
     try {
       const response = await fetch('/api/admin/ai-claudecli-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ccBin: instance.ccBin })
+        body: JSON.stringify({ ccBin: bin })
       });
       setResult(await response.json());
     } catch {
@@ -260,41 +261,158 @@ const ClaudeCodeSetup = ({ instance, onChange }) => {
     }
   };
 
+  // Checks itself as soon as this card shows, same as the architecture
+  // project's own Claude Code card -- no button to press, no path to type,
+  // for the common case where the binary is just found automatically.
+  useEffect(() => {
+    check(instance.ccBin);
+    // Mount-only: re-checking on every keystroke in the advanced path field
+    // would be wrong anyway -- that field has its own explicit "Recheck".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   return (
     <div className='space-y-2'>
-      <div>
-        <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>
-          Path to claude (only if not found automatically)
-        </label>
-        <input
-          type='text'
-          value={instance.ccBin || ''}
-          onChange={(e) => onChange({ ...instance, ccBin: e.target.value })}
-          placeholder='Leave blank to auto-detect'
-          className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
-        />
-      </div>
+      {checking && !result && (
+        <p className='inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400'>
+          <FiRefreshCw className='size-3.5 animate-spin' /> Looking for Claude Code on this computer…
+        </p>
+      )}
+      {result && (
+        <div
+          className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
+            result.ok && result.loggedIn
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+              : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300'
+          }`}
+        >
+          <span>
+            <FiTerminal className='mr-1 inline size-3.5 -translate-y-px' />
+            {result.ok && result.loggedIn
+              ? `Signed in${result.who ? ` as ${result.who}` : ''} -- ready.`
+              : result.message}
+          </span>
+          <button
+            type='button'
+            onClick={() => check(instance.ccBin)}
+            disabled={checking}
+            title='Check again'
+            className='shrink-0 font-normal underline decoration-dotted disabled:opacity-50'
+          >
+            {checking ? 'Checking…' : 'Recheck'}
+          </button>
+        </div>
+      )}
       <button
         type='button'
-        onClick={check}
-        disabled={checking}
-        className='inline-flex items-center gap-1.5 text-xs font-medium text-purple-700 hover:text-purple-900 disabled:opacity-50 dark:text-purple-400 dark:hover:text-purple-200'
+        onClick={() => setAdvancedOpen((v) => !v)}
+        className='text-[10px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
       >
-        {checking ? <FiRefreshCw className='size-3.5 animate-spin' /> : <FiTerminal className='size-3.5' />}
-        {checking ? 'Checking…' : 'Check Claude Code on this computer'}
+        {advancedOpen ? 'Hide advanced option' : 'Not found? Set the path manually…'}
       </button>
-      {result && (
-        <p
-          className={`text-[11px] font-semibold ${result.ok && result.loggedIn ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
-        >
-          {result.ok && result.loggedIn
-            ? `Signed in${result.who ? ` as ${result.who}` : ''} -- ready.`
-            : result.message}
-        </p>
+      {advancedOpen && (
+        <div>
+          <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>Path to claude</label>
+          <input
+            type='text'
+            value={instance.ccBin || ''}
+            onChange={(e) => onChange({ ...instance, ccBin: e.target.value })}
+            placeholder='Leave blank to auto-detect'
+            className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+          />
+        </div>
       )}
       <p className='text-[10px] text-slate-400'>
         Works only while this app runs on your own computer with Claude Code (or its VS Code/Cursor/Windsurf extension)
         installed and signed in -- not on the deployed site.
+      </p>
+    </div>
+  );
+};
+
+const CodexCliSetup = ({ instance, onChange }) => {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+
+  const check = async (bin) => {
+    setChecking(true);
+    try {
+      const response = await fetch('/api/admin/ai-codexcli-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ cxBin: bin })
+      });
+      setResult(await response.json());
+    } catch {
+      setResult({ ok: false, message: 'Could not reach the server to check Codex.' });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  // Same "just works" pattern as ClaudeCodeSetup: checks itself as soon as
+  // this card shows, no button to press for the common case.
+  useEffect(() => {
+    check(instance.cxBin);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <div className='space-y-2'>
+      {checking && !result && (
+        <p className='inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400'>
+          <FiRefreshCw className='size-3.5 animate-spin' /> Looking for Codex on this computer…
+        </p>
+      )}
+      {result && (
+        <div
+          className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 text-[11px] font-semibold ${
+            result.ok && result.loggedIn
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300'
+              : 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300'
+          }`}
+        >
+          <span>
+            <FiTerminal className='mr-1 inline size-3.5 -translate-y-px' />
+            {result.ok && result.loggedIn
+              ? `Signed in${result.method === 'chatgpt' ? ' with ChatGPT' : ''} -- ready.`
+              : result.message}
+          </span>
+          <button
+            type='button'
+            onClick={() => check(instance.cxBin)}
+            disabled={checking}
+            title='Check again'
+            className='shrink-0 font-normal underline decoration-dotted disabled:opacity-50'
+          >
+            {checking ? 'Checking…' : 'Recheck'}
+          </button>
+        </div>
+      )}
+      <button
+        type='button'
+        onClick={() => setAdvancedOpen((v) => !v)}
+        className='text-[10px] font-semibold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+      >
+        {advancedOpen ? 'Hide advanced option' : 'Not found? Set the path manually…'}
+      </button>
+      {advancedOpen && (
+        <div>
+          <label className='mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-200'>Path to codex</label>
+          <input
+            type='text'
+            value={instance.cxBin || ''}
+            onChange={(e) => onChange({ ...instance, cxBin: e.target.value })}
+            placeholder='Leave blank to auto-detect'
+            className='w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none transition focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white'
+          />
+        </div>
+      )}
+      <p className='text-[10px] text-slate-400'>
+        Works only while this app runs on your own computer with the Codex app/CLI installed and signed in with your
+        ChatGPT account -- not on the deployed site. Also only reachable from a phone if the phone can reach this
+        computer over the network (same Wi-Fi, or a tunnel/VPN to it) -- never on the deployed site either way.
       </p>
     </div>
   );
@@ -402,6 +520,7 @@ const ProviderDetail = ({
 
       {signIn === 'github' && <GithubSignIn instance={instance} onChange={onChange} />}
       {signIn === 'claudecode' && <ClaudeCodeSetup instance={instance} onChange={onChange} />}
+      {signIn === 'codexcli' && <CodexCliSetup instance={instance} onChange={onChange} />}
 
       {!signIn && (
         <div>
