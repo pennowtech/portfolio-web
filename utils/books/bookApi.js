@@ -1,3 +1,5 @@
+const mutationHeaders = () => ({ 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin });
+
 const parseResponse = async (response) => {
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
@@ -21,7 +23,7 @@ export const createPersistedBook = async (book) => {
   const payload = await parseResponse(
     await fetch('/api/admin/books', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: mutationHeaders(),
       body: JSON.stringify(book)
     })
   );
@@ -32,7 +34,7 @@ export const updatePersistedBook = async (id, updates) => {
   const payload = await parseResponse(
     await fetch(`/api/admin/books/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: mutationHeaders(),
       body: JSON.stringify(updates)
     })
   );
@@ -40,5 +42,7 @@ export const updatePersistedBook = async (id, updates) => {
 };
 
 export const deletePersistedBook = async (id) => {
-  await parseResponse(await fetch(`/api/admin/books/${encodeURIComponent(id)}`, { method: 'DELETE' }));
+  await parseResponse(
+    await fetch(`/api/admin/books/${encodeURIComponent(id)}`, { method: 'DELETE', headers: mutationHeaders() })
+  );
 };

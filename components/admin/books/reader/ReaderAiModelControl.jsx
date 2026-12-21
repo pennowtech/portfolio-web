@@ -6,12 +6,26 @@ import SettingsModal from '@components/admin/SettingsModal';
 import { ProviderMark } from '@components/admin/aiProviderMark';
 import { loadAiConfig, saveAiConfig } from '@utils/admin/aiConfigStore';
 
+import { ReaderSheet } from './ReaderControls';
+import s from './Reader.module.css';
+
+export function ReaderProviderMenu(props) {
+  return (
+    <ReaderSheet title='AI provider' onClose={props.onClose}>
+      <div className={s.providerMenu}>
+        <ProviderSwitcher {...props} />
+      </div>
+    </ReaderSheet>
+  );
+}
+
 // The reader's own "which AI, which model" control -- same badge-and-
 // dropdown as the AI Assistant chat's header, but for the one global
 // active provider every reader AI feature (translate/word lookup today,
 // and the Ask AI panel's *next* chat) actually uses, since there's no
 // single "chat" on a reading page to scope a switch to.
-export default function ReaderAiModelControl({ className = '' }) {
+export default function ReaderAiModelControl({ className = '', mobile = false }) {
+  const Menu = mobile ? ReaderProviderMenu : ProviderSwitcher;
   const info = useActiveAiModel();
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -42,7 +56,7 @@ export default function ReaderAiModelControl({ className = '' }) {
         <span className='truncate'>{text}</span>
       </button>
       {open && (
-        <ProviderSwitcher
+        <Menu
           activeInstanceId={info.id}
           activeModelId={info.model}
           onPick={pick}

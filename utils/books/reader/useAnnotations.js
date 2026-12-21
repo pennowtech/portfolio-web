@@ -111,6 +111,7 @@ export const useAnnotations = (filePath, bookId = '') => {
     try {
       await request(`${API}/${id}`, { method: 'DELETE' });
       setSaveError('');
+      return true;
     } catch (error) {
       if (previous) setItems((current) => [...current, previous]);
       setSaveError(error.message);

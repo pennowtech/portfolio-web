@@ -1,0 +1,802 @@
+.reader {
+  --paper: #fcf7ed;
+  --ink: #30271f;
+  --muted: #735e48;
+  --accent: #8b3a23;
+  --line: #dfd3bf;
+  --wash: #efe4d2;
+  height: 100dvh;
+  font-variant-numeric: tabular-nums;
+}
+.reader[data-theme] {
+  color-scheme: light;
+  --panel-edge: color-mix(in srgb, var(--accent) 48%, var(--line));
+}
+.reader[data-theme='night'] {
+  --paper: #18262d;
+  --ink: #f4ecda;
+  --accent: #f4c888;
+  --line: #47565b;
+  --wash: #273a42;
+  --muted: #c0cccc;
+  color-scheme: dark;
+}
+.reader[data-theme='sepia'] {
+  --paper: #f1e3c6;
+  --ink: #3b2a18;
+  --accent: #92400e;
+  --line: #d9c69d;
+  --wash: #e8d9b5;
+  --muted: #7a6a4c;
+  color-scheme: light;
+}
+.reader[data-theme='forest'] {
+  --paper: #0e1613;
+  --ink: #d3ead9;
+  --accent: #5fd99a;
+  --line: #28433a;
+  --wash: #17271f;
+  --muted: #9fc2ad;
+  color-scheme: dark;
+}
+.reader :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+}
+.top,
+.bottom,
+.row,
+.choices,
+.study,
+.option,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.top,
+.bottom,
+.study,
+.sheet,
+.full,
+.actions {
+  background: var(--paper);
+  color: var(--ink);
+}
+.top,
+.bottom {
+  padding: 3px 8px;
+  flex-shrink: 0;
+}
+.top {
+  border-bottom: 1px solid var(--line);
+  padding-top: max(3px, env(safe-area-inset-top));
+}
+.bottom {
+  border-top: 1px solid var(--line);
+  padding-bottom: max(3px, env(safe-area-inset-bottom));
+}
+.top strong {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font:
+    italic 17px Georgia,
+    serif;
+}
+.top a,
+.top button,
+.bottom button,
+.sheet button,
+.study button,
+.actions button,
+.actions a,
+.restore {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  gap: 6px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.top svg,
+.bottom svg,
+.sheet svg,
+.restore svg {
+  width: 20px;
+  height: 20px;
+}
+.top .type {
+  font:
+    22px Georgia,
+    serif;
+}
+.bottom button:disabled,
+.sheet button:disabled {
+  opacity: 0.42;
+}
+.bottom .location {
+  flex: 1;
+  flex-direction: row;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.location small {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.track {
+  height: 3px;
+  flex: none;
+  background: var(--line);
+}
+.track div {
+  height: 100%;
+  background: var(--accent);
+}
+.study {
+  background: var(--wash);
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--accent);
+}
+.study select {
+  min-height: 44px;
+  min-width: 0;
+  max-width: 42%;
+  background: transparent;
+  font-size: 16px;
+}
+.sheet,
+.full {
+  margin: auto auto 0;
+  border: 0;
+  width: min(100%, 560px);
+  max-width: 100%;
+  max-height: 88dvh;
+  padding: 14px 20px max(24px, env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+  overscroll-behavior: contain;
+}
+.sheet::backdrop,
+.full::backdrop {
+  background: #12191680;
+}
+.full {
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  width: 100%;
+  border-radius: 0;
+}
+.full aside {
+  height: 100%;
+  max-width: none;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--paper);
+  color: var(--ink);
+}
+.full button,
+.full input,
+.full textarea,
+.reader [role='dialog'] button {
+  min-height: 44px;
+}
+.full button,
+.reader [role='dialog'] button {
+  min-width: 44px;
+}
+.full textarea,
+.full input,
+.reader [role='dialog'] textarea {
+  font-size: 16px;
+}
+.row {
+  margin-bottom: 10px;
+}
+.row span:first-child {
+  flex: 1;
+}
+.sheet h2 {
+  font:
+    26px Georgia,
+    serif;
+}
+.choices {
+  margin: 12px 0;
+  gap: 8px;
+}
+.choices button {
+  flex: 1;
+  border: 1px solid var(--line);
+}
+.themes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.themes button {
+  border: 1px solid var(--line);
+}
+.sheet [aria-pressed='true'],
+.sheet [aria-current='true'] {
+  background: var(--accent);
+  color: var(--paper);
+}
+.sheet .option {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 50px;
+  padding: 8px 10px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sheet .option span {
+  font-weight: 400;
+}
+.sheet p {
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 14px 0;
+}
+.actions {
+  flex-wrap: wrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.actions button,
+.actions a {
+  padding: 0 10px;
+}
+.restore {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  right: 4px;
+  z-index: 10;
+  align-items: flex-start;
+  padding-top: 2px;
+}
+.restore svg {
+  width: 36px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+@media (max-width: 1023px) {
+  .reader {
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .reader .tools,
+  .reader .actions,
+  .reader .study {
+    background: var(--wash);
+    color: var(--ink);
+    border-bottom: 1px solid var(--panel-edge);
+  }
+  .reader .study > span,
+  .reader .tools > label,
+  .reader .tools > div > p + p,
+  .reader .tools > span {
+    color: var(--muted);
+  }
+  .reader .tools .cloudBadge {
+    background: var(--paper);
+    color: var(--accent);
+    border-color: var(--panel-edge);
+  }
+  .reader .tools > :is(button, a),
+  .reader .tools > div > button,
+  .reader .tools > label select,
+  .reader .study select,
+  .reader .study button,
+  .reader .actions button {
+    background-color: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .reader .study {
+    padding-block: 4px;
+  }
+  .reader .study button {
+    padding: 0 10px;
+  }
+  .reader .actions button[aria-pressed='true'],
+  .reader .top button[aria-expanded='true'] {
+    background: var(--accent);
+    color: var(--paper);
+  }
+  .reader .tools {
+    color: var(--ink);
+    padding: 10px 16px;
+    align-content: flex-start;
+  }
+  .tools button,
+  .tools a,
+  .tools select {
+    min-height: 44px;
+  }
+  .tools > div:first-of-type {
+    flex-basis: 100%;
+  }
+  .tools select {
+    font-size: 16px;
+  }
+  .reader[data-theme] iframe,
+  .pdf > div:last-child {
+    filter: brightness(var(--book-brightness, 1));
+  }
+  .reader[data-theme='night'] .pdf canvas {
+    filter: invert(0.91) hue-rotate(180deg);
+  }
+  .reader[data-theme='forest'] .pdf canvas {
+    filter: invert(0.91) hue-rotate(60deg);
+  }
+  .pdf > div:first-of-type {
+    flex-wrap: wrap;
+    padding: 4px 8px;
+    gap: 2px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .pdf > div:first-of-type span,
+  .pdf form {
+    color: inherit;
+  }
+  .pdf button,
+  .pdf input {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 2px 6px;
+  }
+  .pdf form input {
+    width: 46px;
+    font-size: 16px;
+  }
+  .pdf form {
+    font-size: 0;
+  }
+  .pdf > div:last-child {
+    padding: 12px;
+    background: var(--wash);
+  }
+}
+.bottom .turn {
+  flex-direction: column;
+  gap: 0;
+  min-width: 54px;
+  font-size: 12px;
+  text-transform: capitalize;
+}
+
+.location small {
+  display: block;
+}
+.sheet .option span {
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.sheet .option:not([aria-pressed='true']) span {
+  background: var(--wash);
+  color: var(--accent);
+}
+
+.filters {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.filters select {
+  display: none;
+}
+.filters label {
+  margin-top: 8px;
+}
+.colors {
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 4px;
+}
+@media (max-width: 1023px) {
+  .filters {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .filters select {
+    display: block;
+    max-width: 43%;
+    height: 44px;
+    font-size: 16px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .filters > div {
+    display: none;
+  }
+  .filters label {
+    margin: 0;
+    min-width: 0;
+    flex: 1;
+  }
+  .filters input {
+    min-width: 0;
+  }
+  .reader .full aside,
+  .reader .popover,
+  .reader .full label,
+  .reader .full li,
+  .reader :is(.full, .popover) textarea {
+    color: var(--ink);
+    background: var(--paper);
+    border-color: var(--line);
+  }
+  .reader .popover {
+    background: var(--wash);
+    border: 1px solid var(--panel-edge);
+    box-shadow:
+      0 0 0 3px var(--paper),
+      0 4px 10px rgb(0 0 0 / 18%),
+      0 14px 36px rgb(0 0 0 / 32%);
+  }
+  .reader .full li {
+    background: var(--wash);
+  }
+  .reader :is(.full, .popover) :is(div, p, button, blockquote, span, input, small) {
+    color: inherit;
+    border-color: var(--line);
+  }
+  .reader :is(.full, .popover) :is(p, button, span, input, blockquote) {
+    background-color: transparent;
+  }
+  .reader :is(.full, .popover) input::placeholder {
+    color: var(--muted);
+  }
+  .reader .popover button:hover {
+    background-color: var(--paper);
+  }
+  .reader .full button:hover {
+    background-color: var(--wash);
+  }
+  .reader .full h2 {
+    font:
+      24px Georgia,
+      serif;
+  }
+  .reader .full li button {
+    font-size: 14px;
+  }
+  .reader .full li button div {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .reader :is(.full, .popover) button:disabled {
+    opacity: 0.5;
+  }
+  .reader :is(.full, .popover) button[data-primary] {
+    background: var(--accent);
+    color: var(--paper);
+  }
+  .colors {
+    flex-wrap: wrap;
+    width: 100%;
+    padding: 0 6px 6px;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--line);
+  }
+  .colors > div {
+    padding: 0;
+  }
+  .reader .popover button[aria-label^='Highlight '] {
+    min-height: 44px;
+    min-width: 44px;
+    border: 6px solid var(--paper);
+    box-shadow: none !important;
+  }
+  .reader .popover .colors button {
+    flex-shrink: 0;
+  }
+  .reader .popover button {
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 1023px) {
+  .selection {
+    justify-content: space-evenly;
+  }
+  .reader .selection > button {
+    padding: 0 6px;
+    gap: 4px;
+  }
+  .reader .selection > button svg {
+    flex-shrink: 0;
+  }
+  .filters select,
+  .study select {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    appearance: none;
+    padding: 0 26px 0 8px;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      calc(100% - 14px) 52%,
+      calc(100% - 9px) 52%;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+  }
+  .full .filters input {
+    background: transparent;
+  }
+  .reader .full li p {
+    font-size: 15px;
+    line-height: 1.55;
+  }
+}
+@media (max-width: 380px) {
+  .reader .selection > button {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+  .reader .selection > button:has(svg):not([aria-label], [title='Copy']) svg {
+    display: none;
+  }
+  .colors {
+    justify-content: center;
+    gap: 0;
+  }
+  .colors > span {
+    width: 100%;
+    text-align: center;
+  }
+}
+
+.brightness {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0 12px;
+}
+.brightness button {
+  color: var(--accent);
+}
+.brightness input {
+  grid-column: 1/-1;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sheet > .row:first-child {
+  position: sticky;
+  top: -14px;
+  background: var(--paper);
+  z-index: 1;
+}
+
+.exportPanel {
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.exportOptions {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 18px 20px;
+  flex: 1;
+}
+.exportPanel fieldset {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.exportPanel legend {
+  font-weight: 700;
+  padding: 10px 0;
+}
+.exportPanel fieldset:first-child legend {
+  width: 100%;
+  padding: 0;
+}
+.exportPanel legend > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.exportPanel fieldset button {
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.exportPanel label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  cursor: pointer;
+}
+.reader .exportPanel input {
+  appearance: auto;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.exportPanel input[type='checkbox'] + span {
+  margin-left: auto;
+}
+.exportPanel small,
+.exportPanel p {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+}
+.exportPanel label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.exportPanel footer {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+.exportPanel footer button {
+  margin-top: 8px;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 600;
+  border-radius: 10px;
+}
+.exportPanel footer button:disabled {
+  opacity: 0.5;
+}
+
+.readerAi {
+  display: contents;
+}
+.reader[data-theme] .tools {
+  border-radius: 0 0 16px 16px;
+  padding: 12px;
+}
+.reader[data-theme] .actions {
+  border-radius: 16px 16px 0 0;
+  padding: 10px;
+  gap: 6px;
+}
+.reader[data-theme] .actions button {
+  flex: auto;
+  padding: 0 6px;
+}
+.reader[data-theme] .tools > div {
+  max-width: 100%;
+}
+.reader .providerMenu > div {
+  position: static;
+  max-height: none;
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+.reader .providerMenu :is(p, button, span) {
+  color: var(--ink);
+  font-size: 15px;
+}
+.reader .providerMenu button {
+  justify-content: flex-start;
+  background: transparent;
+}
+.reader .providerMenu button:is(:hover, [aria-pressed='true']) {
+  color: var(--accent);
+  background: var(--wash);
+}
+.reader .providerMenu hr {
+  border-color: var(--line);
+}
+.reader[data-theme] .readerAi > aside {
+  color: var(--ink);
+  background: var(--paper);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.reader[data-theme] .readerAi > aside :where(div, span, button, p, b, form, textarea, hr, pre, code, a) {
+  border-color: var(--line);
+}
+.reader[data-theme] .readerAi > aside :is([class*='text-slate-'], [class*='text-indigo-'], [class*='text-amber-']) {
+  color: var(--ink);
+}
+.reader[data-theme]
+  .readerAi
+  > aside
+  :is(
+    [class*='bg-slate-'],
+    [class*='bg-white'],
+    [class*='bg-amber-'],
+    [class*='bg-indigo-'],
+    [class*='bg-emerald-'],
+    textarea
+  ):not(dialog *) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.reader[data-theme] .readerAi > aside :is([class*='bg-gradient-'], button:hover:not(:has(span))):not(dialog *) {
+  background: var(--accent);
+  color: var(--paper);
+}
+.reader[data-theme] .readerAi > aside [class*='bg-gradient-'] svg {
+  color: inherit;
+}
+.reader[data-theme] .readerAi > aside textarea {
+  min-width: 0;
+  font-size: 16px;
+}
+.reader[data-theme] .readerAi > aside textarea::placeholder {
+  color: var(--muted);
+}
+.reader[data-theme] .readerAi > aside button {
+  min-height: 44px;
+}
+.reader[data-theme] .readerAi > aside > div:first-child > div > button {
+  max-width: 100%;
+}
+
+/* Keep the chapter viewport independent of the controls. Before an EPUB
+   loads, leave the header in flow so it never covers recovery actions. */
+.reader[data-theme]:has(.chapterFrame) {
+  position: relative;
+}
+.reader[data-theme]:has(.chapterFrame) .epubTop,
+.epubBottom {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 10;
+}
+.epubTop {
+  top: 0;
+  box-shadow: 0 5px 14px rgb(0 0 0 / 12%);
+}
+.epubBottom {
+  bottom: 0;
+  box-shadow: 0 -5px 14px rgb(0 0 0 / 12%);
+}

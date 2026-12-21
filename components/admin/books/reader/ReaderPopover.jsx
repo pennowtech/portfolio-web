@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
+import s from './Reader.module.css';
 import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiTrash2, FiX } from 'react-icons/fi';
 import { LuLanguages, LuBookA, LuHighlighter } from 'react-icons/lu';
 import { HIGHLIGHT_COLORS } from '@utils/books/reader/useAnnotations';
@@ -16,10 +17,19 @@ export const Floating = ({ rect, width = 360, children, onClose, label }) => {
     const el = ref.current;
     if (!el || !rect) return undefined;
     const place = () => {
+      const viewport = window.visualViewport;
+      const height = viewport?.height || window.innerHeight;
+      const y = viewport?.offsetTop || 0;
+      el.style.maxHeight = Math.max(80, height - 16) + 'px';
       const h = el.offsetHeight;
       const w = el.offsetWidth;
       const below = rect.bottom + 10;
-      const top = below + h < window.innerHeight - 8 ? below : Math.max(8, rect.top - h - 10);
+      const top =
+        window.innerWidth < 768
+          ? y + height - h - 8
+          : below + h < y + height - 8
+            ? below
+            : Math.max(y + 8, rect.top - h - 10);
       const center = (rect.left + rect.right) / 2;
       const left = Math.min(window.innerWidth - w - 8, Math.max(8, center - w / 2));
       setPosition((p) => (p.top === top && p.left === left ? p : { top, left }));
@@ -27,7 +37,14 @@ export const Floating = ({ rect, width = 360, children, onClose, label }) => {
     place();
     const observer = new ResizeObserver(place);
     observer.observe(el);
-    return () => observer.disconnect();
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', place);
+    viewport?.addEventListener('scroll', place);
+    return () => {
+      observer.disconnect();
+      viewport?.removeEventListener('resize', place);
+      viewport?.removeEventListener('scroll', place);
+    };
   }, [rect]);
   return (
     <div
@@ -35,8 +52,15 @@ export const Floating = ({ rect, width = 360, children, onClose, label }) => {
       role='dialog'
       aria-label={label}
       onKeyDown={(e) => e.key === 'Escape' && onClose?.()}
-      style={{ position: 'fixed', top: position.top, left: position.left, maxWidth: width, zIndex: 60 }}
-      className='rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+      style={{
+        position: 'fixed',
+        top: position.top,
+        left: position.left,
+        maxWidth: 'min(' + width + 'px, calc(100vw - 16px))',
+        overflow: 'auto',
+        zIndex: 60
+      }}
+      className={`${s.popover} rounded-xl border border-slate-200 bg-white text-slate-900 shadow-2xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100`}
     >
       {children}
     </div>
@@ -65,17 +89,25 @@ export const SelectionMenu = ({
   targetLanguage,
   onHighlight,
   onAnnotate,
+  onAsk,
   onTranslate,
   onMeaning,
   onClose
 }) => (
   <Floating rect={selection.rect} width={520} onClose={onClose} label='Selection actions'>
-    <div className='flex flex-wrap items-center gap-1 p-1.5'>
-      <ColorDots onPick={onHighlight} />
-      <span className='mx-1 h-5 w-px bg-slate-200 dark:bg-slate-700' />
+    <div className={`${s.selection} flex flex-wrap items-center gap-1 p-1.5`}>
+      <div className={s.colors}>
+        <span>Highlight</span>
+        <ColorDots onPick={onHighlight} />
+      </div>
       <button type='button' className={iconButton} onClick={onAnnotate} title='Highlight and add a note'>
         <FiEdit3 className='size-3.5' /> Annotate
       </button>
+      {onAsk && (
+        <button className={iconButton} onClick={onAsk}>
+          Ask AI
+        </button>
+      )}
       {selection.isWord ? (
         <button
           type='button'
@@ -100,38 +132,108 @@ export const SelectionMenu = ({
       >
         <FiCopy className='size-3.5' />
       </button>
+      <button className={iconButton} onClick={onClose} aria-label='Close selection'>
+        <FiX />
+      </button>
     </div>
   </Floating>
 );
 
-export const NoteEditor = ({ initial = '', placeholder, onSave, onCancel, saveLabel = 'Save note' }) => {
-  const [value, setValue] = useState(initial);
+// Keep unsent text in this tab, scoped to a single book location or saved entry.
+const pendingNotes = new Map();
+function readDraft(key) {
+  try {
+    return sessionStorage.getItem(key) ?? pendingNotes.get(key);
+  } catch {
+    return pendingNotes.get(key);
+  }
+}
+function writeDraft(key, value) {
+  if (value === null) pendingNotes.delete(key);
+  else pendingNotes.set(key, value);
+  try {
+    if (value === null) sessionStorage.removeItem(key);
+    else sessionStorage.setItem(key, value);
+  } catch {
+    /* In-memory fallback */
+  }
+}
+export const NoteEditor = ({ draftKey, initial = '', placeholder, onSave, onCancel, saveLabel = 'Save note' }) => {
+  const key = 'reader-draft:' + draftKey;
+  const [value, setValue] = useState(() => readDraft(key) ?? initial ?? '');
+  const [restored, setRestored] = useState(() => readDraft(key) != null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const save = async () => {
+    if (busy || (!value.trim() && !initial)) return;
+    setBusy(true);
+    try {
+      const saved = await onSave(value.trim());
+      if (saved) writeDraft(key, null);
+      setFailed(!saved);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className='space-y-2'>
       <textarea
         autoFocus
+        aria-label={placeholder || 'Note'}
+        disabled={busy}
         rows={4}
         value={value}
-        onChange={(e) => setValue(e.target.value)}
+        onChange={(e) => {
+          setRestored(false);
+          setValue(e.target.value);
+          writeDraft(key, e.target.value === (initial || '') ? null : e.target.value);
+        }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onSave(value.trim());
-          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!busy) onCancel();
+          }
         }}
         placeholder={placeholder}
         className='w-full resize-y rounded-lg border border-slate-300 bg-white p-2 text-sm focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-slate-700 dark:bg-slate-950'
       />
-      <div className='flex items-center justify-between'>
-        <span className='text-[11px] leading-4 text-slate-400'>Ctrl+Enter to save</span>
+      {restored && !failed && (
+        <p role='status' className='text-sm'>
+          Draft restored from this tab.
+        </p>
+      )}
+      {failed && (
+        <p role='alert' className='text-sm'>
+          Couldn’t save. Your draft is still here.
+        </p>
+      )}
+      <div className='flex items-center justify-end'>
+        <span className='mr-auto hidden sm:inline text-xs'>Ctrl+Enter to save</span>
         <div className='flex gap-1'>
-          <button type='button' className={iconButton} onClick={onCancel}>
+          <button
+            type='button'
+            className={iconButton}
+            disabled={busy}
+            onClick={() => {
+              if (value !== (initial || '') && !window.confirm('Discard this draft?')) return;
+              writeDraft(key, null);
+              onCancel();
+            }}
+          >
             Cancel
           </button>
           <button
             type='button'
-            onClick={() => onSave(value.trim())}
+            disabled={busy || (!value.trim() && !initial)}
+            data-primary=''
+            onClick={save}
             className='inline-flex h-8 items-center rounded-lg bg-amber-500 px-3 text-xs font-bold text-black hover:bg-amber-400'
           >
-            {saveLabel}
+            {busy ? 'Saving…' : failed ? 'Retry' : saveLabel}
           </button>
         </div>
       </div>
@@ -218,6 +320,7 @@ const KIND_TITLES = { highlight: 'Highlight', note: 'Note', translation: 'Transl
  * With `unsaved`, it shows a translation/meaning that isn't in the notebook yet, with "Save to notebook".
  */
 export const AnnotationCard = ({
+  draftKey,
   annotation,
   rect,
   targetLanguage,
@@ -287,13 +390,14 @@ export const AnnotationCard = ({
 
         {editing ? (
           <NoteEditor
+            draftKey={draftKey || a.id}
             initial={a.note}
             placeholder='Your note…'
             saveLabel={unsaved ? 'Save to notebook' : 'Save note'}
-            onSave={(note) => {
-              if (unsaved) onSave({ note });
-              else onUpdate({ note });
-              setEditing(false);
+            onSave={async (note) => {
+              const saved = await (unsaved ? onSave({ note }) : onUpdate({ note }));
+              if (saved) setEditing(false);
+              return saved;
             }}
             onCancel={() => setEditing(false)}
           />
@@ -334,6 +438,7 @@ export const AnnotationCard = ({
             </div>
             <button
               type='button'
+              data-primary=''
               onClick={() => onSave({})}
               className='inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-500 px-3 text-xs font-bold text-black hover:bg-amber-400'
               title='Keep it in the notebook and mark it in the book'

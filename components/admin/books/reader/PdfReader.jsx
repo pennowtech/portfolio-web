@@ -1,3 +1,4 @@
+import s from './Reader.module.css';
 import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { FiMinus, FiPlus } from 'react-icons/fi';
 import { describeSelection, isSingleWord, locate, offsetsToRange, rangeToOffsets } from '@utils/books/reader/anchoring';
@@ -58,6 +59,8 @@ const PdfPage = ({ pdf, pdfjs, pageNumber, scale, baseSize, annotations, flashId
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const textRef = useRef(null);
+  const [renderError, setRenderError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [visible, setVisible] = useState(false);
   const [size, setSize] = useState(null);
   const [textReady, setTextReady] = useState(0);
@@ -94,6 +97,7 @@ const PdfPage = ({ pdf, pdfjs, pageNumber, scale, baseSize, annotations, flashId
       return undefined;
     }
     let cancelled = false;
+    setRenderError(false);
     let renderTask = null;
     let textLayer = null;
     (async () => {
@@ -118,14 +122,14 @@ const PdfPage = ({ pdf, pdfjs, pageNumber, scale, baseSize, annotations, flashId
       textDiv.append(end);
       setTextReady((n) => n + 1);
     })().catch((error) => {
-      if (error?.name !== 'RenderingCancelledException') console.error('PDF page render failed:', error);
+      if (!cancelled && error?.name !== 'RenderingCancelledException') setRenderError(true);
     });
     return () => {
       cancelled = true;
       renderTask?.cancel();
       textLayer?.cancel();
     };
-  }, [visible, pdf, pdfjs, pageNumber, scale]);
+  }, [visible, pdf, pdfjs, pageNumber, scale, retry]);
 
   // Highlight boxes from the stored text offsets (recomputed when annotations, zoom or the text layer change).
   useEffect(() => {
@@ -155,6 +159,14 @@ const PdfPage = ({ pdf, pdfjs, pageNumber, scale, baseSize, annotations, flashId
       data-page={pageNumber}
       style={{ width, height, '--scale-factor': totalScale, '--user-unit': 1, '--total-scale-factor': totalScale }}
     >
+      {renderError && (
+        <button
+          className='absolute inset-0 z-10 m-auto h-12 bg-white text-black'
+          onClick={() => setRetry((n) => n + 1)}
+        >
+          Retry page {pageNumber}
+        </button>
+      )}
       <canvas ref={canvasRef} aria-hidden='true' />
       <div className='sb-pdf-overlay'>
         {boxes.map((b, i) => {
@@ -225,14 +237,18 @@ const PdfReader = ({ fileUrl, filePath, annotations, onSelection, onAnnotationCl
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const update = () => setFitScale(Math.min(2.5, Math.max(0.5, (el.clientWidth - 48) / baseSize.width)));
+    const update = () => {
+      const css = getComputedStyle(el);
+      const available = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight);
+      if (available > 0) setFitScale(Math.min(2.5, available / baseSize.width));
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(el);
     return () => observer.disconnect();
   }, [baseSize.width, pdf]);
 
-  const scale = Math.round(fitScale * zoom * 100) / 100;
+  const scale = fitScale * zoom;
 
   const registerPage = useCallback((n, el, textRef) => {
     pagesRef.current.set(n, { el, textRef });
@@ -301,6 +317,20 @@ const PdfReader = ({ fileUrl, filePath, annotations, onSelection, onAnnotationCl
     });
   }, []);
 
+  useEffect(() => {
+    let timer;
+    const onSelectionChange = () => {
+      clearTimeout(timer);
+      const selection = window.getSelection();
+      if (!selection?.isCollapsed && scrollRef.current?.contains(selection?.anchorNode))
+        timer = setTimeout(reportSelection, 220);
+    };
+    document.addEventListener('selectionchange', onSelectionChange);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('selectionchange', onSelectionChange);
+    };
+  }, [reportSelection]);
   const handleMouseDown = (event) => {
     event.target.closest?.('.textLayer')?.classList.add('selecting');
     callbacksRef.current.onSelection(null);
@@ -361,10 +391,18 @@ const PdfReader = ({ fileUrl, filePath, annotations, onSelection, onAnnotationCl
   }, [annotations]);
   const empty = useMemo(() => [], []);
 
-  if (error) return <p className='p-6 text-sm text-rose-600'>{error}</p>;
+  if (error)
+    return (
+      <p role='alert' className='p-6'>
+        Couldn’t open this PDF.{' '}
+        <button className={buttonClass} onClick={() => window.location.reload()}>
+          Retry
+        </button>
+      </p>
+    );
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col'>
+    <div className={`${s.pdf} flex min-w-0 min-h-0 flex-1 flex-col`}>
       <style>{TEXT_LAYER_CSS}</style>
       <div className='flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2 dark:border-slate-800'>
         <span className='text-xs text-slate-500'>
@@ -384,8 +422,9 @@ const PdfReader = ({ fileUrl, filePath, annotations, onSelection, onAnnotationCl
             className={`${buttonClass} w-16 justify-center`}
             onClick={() => setZoom(1)}
             title='Fit width'
+            aria-label='Fit width'
           >
-            {Math.round(zoom * 100)}%
+            {zoom === 1 ? 'Fit' : Math.round(zoom * 100) + '%'}
           </button>
           <button
             type='button'
@@ -407,6 +446,10 @@ const PdfReader = ({ fileUrl, filePath, annotations, onSelection, onAnnotationCl
           Go to
           <input
             name='page'
+            placeholder='Go'
+            enterKeyHint='go'
+            required
+            pattern='[0-9]+'
             inputMode='numeric'
             className='w-14 rounded border border-slate-300 px-1.5 py-1 dark:border-slate-700 dark:bg-slate-900'
             aria-label='Page number'

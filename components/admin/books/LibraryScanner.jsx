@@ -2010,7 +2010,7 @@ const LibraryScanner = () => {
 
       {/* sticky apply bar */}
       {pendingRows.length > 0 && (
-        <div className='fixed inset-x-0 bottom-0 z-40 border-t border-amber-500/40 bg-white/95 px-6 py-3 shadow-2xl backdrop-blur dark:bg-slate-950/95'>
+        <div className='fixed inset-x-0 bottom-[calc(65px+env(safe-area-inset-bottom))] md:bottom-0 z-40 border-t border-amber-500/40 bg-white/95 px-6 py-3 shadow-2xl backdrop-blur dark:bg-slate-950/95'>
           <div className='mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3'>
             <p className='text-sm text-slate-700 dark:text-slate-200'>
               <strong>{pendingRows.length}</strong> pending:{' '}

@@ -1,8 +1,8 @@
 // Add books from the device this page is open on (phone, iPad, Android tablet, computer).
 // The browser reads each picked file locally, looks it up online, and saves only the details
 // to the device catalog under a location name the user chooses; ticked books also go into the
-// library. Files never leave the device, and browsers can't move, rename or delete them.
-import React, { useEffect, useRef, useState } from 'react';
+// library. Cloud upload optionally saves a copy to R2.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   FiAlertTriangle,
@@ -89,7 +89,16 @@ const postJson = async (url, body) => {
 
 let nextId = 0;
 
+/** Same book already in the library: same file bytes, ISBN, or title + author surname. */
+const matchBook = (books, edit, fingerprint) => {
+  const byHash = fingerprint && books.find((b) => b.fileHash && b.fileHash === fingerprint);
+  if (byHash) return { reason: 'same file', book: byHash };
+  const m = matchLibrary(books, edit);
+  return m ? { reason: m.reason === 'isbn' ? 'same ISBN' : 'same title', book: m.book } : null;
+};
+
 const DeviceBookPicker = () => {
+  const [editingDevice, setEditingDevice] = useState(false);
   const [device, setDevice] = useState({ label: '', kind: 'phone' });
   const [items, setItems] = useState([]);
   const [library, setLibrary] = useState(null);
@@ -111,6 +120,26 @@ const DeviceBookPicker = () => {
   // Resolves once the library list has loaded (or failed), so matching never runs against an empty list.
   const libraryReadyRef = useRef(null);
 
+  const loadLibrary = useCallback(() => {
+    setLibraryError('');
+    setLibrary(null);
+    libraryReadyRef.current = fetchBooks()
+      .then((books) => {
+        libraryRef.current = books;
+        setLibrary(books);
+        setItems((current) =>
+          current.map((item) => {
+            if (!item.edit || item.match) return item;
+            const match = matchBook(books, item.edit, item.fingerprint);
+            return match ? { ...item, match, add: false } : item;
+          })
+        );
+      })
+      .catch(() => {
+        setLibraryError('Couldn’t check for duplicate books. Retry before saving.');
+      });
+  }, []);
+
   useEffect(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || 'null');
@@ -121,19 +150,10 @@ const DeviceBookPicker = () => {
     setAppleMobile(isAppleMobile());
     // Folder picking works in desktop browsers and Android Chrome, not on iPhone/iPad.
     setFolderPicking(!isAppleMobile() && 'webkitdirectory' in document.createElement('input'));
-    libraryReadyRef.current = fetchBooks()
-      .then((books) => {
-        libraryRef.current = books;
-        setLibrary(books);
-      })
-      .catch((error) => {
-        libraryRef.current = [];
-        setLibrary([]);
-        setLibraryError(error.message);
-      });
+    loadLibrary();
     const previews = previewsRef.current;
     return () => previews.forEach((url) => URL.revokeObjectURL(url));
-  }, []);
+  }, [loadLibrary]);
 
   const saveDevice = (next) => {
     setDevice(next);
@@ -151,14 +171,7 @@ const DeviceBookPicker = () => {
       )
     );
 
-  /** Same book already in the library: same file bytes, ISBN, or title + author surname. */
-  const findInLibrary = (edit, fingerprint) => {
-    const books = libraryRef.current || [];
-    const byHash = fingerprint && books.find((b) => b.fileHash && b.fileHash === fingerprint);
-    if (byHash) return { reason: 'same file', book: byHash };
-    const m = matchLibrary(books, edit);
-    return m ? { reason: m.reason === 'isbn' ? 'same ISBN' : 'same title', book: m.book } : null;
-  };
+  const findInLibrary = (edit, fingerprint) => matchBook(libraryRef.current || [], edit, fingerprint);
 
   const lookupOnline = async (targets) => {
     const { googleBooksApiKey } = loadBookSettings();
@@ -308,6 +321,7 @@ const DeviceBookPicker = () => {
   const busyLookup = items.some((item) => item.lookup === 'loading');
   const label = device.label.trim();
   const labelInvalid = /[/\\]/.test(label);
+  const showDevice = editingDevice || !label || labelInvalid;
 
   // Uploads each saved file to R2, one at a time (phones have little memory and bandwidth to spare).
   // Books already in the cloud are skipped. Stops early if R2 isn't configured.
@@ -354,7 +368,7 @@ const DeviceBookPicker = () => {
   };
 
   const save = async () => {
-    if (!label || labelInvalid || !readyItems.length) return;
+    if (saving || library === null || !label || labelInvalid || !readyItems.length) return;
     setSaving(true);
     setSaveResult(null);
     setMessage('');
@@ -419,7 +433,11 @@ const DeviceBookPicker = () => {
         cloud
       });
     } catch (error) {
-      setMessage(error.message);
+      setMessage(
+        results.length
+          ? 'Some books were saved. Your selection is still here. Tap Save to retry the rest.'
+          : 'Couldn’t save. Your files are still selected. Check your connection and tap Save again.'
+      );
       if (results.length)
         setSaveResult({
           catalogued: results.filter((r) => r.catalogId).length,
@@ -436,13 +454,27 @@ const DeviceBookPicker = () => {
     'min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100';
 
   return (
-    <div className='space-y-5 pb-56'>
+    <div className='space-y-5 pb-48'>
       {/* 1. Where the books are */}
       <section aria-labelledby='device-heading' className='space-y-3'>
-        <h2 id='device-heading' className='text-base font-bold text-stone-900 dark:text-white'>
+        {label && !labelInvalid && (
+          <button
+            type='button'
+            aria-expanded={showDevice}
+            aria-controls='device-settings'
+            onClick={() => setEditingDevice(!editingDevice)}
+            className='flex w-full min-h-11 items-center justify-between gap-3 text-left text-sm md:hidden'
+          >
+            <span className='break-all'>
+              Location · <strong>{label}</strong>
+            </span>
+            <span className='font-semibold underline'>{editingDevice ? 'Done' : 'Edit'}</span>
+          </button>
+        )}
+        <h2 id='device-heading' className='sr-only md:not-sr-only text-base font-bold text-stone-900 dark:text-white'>
           1. Name this device
         </h2>
-        <div className='grid gap-3 sm:grid-cols-[1fr_auto]'>
+        <div id='device-settings' className={`${showDevice ? 'grid' : 'hidden'} md:grid gap-3 sm:grid-cols-[1fr_auto]`}>
           <div>
             <label
               htmlFor='device-label'
@@ -458,7 +490,10 @@ const DeviceBookPicker = () => {
               placeholder='e.g. Sukh’s iPhone'
               aria-invalid={labelInvalid || undefined}
               aria-describedby={labelInvalid ? 'device-label-error' : undefined}
-              onChange={(e) => saveDevice({ ...device, label: e.target.value })}
+              onChange={(e) => {
+                setEditingDevice(true);
+                saveDevice({ ...device, label: e.target.value });
+              }}
             />
             {labelInvalid && (
               <p id='device-label-error' className='mt-1 text-xs font-medium text-rose-700 dark:text-rose-400'>
@@ -492,14 +527,14 @@ const DeviceBookPicker = () => {
       {/* 2. Pick the books */}
       <section aria-labelledby='pick-heading' className='space-y-3'>
         <h2 id='pick-heading' className='text-base font-bold text-stone-900 dark:text-white'>
-          2. Choose books on this device
+          <span className='hidden md:inline'>2. </span>Choose books on this device
         </h2>
         <div className='flex flex-wrap gap-2'>
           <button
             type='button'
             disabled={!label || labelInvalid}
             onClick={() => fileInputRef.current?.click()}
-            className='inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-500 px-4 text-sm font-bold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50'
+            className='inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
           >
             <FiUploadCloud className='size-4' aria-hidden='true' /> Choose books
           </button>
@@ -542,8 +577,8 @@ const DeviceBookPicker = () => {
             {appleMobile
               ? 'On iPhone and iPad, books in Apple Books can’t be picked; choose them from the Files app (On My iPhone, iCloud Drive…). '
               : ''}
-            Files stay on this device: only details like title and author are saved. A browser can’t move, rename or
-            delete files on the device; for that, connect it to your computer and use{' '}
+            We look up book details online. Your originals stay here. To manage files, connect this device to your
+            computer and use{' '}
             <Link href='/admin/books/scan' className='font-semibold text-amber-800 underline dark:text-amber-300'>
               Scan devices &amp; folders
             </Link>
@@ -552,7 +587,10 @@ const DeviceBookPicker = () => {
         </p>
         {libraryError && (
           <p role='alert' className='text-xs text-rose-700 dark:text-rose-400'>
-            Couldn’t load your library, so books already in it won’t be recognised: {libraryError}
+            {libraryError}{' '}
+            <button type='button' className='min-h-11 font-bold underline' onClick={loadLibrary}>
+              Retry library check
+            </button>
           </p>
         )}
         {message && (
@@ -562,13 +600,13 @@ const DeviceBookPicker = () => {
         )}
       </section>
 
-      {/* 3. Review */}
+      {/* <span className='hidden md:inline'>3. </span>Review books */}
       {items.length > 0 && (
         <section aria-labelledby='review-heading' className='space-y-3'>
           <div className='flex flex-wrap items-end justify-between gap-3'>
             <div>
               <h2 id='review-heading' className='text-base font-bold text-stone-900 dark:text-white'>
-                3. Review
+                <span className='hidden md:inline'>3. </span>Review books
               </h2>
               <p className='text-xs text-stone-600 dark:text-stone-400' aria-live='polite'>
                 {items.length} file{items.length === 1 ? '' : 's'}
@@ -734,7 +772,7 @@ const DeviceBookPicker = () => {
           {saveResult.cloud && (
             <p>
               {saveResult.cloud.notConfigured
-                ? 'Not uploaded to Cloudflare: R2 isn’t configured on the server (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET).'
+                ? 'Originals are safe on this device. Set up Cloudflare R2 before retrying cloud uploads.'
                 : `${saveResult.cloud.uploaded} uploaded to Cloudflare, so they open on any device.${
                     saveResult.cloud.skipped ? ` ${saveResult.cloud.skipped} already there.` : ''
                   }${
@@ -748,7 +786,11 @@ const DeviceBookPicker = () => {
             <ul className='list-disc pl-5 text-rose-800 dark:text-rose-300'>
               {saveResult.cloud.failed.map((f) => (
                 <li key={`cloud-${f.relativePath}`}>
-                  {f.relativePath}: not uploaded ({f.error}). Try again from the book’s page.
+                  {f.relativePath} wasn’t uploaded. Retry from the book’s page.
+                  <details>
+                    <summary>Technical details</summary>
+                    {f.error}
+                  </details>
                 </li>
               ))}
             </ul>
@@ -757,7 +799,11 @@ const DeviceBookPicker = () => {
             <ul className='list-disc pl-5 text-rose-800 dark:text-rose-300'>
               {saveResult.failed.map((f) => (
                 <li key={f.relativePath}>
-                  {f.relativePath}: {f.error}
+                  {f.relativePath} wasn’t saved. Check its details and retry.
+                  <details>
+                    <summary>Technical details</summary>
+                    {f.error}
+                  </details>
                 </li>
               ))}
             </ul>
@@ -775,12 +821,17 @@ const DeviceBookPicker = () => {
 
       {/* Save bar: always reachable on a phone */}
       {readyItems.length > 0 && (
-        <div className='fixed inset-x-0 bottom-0 z-40 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95'>
+        <div className='fixed inset-x-0 bottom-[calc(65px+env(safe-area-inset-bottom))] md:bottom-0 z-40 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95'>
           {/* Right padding keeps Save clear of the floating Ask AI button (bottom-right) on narrower screens. */}
-          <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 pr-14 xl:pr-0'>
+          <div className='mx-auto flex max-w-3xl items-center justify-between gap-3 md:pr-28 xl:pr-0'>
             <div className='min-w-0 space-y-1'>
-              <p className='text-xs text-stone-700 dark:text-stone-300' aria-live='polite'>
-                {saving ? (
+              <p
+                className='max-h-24 overflow-y-auto break-words text-sm text-stone-700 dark:text-stone-300'
+                aria-live='polite'
+              >
+                {libraryError ? (
+                  libraryError
+                ) : saving ? (
                   uploadProgress || 'Saving to your library…'
                 ) : message ? (
                   <strong className='text-rose-700 dark:text-rose-300'>{message}</strong>
@@ -795,7 +846,9 @@ const DeviceBookPicker = () => {
                       }`}
                     {(saveResult.failed.length > 0 || saveResult.cloud?.failed.length > 0) && (
                       <strong className='block text-rose-700 dark:text-rose-300'>
-                        {saveResult.failed[0]?.error || saveResult.cloud.failed[0].error}
+                        {saveResult.failed.length
+                          ? 'Some books weren’t saved. Review the save results.'
+                          : 'Cloud upload incomplete. See the results for next steps.'}
                       </strong>
                     )}
                   </>
@@ -806,7 +859,7 @@ const DeviceBookPicker = () => {
                   </>
                 )}
               </p>
-              <label className='flex min-h-6 items-center gap-2 text-xs text-stone-800 dark:text-stone-200'>
+              <label className='flex min-h-11 items-center gap-2 text-xs text-stone-800 dark:text-stone-200'>
                 <input
                   type='checkbox'
                   checked={uploadToCloud}
@@ -814,21 +867,24 @@ const DeviceBookPicker = () => {
                   disabled={saving}
                   className='size-4 rounded border-stone-400 accent-amber-600'
                 />
-                Upload to Cloudflare R2
+                <span>
+                  Save a cloud copy
+                  <small className='block text-xs'>{uploadToCloud ? 'Cloudflare R2' : 'Off · Details only'}</small>
+                </span>
               </label>
             </div>
             <button
               type='button'
-              onClick={save}
-              disabled={saving || busyReading || !label || labelInvalid || library === null}
-              className='inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-bold text-black hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50'
+              onClick={libraryError ? loadLibrary : save}
+              disabled={!libraryError && (saving || busyReading || !label || labelInvalid || library === null)}
+              className='inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
             >
               {saving ? (
                 <FiLoader className='size-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />
               ) : (
                 <FiCheck className='size-4' aria-hidden='true' />
               )}
-              {saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
+              {libraryError ? 'Retry' : saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
             </button>
           </div>
         </div>

@@ -487,7 +487,7 @@ export default function StudyStudioPage({ adminEmail }) {
               uses elsewhere (components/admin/books/ai/BookAiPanel.jsx),
               just rendered inline here instead of floating, so it never
               duplicates or falls behind that implementation again. */}
-            <section className='lg:col-span-8 flex flex-col'>
+            <section id='study-chat' className='lg:col-span-8 flex flex-col'>
               <div className='h-[640px] overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-800'>
                 <BookAiPanel embedded />
               </div>
