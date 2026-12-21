@@ -9,9 +9,16 @@ on:
       - 'v*.*.*'
 jobs:
   Deploy-Production:
+    # Production comes only from main: a release tag on main, or a manual run on main.
+    if: github.ref_type == 'tag' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify the release is on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - name: Use Node.js 24
         uses: actions/setup-node@v4
         with:
