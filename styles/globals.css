@@ -351,3 +351,155 @@ span.comment.linenumber.react-syntax-highlighter-line-number {
     padding: 1.5px 8px;
   }
 }
+
+.blocked-bg {
+  background: linear-gradient(135deg, #fff1f2 0%, #ffe4e6 100%);
+  border-color: #fecdd3;
+}
+.dark .blocked-bg {
+  background: linear-gradient(135deg, rgba(88, 28, 28, 0.38) 0%, rgba(30, 10, 15, 0.45) 100%) !important;
+  border-color: rgba(244, 63, 94, 0.35) !important;
+}
+
+/* Sprint Board Internal Scroll Container with Reserved Gutter */
+.sprint-board-scroll {
+  overflow: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s ease;
+}
+
+.sprint-board-scroll:hover,
+.sprint-board-scroll:focus-within,
+.sprint-board-scroll.scrolling {
+  scrollbar-color: rgba(148, 163, 184, 0.6) transparent;
+}
+
+.dark .sprint-board-scroll:hover,
+.dark .sprint-board-scroll:focus-within,
+.dark .sprint-board-scroll.scrolling {
+  scrollbar-color: rgba(100, 116, 139, 0.6) transparent;
+}
+
+.sprint-board-scroll::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.sprint-board-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sprint-board-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  background-clip: padding-box;
+  transition: background-color 0.25s ease;
+}
+
+/* CodeMirror Slash Command Menu Popup */
+.cm-tooltip.slashMenu {
+  width: min(390px, calc(100vw - 85px));
+  max-width: calc(100vw - 85px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow:
+    0 16px 48px rgba(16, 37, 27, 0.15),
+    0 3px 10px rgba(16, 37, 27, 0.05);
+  font:
+    13px/1.5 Inter,
+    system-ui,
+    sans-serif !important;
+  overflow: hidden;
+  background: #ffffff;
+  color: #0f172a;
+  z-index: 99999 !important;
+}
+.dark .cm-tooltip.slashMenu {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: rgba(51, 65, 85, 0.8);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+.cm-tooltip.slashMenu::before {
+  content: '/  Insert a block';
+  display: block;
+  padding: 7px 10px 12px;
+  color: #64748b;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+.dark .cm-tooltip.slashMenu::before {
+  color: #94a3b8;
+}
+.cm-tooltip.slashMenu::after {
+  content: '↑ ↓ Navigate     Tab ↵ Insert     Esc Close';
+  display: block;
+  border-top: 1px solid rgba(226, 232, 240, 0.8);
+  margin: 7px -8px -8px;
+  padding: 10px 14px;
+  color: #64748b;
+  background: #f8fafc;
+  font-size: 10px;
+}
+.dark .cm-tooltip.slashMenu::after {
+  border-color: rgba(51, 65, 85, 0.8);
+  color: #94a3b8;
+  background: #1e293b;
+}
+.cm-tooltip.slashMenu > ul {
+  max-height: min(330px, 45dvh) !important;
+  font:
+    13px/1.5 Inter,
+    system-ui,
+    sans-serif !important;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.cm-tooltip.slashMenu > ul > li {
+  padding: 0;
+  border-radius: 8px;
+  margin: 2px 0;
+  white-space: normal;
+  cursor: pointer;
+}
+.cm-tooltip.slashMenu > ul > li[aria-selected='true'] {
+  color: #0f172a;
+  background: rgba(16, 185, 129, 0.12);
+}
+.dark .cm-tooltip.slashMenu > ul > li[aria-selected='true'] {
+  color: #f8fafc;
+  background: rgba(16, 185, 129, 0.25);
+}
+.cm-tooltip.slashMenu .cm-completionLabel,
+.cm-tooltip.slashMenu .cm-completionDetail {
+  display: none;
+}
+
+.sprint-board-scroll:hover::-webkit-scrollbar-thumb,
+.sprint-board-scroll:focus-within::-webkit-scrollbar-thumb,
+.sprint-board-scroll.scrolling::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.5);
+  background-clip: padding-box;
+}
+
+.sprint-board-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.8) !important;
+  background-clip: padding-box !important;
+}
+
+.dark .sprint-board-scroll:hover::-webkit-scrollbar-thumb,
+.dark .sprint-board-scroll:focus-within::-webkit-scrollbar-thumb,
+.dark .sprint-board-scroll.scrolling::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.5);
+  background-clip: padding-box;
+}
+
+.dark .sprint-board-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.8) !important;
+  background-clip: padding-box !important;
+}

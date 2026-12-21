@@ -1,4 +1,5 @@
 import Head from 'next/head';
+import AdminSpatialPalette from '@components/admin/AdminSpatialPalette';
 import IssueDetail from '@components/issueboard/IssueDetail';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { isIssueboardDevAuthBypassEnabled, issueboardDevIdentity } from '@utils/issueboardAuth';
@@ -12,6 +13,8 @@ const IssueDetailPage = ({ adminEmail, issueKey }) => (
       <meta name='robots' content='noindex, nofollow, noarchive' />
     </Head>
     <IssueDetail adminEmail={adminEmail} issueKey={issueKey} />
+    {/* These pages don't use AdminLayout; mount search (Ctrl/⌘ K) directly. */}
+    <AdminSpatialPalette />
   </>
 );
 

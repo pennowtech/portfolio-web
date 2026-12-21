@@ -1,0 +1,972 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FiX,
+  FiPlus,
+  FiClock,
+  FiSettings,
+  FiSend,
+  FiPaperclip,
+  FiSquare,
+  FiCheck,
+  FiTrash2,
+  FiCornerDownLeft,
+  FiBookOpen,
+  FiAlertTriangle,
+  FiCamera,
+  FiCopy,
+  FiEdit3
+} from 'react-icons/fi';
+import { LuSparkles } from 'react-icons/lu';
+import { useBookAiContext } from './BookAiContext';
+import {
+  useChats,
+  useChat,
+  useHasAttentionNeeded,
+  usePanelState,
+  openPanelForBook,
+  openPanelWithChat,
+  closePanel,
+  setActivePanelChat,
+  deleteChat,
+  stopChat,
+  sendMessage,
+  resolvePendingCalls,
+  undoChange,
+  isChatBusy,
+  setChatProvider,
+  credsForChat
+} from './chatStore';
+import { MarkdownMessage } from './MarkdownMessage';
+import { AiToasts } from './AiToasts';
+import {
+  loadAiConfig,
+  saveAiConfig,
+  isProviderReady,
+  shortModelLabel,
+  PROVIDER_KINDS,
+  AI_CONFIG_CHANGED_EVENT
+} from '@utils/admin/aiConfigStore';
+import { supportsVision, VISION_RECOMMENDATION } from '@utils/admin/visionSupport';
+import { ProviderMark, providerDisplayName } from '../../aiProviderMark';
+import SettingsModal from '../../SettingsModal';
+import { Elapsed, formatDuration } from '@utils/books/useElapsed';
+
+// Describes the provider/model a specific chat will actually use right now
+// (its own choice if set and still valid, else the global default) -- the
+// chat-scoped equivalent of AIModelBadge/useActiveAiModel, which only ever
+// reflects the one global default and so showed the same badge for every
+// chat regardless of which one was open.
+const describeChatModel = (chat, config) => {
+  if (!chat) return { id: '', provider: '', name: '', model: '', shortModel: '', instance: null, builtin: true };
+  const creds = credsForChat(chat, config);
+  const instance = (config.providers || []).find((p) => p.id === creds.providerId) || null;
+  return {
+    id: creds.providerId || '',
+    provider: creds.provider,
+    name: instance ? providerDisplayName(instance) : '',
+    model: creds.model,
+    shortModel: shortModelLabel(creds.model),
+    instance,
+    builtin: !instance
+  };
+};
+
+const useChatActiveModel = (chat) => {
+  const [info, setInfo] = useState(() => describeChatModel(chat, loadAiConfig()));
+  useEffect(() => {
+    const refresh = () => setInfo(describeChatModel(chat, loadAiConfig()));
+    refresh();
+    window.addEventListener(AI_CONFIG_CHANGED_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(AI_CONFIG_CHANGED_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+    // Keyed to the fields that actually change what's displayed, not the
+    // whole chat object, so this doesn't refresh on every message/status
+    // update -- only when the chat itself or its provider choice changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat?.id, chat?.providerId, chat?.model]);
+  return info;
+};
+
+const ChatModelBadge = ({ info, className = '' }) => {
+  const text = info.builtin
+    ? 'No AI provider selected'
+    : `${info.name}${info.shortModel ? ` · ${info.shortModel}` : ''}`;
+  return (
+    <span
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-tight ${
+        info.builtin
+          ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+          : 'border-emerald-500/30 bg-emerald-50/60 text-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300'
+      } ${className}`}
+      title={info.builtin ? 'Choose a provider in AI settings' : `This chat is using ${text}`}
+    >
+      {info.instance ? <ProviderMark instance={info.instance} size={12} /> : null}
+      <span className='truncate'>{text}</span>
+    </span>
+  );
+};
+
+const SUGGESTED_PROMPTS = {
+  book: (title) => [
+    `What are the key themes in "${title}"?`,
+    `Who would enjoy "${title}", and why?`,
+    'Suggest a similar book to read next',
+    "Summarize what I've noted about this book"
+  ],
+  library: [
+    'What should I read next from my wishlist?',
+    'Which books am I currently reading?',
+    'Find a quote about a theme I care about',
+    'What have I rated highest?'
+  ]
+};
+
+const PHOTO_PROMPT =
+  "I'm attaching a photo of some books. Please: identify every distinct book you can see from its spine/cover; " +
+  'look up or recall real details for each (author, year, genre, short description, key themes, target audience) ' +
+  "rather than leaving fields blank or guessed; check my existing shelf first so you don't create duplicates; add " +
+  'each new one (ask me the shelf if it\'s not obvious, otherwise use "wishlist"); then give me a short summary ' +
+  'of what you added and what you skipped, and why.';
+
+const TOOL_LABELS = {
+  list_books: 'Looked through the library',
+  get_book: 'Opened a book',
+  search_quotes: 'Searched quotes',
+  read_url: 'Read a web page',
+  update_book: 'Updated a book',
+  create_book: 'Added a book',
+  delete_book: 'Removed a book'
+};
+
+const describeArgs = (name, args) => {
+  if (!args) return '';
+  if (name === 'update_book' || name === 'get_book' || name === 'delete_book') return args.id ? `#${args.id}` : '';
+  if (name === 'create_book') return args.fields?.title || '';
+  if (name === 'list_books') return [args.shelf, args.status, args.query].filter(Boolean).join(' · ');
+  if (name === 'search_quotes' || name === 'read_url') return args.query || args.url || '';
+  return '';
+};
+
+const readFileAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+const readFileAsText = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsText(file);
+  });
+
+const MAX_ATTACHMENTS = 4;
+
+const ToolChip = ({ call, result, chatId }) => {
+  const [undoing, setUndoing] = useState(false);
+  const [undone, setUndone] = useState(false);
+  const label = TOOL_LABELS[call.name] || call.name;
+  const detail = describeArgs(call.name, call.args);
+  const hasError = Boolean(result?.content?.error);
+  const skipped = Boolean(result?.content?.skipped);
+  const change = result?.content && !hasError && !skipped && 'after' in result.content ? result.content : null;
+
+  const handleUndo = async () => {
+    setUndoing(true);
+    try {
+      await undoChange({ name: call.name, args: call.args, before: change.before, after: change.after });
+      setUndone(true);
+    } catch {
+      // surfaced via the button staying enabled; a toast-level error isn't critical for an undo attempt
+    } finally {
+      setUndoing(false);
+    }
+  };
+
+  return (
+    <div className='flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-[11px] text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-300'>
+      {skipped ? (
+        <FiX className='size-3 shrink-0 text-slate-400' />
+      ) : hasError ? (
+        <FiAlertTriangle className='size-3 shrink-0 text-rose-500' />
+      ) : (
+        <FiCheck className='size-3 shrink-0 text-emerald-500' />
+      )}
+      <span className='truncate'>
+        {label}
+        {detail ? <span className='text-slate-400'> · {detail}</span> : ''}
+        {hasError ? <span className='text-rose-500'> — {result.content.error}</span> : ''}
+        {skipped ? <span className='text-slate-400'> — rejected</span> : ''}
+      </span>
+      {change && call.name === 'update_book' && !undone && (
+        <button
+          type='button'
+          onClick={handleUndo}
+          disabled={undoing}
+          className='ml-auto shrink-0 font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50 dark:text-indigo-400'
+        >
+          {undoing ? 'Undoing…' : 'Undo'}
+        </button>
+      )}
+      {undone && <span className='ml-auto shrink-0 font-semibold text-emerald-600 dark:text-emerald-400'>Undone</span>}
+    </div>
+  );
+};
+
+const PendingApprovalCard = ({ chat }) => {
+  const [busy, setBusy] = useState(false);
+  const { getReadingPosition } = useBookAiContext();
+
+  const resolve = async (resolutions) => {
+    setBusy(true);
+    try {
+      await resolvePendingCalls(chat.id, resolutions, { readingPosition: getReadingPosition?.() || null });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className='rounded-xl border border-amber-300/70 bg-amber-50/80 p-3 text-xs dark:border-amber-800/60 dark:bg-amber-950/30'>
+      <p className='mb-2 flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300'>
+        <FiAlertTriangle className='size-3.5' /> Wants to make these changes
+      </p>
+      <ul className='mb-3 space-y-1.5'>
+        {chat.pendingCalls.map((call) => (
+          <li key={call.id} className='flex items-center gap-2 rounded-lg bg-white/70 px-2 py-1.5 dark:bg-slate-900/50'>
+            <span className='truncate text-slate-700 dark:text-slate-200'>
+              {TOOL_LABELS[call.name] || call.name}
+              {describeArgs(call.name, call.args) ? ` · ${describeArgs(call.name, call.args)}` : ''}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className='flex gap-2'>
+        <button
+          type='button'
+          disabled={busy}
+          onClick={() =>
+            resolve(chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: true })))
+          }
+          className='flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-500 disabled:opacity-50'
+        >
+          Approve all
+        </button>
+        <button
+          type='button'
+          disabled={busy}
+          onClick={() =>
+            resolve(chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: false })))
+          }
+          className='flex-1 rounded-lg bg-slate-200 px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-200'
+        >
+          Reject all
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// Lets you switch which configured assistant/model answers THIS chat right
+// from the panel header, instead of only in Settings -- mirrors the
+// architecture project's click-the-model-badge switcher. Scoped to the
+// chat that's currently open: picking one here never moves any other chat,
+// and switching to another chat shows that chat's own choice instead.
+// Exported so other book surfaces (the EPUB/PDF/markdown readers) can show
+// the same "which AI, which model, click to switch" control without a chat
+// -- same dropdown, same provider list, just pointed at whatever onPick
+// does for that surface instead of one chat's own provider/model.
+export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings }) => {
+  const [config] = useState(() => loadAiConfig());
+  const providers = config.providers || [];
+
+  const pick = (id, model) => {
+    const instance = providers.find((p) => p.id === id);
+    if (!instance || !isProviderReady(instance)) return;
+    onPick(id, model || instance.model);
+    onClose();
+  };
+
+  return (
+    <div className='absolute left-0 top-9 z-10 max-h-80 w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+      {providers.length === 0 && (
+        <p className='px-2 py-3 text-center text-xs text-slate-400'>No assistants configured yet.</p>
+      )}
+      {providers.map((p) => {
+        const ready = isProviderReady(p);
+        const isActive = activeInstanceId === p.id;
+        return (
+          <div key={p.id}>
+            <button
+              type='button'
+              aria-pressed={isActive}
+              onClick={() => (ready ? pick(p.id) : onOpenSettings())}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
+                isActive
+                  ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200'
+                  : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <ProviderMark instance={p} size={18} />
+              <span className='min-w-0 flex-1 truncate font-semibold'>{providerDisplayName(p)}</span>
+              <span className='shrink-0 text-[10px] text-slate-400'>
+                {ready ? (PROVIDER_KINDS[p.kind]?.local ? 'local' : 'cloud') : 'Set up…'}
+              </span>
+            </button>
+            {isActive && p.models?.length > 1 && (
+              <div className='mb-1 ml-7 flex flex-col'>
+                {p.models.slice(0, 12).map((m) => (
+                  <button
+                    key={m}
+                    type='button'
+                    aria-pressed={m === activeModelId}
+                    onClick={() => pick(p.id, m)}
+                    className={`rounded-md px-2 py-1 text-left text-[11px] ${
+                      m === activeModelId
+                        ? 'font-bold text-indigo-700 dark:text-indigo-300'
+                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {shortModelLabel(m)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <hr className='my-1 border-slate-100 dark:border-slate-800' />
+      <button
+        type='button'
+        onClick={() => {
+          onClose();
+          onOpenSettings();
+        }}
+        className='w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+      >
+        AI settings…
+      </button>
+    </div>
+  );
+};
+
+// A hover-only toolbar on each message bubble: copy its text, and (user
+// messages only) load it back into the composer so it can be appended to
+// and re-sent without retyping it.
+const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
+  const [copied, setCopied] = useState(false);
+  const { onSaveMessage } = useBookAiContext();
+  const text = typeof msg.content === 'string' ? msg.content : '';
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // clipboard permission denied or unavailable -- the button just won't flip to "Copied"
+    }
+  };
+
+  return (
+    <div className={`group flex gap-2 ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+      <div className={`flex max-w-[88%] flex-col gap-1 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
+        <div
+          className={`rounded-2xl px-3.5 py-2.5 text-[13px] ${
+            msg.role === 'user'
+              ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white'
+              : 'border border-slate-200 bg-slate-100/80 text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100'
+          }`}
+        >
+          {msg.role === 'user' ? (
+            <p className='whitespace-pre-wrap leading-relaxed'>{msg.content}</p>
+          ) : (
+            <>
+              {msg.content ? <MarkdownMessage content={msg.content} /> : null}
+              {msg.toolCalls?.length > 0 && (
+                <div className='mt-2 space-y-1.5'>
+                  {msg.toolCalls
+                    .filter((call) => toolResultsByCallId[call.id])
+                    .map((call) => (
+                      <ToolChip key={call.id} call={call} result={toolResultsByCallId[call.id]} chatId={chat.id} />
+                    ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+        {msg.role === 'assistant' && msg.tookMs > 0 && (
+          <span className='px-1 text-[10px] tabular-nums text-slate-400 dark:text-slate-500'>
+            Answered in {formatDuration(msg.tookMs)}
+          </span>
+        )}
+        {text && (
+          <div className='flex items-center gap-2 px-1 opacity-0 transition-opacity group-hover:opacity-100'>
+            <button
+              type='button'
+              onClick={handleCopy}
+              title='Copy text'
+              className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+            >
+              {copied ? <FiCheck className='size-3 text-emerald-500' /> : <FiCopy className='size-3' />}
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+            {msg.role === 'user' && (
+              <button
+                type='button'
+                onClick={() => onReuse(text)}
+                title='Load this back into the composer to edit and re-send'
+                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+              >
+                <FiEdit3 className='size-3' /> Edit & resend
+              </button>
+            )}
+            {msg.role === 'assistant' && onSaveMessage && (
+              <button
+                type='button'
+                onClick={() => onSaveMessage(text)}
+                title='Save this reply as a chapter in your Study Book'
+                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+              >
+                <FiBookOpen className='size-3' /> Save to Study Book
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+// `embedded`: renders the exact same chat (header model badge/switcher,
+// history, message log, tool chips, approval cards, composer) inline in
+// the page's own layout instead of as the floating docked panel -- same
+// component, same chatStore state, just a different shell around it, so a
+// page that wants "its own chat box" never reimplements the chat itself.
+export const BookAiPanel = ({
+  embedded = false,
+  hideLauncher = false,
+  passage,
+  inputPlaceholder = 'Ask, paste a link, or attach files…',
+  ProviderMenu = ProviderSwitcher
+} = {}) => {
+  const { focusedBook, getReadingPosition } = useBookAiContext();
+  const { isOpen, activeChatId } = usePanelState();
+  const chats = useChats();
+  const chat = useChat(activeChatId);
+  const attention = useHasAttentionNeeded();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [fullSettingsOpen, setFullSettingsOpen] = useState(false);
+  const [permissionMode, setPermissionMode] = useState(() => loadAiConfig().permissionMode || 'ask-list');
+  const [input, setInput] = useState('');
+  // A passage is a draft. Only the reader can submit it to the provider.
+  useEffect(() => {
+    if (!passage?.quote) return;
+    setInput((current) => [current, '“' + passage.quote + '”'].filter(Boolean).join('\n\n'));
+    textareaRef.current?.focus();
+  }, [passage]);
+  const [attachments, setAttachments] = useState([]); // [{kind:'image'|'text', name, dataUrl|text}]
+  const logRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const textareaRef = useRef(null);
+  const activeModel = useChatActiveModel(chat);
+
+  const hasImageAttachment = attachments.some((a) => a.kind === 'image');
+  const visionStatus = useMemo(
+    () => (hasImageAttachment ? supportsVision(activeModel.provider, activeModel.model) : 'yes'),
+    [hasImageAttachment, activeModel.provider, activeModel.model]
+  );
+  const activeProviderLabel = activeModel.name;
+
+  useEffect(() => {
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: 'smooth' });
+  }, [chat?.messages?.length, chat?.status]);
+
+  const toolResultsByCallId = useMemo(
+    () => Object.fromEntries((chat?.messages || []).filter((m) => m.role === 'tool').map((m) => [m.toolCallId, m])),
+    [chat?.messages]
+  );
+
+  // Re-grounds the showing chat to *this page's* book whenever the page's
+  // own focus changes -- covers both embedded mode (no launcher to click,
+  // so there must always be a live chat) and the floating panel left open
+  // while navigating to a different book's page, which otherwise keeps
+  // answering from whatever book the chat was last grounded in. Gated on
+  // the book id actually changing (not just a chat switch) so picking an
+  // older chat from the history menu is never fought by this effect, and
+  // skipped while the current chat is running/awaiting approval so no
+  // in-flight turn is silently abandoned.
+  const groundedBookIdRef = useRef();
+  useEffect(() => {
+    const pageBookId = focusedBook?.id || null;
+    if (groundedBookIdRef.current === pageBookId) return;
+    groundedBookIdRef.current = pageBookId;
+    if (!embedded && !isOpen) return;
+    if (chat && (chat.status === 'running' || chat.status === 'needs-approval')) return;
+    if (activeChatId && (chat?.bookId || null) === pageBookId) return;
+    openPanelForBook({ bookId: pageBookId, title: focusedBook?.title || 'Bookshelf chat' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedBook?.id]);
+
+  const handleOpen = () => {
+    openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
+  };
+
+  const handleNewChat = () => {
+    openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
+    setHistoryOpen(false);
+  };
+
+  const handlePermissionChange = (mode) => {
+    setPermissionMode(mode);
+    saveAiConfig({ ...loadAiConfig(), permissionMode: mode });
+  };
+
+  const addFiles = async (fileList) => {
+    const files = Array.from(fileList || []).slice(0, MAX_ATTACHMENTS - attachments.length);
+    const next = [];
+    for (const file of files) {
+      if (file.type.startsWith('image/')) {
+        if (file.size > 5 * 1024 * 1024) continue;
+
+        next.push({ kind: 'image', name: file.name, dataUrl: await readFileAsDataUrl(file) });
+      } else {
+        if (file.size > 200 * 1024) continue;
+
+        next.push({ kind: 'text', name: file.name, text: await readFileAsText(file) });
+      }
+    }
+    setAttachments((cur) => [...cur, ...next].slice(0, MAX_ATTACHMENTS));
+  };
+
+  const handleAddFromPhoto = () => {
+    setInput(PHOTO_PROMPT);
+    fileInputRef.current?.click();
+  };
+
+  // "Edit & resend" on a past message: loads its text back into the
+  // composer (appending to whatever's already typed, if anything) instead
+  // of resending it outright, so it can be tweaked first.
+  const handleReuse = (text) => {
+    setInput((cur) => (cur.trim() ? `${cur}\n${text}` : text));
+    textareaRef.current?.focus();
+  };
+
+  const handleSend = async (e) => {
+    e?.preventDefault();
+    const text = input.trim();
+    if (!text || !chat) return;
+    setInput('');
+    const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
+    const textFiles = attachments.filter((a) => a.kind === 'text').map((a) => ({ name: a.name, text: a.text }));
+    setAttachments([]);
+    await sendMessage(chat.id, { text, images, textFiles, readingPosition: getReadingPosition?.() || null });
+  };
+
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSend();
+    }
+  };
+
+  if (!embedded && !isOpen) {
+    if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />;
+    return (
+      <>
+        <button
+          type='button'
+          onClick={handleOpen}
+          className='fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-3 text-xs font-bold text-white shadow-xl shadow-indigo-600/30 hover:from-indigo-500 hover:to-purple-500'
+        >
+          <LuSparkles className='size-4 text-amber-300' />
+          Ask AI
+          {attention && (
+            <span
+              className={`size-2 rounded-full ${attention === 'ask' ? 'bg-amber-300' : 'bg-white animate-pulse'}`}
+            />
+          )}
+        </button>
+        <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />
+      </>
+    );
+  }
+
+  const busy = chat ? isChatBusy(chat.id) || chat.status === 'running' : false;
+  const wrapperClass = embedded
+    ? 'flex h-full w-full flex-col rounded-2xl border border-slate-200 bg-white font-sans text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
+    : 'fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-slate-200 bg-white font-sans text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100';
+
+  return (
+    <>
+      <aside className={wrapperClass}>
+        {/* HEADER */}
+        <div className='flex items-center gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800'>
+          <LuSparkles className='size-4 shrink-0 text-amber-500' />
+          <div className='relative min-w-0'>
+            <button type='button' onClick={() => setSwitcherOpen((v) => !v)} className='block min-w-0 rounded-full'>
+              <ChatModelBadge info={activeModel} className='min-w-0' />
+            </button>
+            {switcherOpen && (
+              <ProviderMenu
+                activeInstanceId={activeModel.id}
+                activeModelId={activeModel.model}
+                onPick={(id, model) => chat && setChatProvider(chat.id, id, model)}
+                onClose={() => setSwitcherOpen(false)}
+                onOpenSettings={() => {
+                  setSwitcherOpen(false);
+                  setFullSettingsOpen(true);
+                }}
+              />
+            )}
+          </div>
+          <span className='flex-1' />
+          <div className='relative'>
+            <button
+              type='button'
+              title='Chats'
+              onClick={() => setHistoryOpen((v) => !v)}
+              className='relative rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+            >
+              <FiClock className='size-4' />
+              {attention && (
+                <i
+                  className={`absolute right-0.5 top-0.5 block size-2 rounded-full ${attention === 'ask' ? 'bg-amber-500' : 'bg-indigo-500'}`}
+                />
+              )}
+            </button>
+            {historyOpen && (
+              <div className='absolute right-0 top-9 z-10 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+                {chats.length === 0 && <p className='px-2 py-3 text-center text-xs text-slate-400'>No chats yet.</p>}
+                {chats.map((c) => (
+                  <div
+                    key={c.id}
+                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 ${c.id === activeChatId ? 'bg-slate-100 dark:bg-slate-800' : ''}`}
+                  >
+                    <button
+                      type='button'
+                      onClick={() => {
+                        setActivePanelChat(c.id);
+                        setHistoryOpen(false);
+                      }}
+                      className='flex min-w-0 flex-1 items-center gap-1.5 text-left'
+                    >
+                      <ProviderMark instance={{ kind: c.provider }} size={14} />
+                      <i
+                        className={`size-1.5 shrink-0 rounded-full ${c.status === 'needs-approval' ? 'bg-amber-500' : c.status === 'running' ? 'bg-indigo-500 animate-pulse' : c.status === 'error' ? 'bg-rose-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+                      />
+                      <span className='truncate font-medium text-slate-700 dark:text-slate-200'>{c.title}</span>
+                    </button>
+                    {c.status === 'running' ? (
+                      <button
+                        type='button'
+                        onClick={() => stopChat(c.id)}
+                        title='Stop'
+                        className='shrink-0 text-slate-400 hover:text-rose-600'
+                      >
+                        <FiSquare className='size-3' />
+                      </button>
+                    ) : (
+                      <button
+                        type='button'
+                        onClick={() => {
+                          deleteChat(c.id);
+                          if (c.id === activeChatId) setActivePanelChat(null);
+                        }}
+                        title='Delete'
+                        className='shrink-0 text-slate-400 hover:text-rose-600'
+                      >
+                        <FiTrash2 className='size-3' />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <button
+            type='button'
+            title='New chat'
+            onClick={handleNewChat}
+            className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+          >
+            <FiPlus className='size-4' />
+          </button>
+          <div className='relative'>
+            <button
+              type='button'
+              title='Settings'
+              onClick={() => setSettingsOpen((v) => !v)}
+              className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+            >
+              <FiSettings className='size-4' />
+            </button>
+            {settingsOpen && (
+              <div className='absolute right-0 top-9 z-10 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+                <p className='mb-2 font-bold text-slate-700 dark:text-slate-200'>
+                  When the assistant wants to change a book
+                </p>
+                {[
+                  { id: 'ask-list', label: 'Review before applying' },
+                  { id: 'auto', label: 'Save changes right away' }
+                ].map((opt) => (
+                  <label
+                    key={opt.id}
+                    className='mb-1 flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  >
+                    <input
+                      type='radio'
+                      name='ai-permission-mode'
+                      checked={permissionMode === opt.id}
+                      onChange={() => handlePermissionChange(opt.id)}
+                    />
+                    <span className='text-slate-600 dark:text-slate-300'>{opt.label}</span>
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+          {!embedded && (
+            <button
+              type='button'
+              title='Close'
+              onClick={closePanel}
+              className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+            >
+              <FiX className='size-4' />
+            </button>
+          )}
+        </div>
+
+        {focusedBook && (
+          <div className='flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/40'>
+            <FiBookOpen className='size-3.5 shrink-0 text-slate-400' />
+            <span className='truncate text-slate-600 dark:text-slate-300'>
+              Grounded in <b className='text-slate-800 dark:text-slate-100'>{focusedBook.title}</b>
+            </span>
+          </div>
+        )}
+
+        {/* LOG */}
+        <div ref={logRef} className='flex-1 space-y-3 overflow-y-auto px-3 py-3'>
+          {!chat || chat.messages.length === 0 ? (
+            <div className='mx-auto max-w-xs py-8 text-center'>
+              <div className='mx-auto mb-3 grid size-10 place-items-center rounded-2xl bg-gradient-to-tr from-indigo-500/20 via-purple-500/20 to-amber-500/20'>
+                <LuSparkles className='size-5 text-amber-500' />
+              </div>
+              <p className='text-xs text-slate-500 dark:text-slate-400'>
+                {focusedBook
+                  ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
+                  : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
+              </p>
+              <div className='mt-3 flex flex-wrap justify-center gap-1.5'>
+                {(focusedBook ? SUGGESTED_PROMPTS.book(focusedBook.title) : SUGGESTED_PROMPTS.library).map((s) => (
+                  <button
+                    key={s}
+                    type='button'
+                    onClick={() =>
+                      chat &&
+                      sendMessage(chat.id, {
+                        text: s,
+                        images: [],
+                        textFiles: [],
+                        readingPosition: getReadingPosition?.() || null
+                      })
+                    }
+                    className='rounded-full border border-slate-200 bg-white px-2.5 py-1 text-left text-[11px] text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300'
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            chat.messages
+              .filter((m) => m.role !== 'tool')
+              .map((msg, idx) => (
+                <MessageBubble
+                  key={idx}
+                  msg={msg}
+                  chat={chat}
+                  toolResultsByCallId={toolResultsByCallId}
+                  onReuse={handleReuse}
+                />
+              ))
+          )}
+
+          {chat?.status === 'needs-approval' && chat.pendingCalls.length > 0 && <PendingApprovalCard chat={chat} />}
+
+          {chat?.status === 'running' && !chat.retry && (
+            <div className='flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400'>
+              <span className='flex gap-1'>
+                <span
+                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  style={{ animationDelay: '0ms' }}
+                />
+                <span
+                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  style={{ animationDelay: '150ms' }}
+                />
+                <span
+                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  style={{ animationDelay: '300ms' }}
+                />
+              </span>
+              Thinking…
+              {chat.runStartedAt ? (
+                <span className='tabular-nums'>
+                  <Elapsed startedAt={chat.runStartedAt} />
+                </span>
+              ) : null}
+            </div>
+          )}
+
+          {chat?.retry && (
+            <div className='flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300'>
+              <span>
+                The provider is busy — retrying in {chat.retry.waitSeconds}s (attempt {chat.retry.attempt}/
+                {chat.retry.maxAttempts})
+              </span>
+              <button type='button' onClick={() => stopChat(chat.id)} className='font-semibold underline'>
+                Stop
+              </button>
+            </div>
+          )}
+
+          {chat?.status === 'error' && chat.error && (
+            <div className='rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'>
+              {chat.error}
+              {chat.errorTookMs > 0 && (
+                <span className='tabular-nums opacity-80'> (after {formatDuration(chat.errorTookMs)})</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* COMPOSER */}
+        <form onSubmit={handleSend} className='border-t border-slate-200 p-2.5 dark:border-slate-800'>
+          {!busy && attachments.length === 0 && (
+            <button
+              type='button'
+              onClick={handleAddFromPhoto}
+              className='mb-2 inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/60 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70'
+            >
+              <FiCamera className='size-3' /> Add books from a photo
+            </button>
+          )}
+          {hasImageAttachment && visionStatus !== 'yes' && (
+            <div
+              className={`mb-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
+                visionStatus === 'no'
+                  ? 'border border-amber-300/70 bg-amber-50/80 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300'
+                  : 'border border-slate-200 bg-slate-50 text-slate-500 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-400'
+              }`}
+            >
+              {visionStatus === 'no' ? (
+                <>
+                  <b>{activeProviderLabel}</b> ({activeModel.shortModel || 'no model set'}) likely can&apos;t read
+                  images — switch to {VISION_RECOMMENDATION} in{' '}
+                  <button type='button' onClick={() => setSwitcherOpen(true)} className='font-semibold underline'>
+                    Settings
+                  </button>
+                  .
+                </>
+              ) : (
+                <>
+                  Not sure <b>{activeProviderLabel}</b> ({activeModel.shortModel || 'no model set'}) can read images —
+                  if it ignores the photo, switch to {VISION_RECOMMENDATION}.
+                </>
+              )}
+            </div>
+          )}
+          {attachments.length > 0 && (
+            <div className='mb-2 flex flex-wrap gap-1.5'>
+              {attachments.map((a, i) => (
+                <span
+                  key={i}
+                  className='inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-800'
+                >
+                  {a.name}
+                  <button type='button' onClick={() => setAttachments((cur) => cur.filter((_, j) => j !== i))}>
+                    <FiX className='size-3' />
+                  </button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className='flex items-end gap-1.5'>
+            <button
+              type='button'
+              onClick={() => fileInputRef.current?.click()}
+              title='Attach files or images'
+              className='shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+            >
+              <FiPaperclip className='size-4' />
+            </button>
+            <input
+              ref={fileInputRef}
+              type='file'
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles(e.target.files);
+                e.target.value = '';
+              }}
+            />
+            <textarea
+              ref={textareaRef}
+              rows={1}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              onPaste={(e) => {
+                if (e.clipboardData.files.length) addFiles(e.clipboardData.files);
+              }}
+              aria-label='Message the assistant'
+              placeholder={busy ? 'Working…' : inputPlaceholder}
+              disabled={busy}
+              className='max-h-28 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
+            />
+            {busy ? (
+              <button
+                type='button'
+                onClick={() => stopChat(chat.id)}
+                title='Stop'
+                className='shrink-0 rounded-xl bg-slate-200 p-2.5 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200'
+              >
+                <FiSquare className='size-4' />
+              </button>
+            ) : (
+              <button
+                type='submit'
+                disabled={!input.trim()}
+                title='Send (Enter)'
+                className='shrink-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 p-2.5 text-white disabled:opacity-40'
+              >
+                <FiSend className='size-4' />
+              </button>
+            )}
+          </div>
+          <div className='mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-slate-400'>
+            <span>{focusedBook ? focusedBook.title : 'Whole library'}</span>
+            <span className='hidden items-center gap-1 sm:flex'>
+              <FiCornerDownLeft className='size-2.5' /> to send
+            </span>
+          </div>
+        </form>
+      </aside>
+      <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />
+      <SettingsModal isOpen={fullSettingsOpen} onClose={() => setFullSettingsOpen(false)} />
+    </>
+  );
+};
+
+export default BookAiPanel;

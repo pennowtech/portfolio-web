@@ -41,6 +41,12 @@ In Vercel:
    GOOGLE_CLIENT_SECRET
    NEXTAUTH_SECRET
    NEXTAUTH_URL
+   SUPABASE_URL
+   SUPABASE_SERVICE_ROLE_KEY
+   R2_ACCOUNT_ID
+   R2_ACCESS_KEY_ID
+   R2_SECRET_ACCESS_KEY
+   R2_BUCKET
    ```
 
 4. Enable them for the intended Production and Preview environments.
@@ -57,9 +63,39 @@ This value is used for canonical links, social-sharing metadata, and the XML sit
 Map the Google **site key** to `NEXT_PUBLIC_GOOGLE_RECAPTCHA_SITE_KEY` and the different Google **secret key** to
 `GOOGLE_RECAPTCHA_SECRET_KEY`. See [reCAPTCHA key roles](RECAPTCHA.md#site-key-and-secret-key) before adding them.
 
-Only `NEXT_PUBLIC_` variables are exposed to browser code. Keep Notion, reCAPTCHA, Google OAuth, and Auth.js secrets
+Only `NEXT_PUBLIC_` variables are exposed to browser code. Keep Notion, reCAPTCHA, Google OAuth, Auth.js, Supabase, and Cloudflare R2 secrets
 server-only. Configure the author workspace variables with [Publishing Articles](ARTICLE_PUBLISHING.md). In production,
 set `NEXTAUTH_URL=https://singhbuildstech.com`.
+
+### Cloudflare R2 (Bookshelf Cloud Reader)
+
+To upload and read private PDFs/EPUBs from any device:
+
+1. Sign in at [dash.cloudflare.com](https://dash.cloudflare.com) (or create a free account at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up)), then open **R2 Object Storage** from the left sidebar and create a private bucket (e.g., `portfolio-books`).
+   Choose these options:
+1. **Location**: Keep **Automatic** (or optionally pick **Western Europe (WEUR)** as the location hint if you want it closest to Germany—skip **Specify jurisdiction** unless you have strict legal residency rules).
+1. **Default Storage Class**: Select **Standard**. - **Why not Infrequent Access?** Infrequent Access charges a retrieval fee every time you open a book and has a 30-day minimum storage fee, whereas **Standard** has **\$0 retrieval/egress fees** and includes the **10 GB/month free tier**.
+1. Copy your **Account ID** from the R2 overview sidebar (`R2_ACCOUNT_ID`).
+1. Go to **R2 → Manage R2 API Tokens → Create API token** with **Object Read & Write** permission scoped to your bucket; copy the **Access Key ID** (`R2_ACCESS_KEY_ID`) and **Secret Access Key** (`R2_SECRET_ACCESS_KEY`).
+   When configuring it:
+
+- **Permissions**: **Object Read & Write**
+- **Specify bucket(s)**: **Apply to specific buckets only** → select your books bucket
+- Then copy the **Access Key ID** (`R2_ACCESS_KEY_ID`) and **Secret Access Key** (`R2_SECRET_ACCESS_KEY`) into `.env.local` and Vercel.
+
+4. In the bucket **Settings → CORS Policy**, allow direct browser uploads and `Range` reads:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://singhbuildstech.com", "http://localhost:3000"],
+       "AllowedMethods": ["GET", "PUT", "HEAD"],
+       "AllowedHeaders": ["Content-Type", "Range"],
+       "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
 
 ## Production releases
 

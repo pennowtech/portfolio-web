@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   FiAlertTriangle,
+  FiArrowDown,
+  FiArrowUp,
   FiCheck,
   FiCloud,
   FiCode,
@@ -8,12 +10,16 @@ import {
   FiExternalLink,
   FiImage,
   FiLock,
-  FiMenu,
   FiPlus,
   FiRefreshCw,
   FiSave,
   FiShield,
-  FiSlack
+  FiSlack,
+  FiTrash2,
+  FiUser,
+  FiUserPlus,
+  FiUsers,
+  FiX
 } from 'react-icons/fi';
 
 const surface = 'rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900';
@@ -26,18 +32,29 @@ const PageIntro = ({ title, description, action, icon: Icon, onAction, actionDis
       <h2 className='text-xl font-bold tracking-tight'>{title}</h2>
       <p className='mt-1 text-sm text-slate-500 dark:text-slate-400'>{description}</p>
     </div>
-    <button
-      type='button'
-      onClick={onAction}
-      disabled={actionDisabled}
-      className='button inline-flex w-fit items-center gap-2 text-sm disabled:cursor-wait disabled:opacity-60'
-    >
-      <Icon aria-hidden='true' /> {action}
-    </button>
+    {action && (
+      <button
+        type='button'
+        onClick={onAction}
+        disabled={actionDisabled}
+        className='button inline-flex w-fit items-center gap-2 text-sm disabled:cursor-wait disabled:opacity-60'
+      >
+        <Icon aria-hidden='true' /> {action}
+      </button>
+    )}
   </div>
 );
 
-const settingsSections = ['Details', 'Workflow', 'Issue types', 'Priorities', 'Labels', 'Access', 'Danger zone'];
+const settingsSections = [
+  'Details',
+  'Users',
+  'Workflow',
+  'Issue types',
+  'Priorities',
+  'Labels',
+  'Access',
+  'Danger zone'
+];
 
 const Field = ({ label, children, full = false }) => (
   <label className={`text-xs font-semibold text-slate-700 dark:text-slate-300 ${full ? 'sm:col-span-2' : ''}`}>
@@ -46,74 +63,332 @@ const Field = ({ label, children, full = false }) => (
   </label>
 );
 
-const DetailsPanel = () => (
+const ISSUE_TYPE_OPTIONS = ['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research'];
+const PRIORITY_OPTIONS = ['highest', 'high', 'medium', 'low', 'lowest'];
+const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+
+const DetailsPanel = ({ project, form, onFieldChange, saveError }) => (
   <>
     <PanelHeading title='Project details' description='Names, defaults, and dates shown throughout the workspace.' />
     <div className='grid gap-4 sm:grid-cols-2'>
       <Field label='Project name'>
-        <input className={control} defaultValue='Portfolio Website' />
+        <input className={control} value={form.name} onChange={(event) => onFieldChange('name', event.target.value)} />
       </Field>
       <Field label='Project key'>
-        <input className={control} defaultValue='PORT' disabled />
+        <input className={control} value={project.key} disabled />
       </Field>
       <Field label='Description' full>
         <textarea
           className={`${control} min-h-24 resize-y`}
-          defaultValue='Website, publishing, issueboard, and platform work.'
+          value={form.description}
+          onChange={(event) => onFieldChange('description', event.target.value)}
         />
       </Field>
       <Field label='Default issue type'>
-        <select className={control} defaultValue='Task'>
-          <option>Task</option>
-          <option>Story</option>
-          <option>Bug</option>
-          <option>Epic</option>
+        <select
+          className={control}
+          value={form.defaultIssueType}
+          onChange={(event) => onFieldChange('defaultIssueType', event.target.value)}
+        >
+          {ISSUE_TYPE_OPTIONS.map((type) => (
+            <option key={type} value={type}>
+              {capitalize(type)}
+            </option>
+          ))}
         </select>
       </Field>
       <Field label='Default priority'>
-        <select className={control} defaultValue='Medium'>
-          <option>Highest</option>
-          <option>High</option>
-          <option>Medium</option>
-          <option>Low</option>
+        <select
+          className={control}
+          value={form.defaultPriority}
+          onChange={(event) => onFieldChange('defaultPriority', event.target.value)}
+        >
+          {PRIORITY_OPTIONS.map((priority) => (
+            <option key={priority} value={priority}>
+              {capitalize(priority)}
+            </option>
+          ))}
         </select>
       </Field>
     </div>
+    {saveError && <p className='mt-4 text-xs font-semibold text-rose-600 dark:text-rose-300'>{saveError}</p>}
   </>
 );
 
-const workflowStatuses = [
-  ['Backlog', 'Backlog', '—', 'bg-slate-400'],
-  ['To do', 'To do', '8', 'bg-slate-500'],
-  ['In progress', 'In progress', '4', 'bg-blue-500'],
-  ['Review', 'In progress', '3', 'bg-amber-500'],
-  ['Testing', 'In progress', '3', 'bg-violet-500'],
-  ['Done', 'Done', '—', 'bg-emerald-500']
+const CATEGORY_OPTIONS = [
+  ['backlog', 'Backlog'],
+  ['todo', 'To do'],
+  ['in_progress', 'In progress'],
+  ['done', 'Done']
 ];
+const categoryLabel = (value) => CATEGORY_OPTIONS.find(([key]) => key === value)?.[1] || value;
+const DEFAULT_STATUS_FORM = { name: '', category: 'todo', color: '#64748b', wipLimit: '' };
+const toStatusPayload = (form) => ({
+  name: form.name.trim(),
+  category: form.category,
+  color: form.color,
+  wipLimit: form.wipLimit === '' ? undefined : Number(form.wipLimit)
+});
 
-const WorkflowPanel = () => (
-  <>
-    <PanelHeading
-      title='Workflow statuses'
-      description='Control the order and work-in-progress limits used by sprint lanes.'
-      action='Add status'
+const StatusEditRow = ({ form, onChange, onSave, onCancel, busy }) => (
+  <div className='grid grid-cols-2 items-center gap-2 border-b border-slate-100 bg-slate-50 px-3 py-2.5 last:border-0 dark:border-slate-800 dark:bg-slate-950 sm:grid-cols-[auto_1fr_9rem_5rem_auto]'>
+    <input
+      type='color'
+      value={form.color}
+      onChange={(event) => onChange({ ...form, color: event.target.value })}
+      className='h-8 w-8 rounded border border-slate-300 dark:border-slate-700'
+      aria-label='Status color'
     />
-    <div className='overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800'>
-      {workflowStatuses.map(([name, category, limit, color]) => (
-        <div
-          key={name}
-          className='grid grid-cols-[auto_auto_1fr_auto] items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-slate-800 sm:grid-cols-[auto_auto_1fr_8rem_5rem]'
-        >
-          <FiMenu className='text-slate-400' aria-hidden='true' />
-          <span className={`size-2.5 rounded-full ${color}`} />
-          <strong className='text-sm'>{name}</strong>
-          <span className='hidden text-xs text-slate-500 sm:block'>{category}</span>
-          <span className='text-right text-xs text-slate-500'>WIP {limit}</span>
-        </div>
+    <input
+      value={form.name}
+      onChange={(event) => onChange({ ...form, name: event.target.value })}
+      placeholder='Status name'
+      className='min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900'
+    />
+    <select
+      value={form.category}
+      onChange={(event) => onChange({ ...form, category: event.target.value })}
+      className='rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900'
+    >
+      {CATEGORY_OPTIONS.map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
       ))}
+    </select>
+    <input
+      type='number'
+      min='1'
+      value={form.wipLimit}
+      onChange={(event) => onChange({ ...form, wipLimit: event.target.value })}
+      placeholder='WIP'
+      className='min-w-0 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900'
+    />
+    <div className='col-span-2 flex justify-end gap-1 sm:col-span-1'>
+      <button
+        type='button'
+        onClick={onSave}
+        disabled={busy || !form.name.trim()}
+        className='rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60'
+      >
+        Save
+      </button>
+      <button
+        type='button'
+        onClick={onCancel}
+        disabled={busy}
+        className='rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+      >
+        <FiX />
+      </button>
     </div>
-  </>
+  </div>
 );
+
+const WorkflowPanel = ({ project }) => {
+  const [status, setStatus] = useState('loading');
+  const [statuses, setStatuses] = useState([]);
+  const [error, setError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [newForm, setNewForm] = useState(DEFAULT_STATUS_FORM);
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(DEFAULT_STATUS_FORM);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setStatus('loading');
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`, {
+      headers: { Accept: 'application/json' }
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not load workflow statuses.');
+      setStatus('error');
+      return;
+    }
+    setStatuses(payload.statuses);
+    setStatus('ready');
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.key]);
+
+  const createStatus = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(toStatusPayload(newForm))
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not create the status.');
+      return;
+    }
+    setStatuses((current) => [...current, payload.status]);
+    setAdding(false);
+    setNewForm(DEFAULT_STATUS_FORM);
+  };
+
+  const beginEdit = (targetStatus) => {
+    setEditingId(targetStatus.id);
+    setEditForm({
+      name: targetStatus.name,
+      category: targetStatus.category,
+      color: targetStatus.color,
+      wipLimit: targetStatus.wipLimit ? String(targetStatus.wipLimit) : ''
+    });
+  };
+
+  const saveEdit = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/statuses/${editingId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(toStatusPayload(editForm))
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not save the status.');
+      return;
+    }
+    setStatuses((current) => current.map((entry) => (entry.id === payload.status.id ? payload.status : entry)));
+    setEditingId(null);
+  };
+
+  const deleteStatus = async (statusId) => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/statuses/${statusId}`, { method: 'DELETE' });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not delete the status.');
+      return;
+    }
+    setStatuses((current) => current.filter((entry) => entry.id !== statusId));
+  };
+
+  const move = async (index, direction) => {
+    const target = index + direction;
+    if (target < 0 || target >= statuses.length) return;
+    const reordered = [...statuses];
+    [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
+    setStatuses(reordered);
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses/reorder`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ statusIds: reordered.map((entry) => entry.id) })
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not reorder statuses.');
+      setStatuses(statuses);
+      return;
+    }
+    setStatuses(payload.statuses);
+  };
+
+  return (
+    <>
+      <PanelHeading
+        title='Workflow statuses'
+        description='Control the order and work-in-progress limits used by sprint lanes.'
+        action='Add status'
+        onAction={() => setAdding((open) => !open)}
+      />
+      {status === 'loading' && <p className='text-sm text-slate-500'>Loading…</p>}
+      {status === 'error' && <p className='text-sm font-semibold text-rose-600 dark:text-rose-300'>{error}</p>}
+      {status === 'ready' && (
+        <div className='overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800'>
+          {statuses.map((entry, index) =>
+            editingId === entry.id ? (
+              <StatusEditRow
+                key={entry.id}
+                form={editForm}
+                onChange={setEditForm}
+                onSave={saveEdit}
+                onCancel={() => setEditingId(null)}
+                busy={busy}
+              />
+            ) : (
+              <div
+                key={entry.id}
+                className='grid grid-cols-[auto_auto_1fr_auto] items-center gap-3 border-b border-slate-100 px-3 py-2.5 last:border-0 dark:border-slate-800 sm:grid-cols-[auto_auto_1fr_8rem_5rem_auto]'
+              >
+                <div className='flex flex-col'>
+                  <button
+                    type='button'
+                    onClick={() => move(index, -1)}
+                    disabled={index === 0 || busy}
+                    aria-label={`Move ${entry.name} up`}
+                    className='text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-slate-200'
+                  >
+                    <FiArrowUp className='size-3.5' />
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => move(index, 1)}
+                    disabled={index === statuses.length - 1 || busy}
+                    aria-label={`Move ${entry.name} down`}
+                    className='text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-slate-200'
+                  >
+                    <FiArrowDown className='size-3.5' />
+                  </button>
+                </div>
+                <span className='size-2.5 rounded-full' style={{ backgroundColor: entry.color }} />
+                <strong className='truncate text-sm'>{entry.name}</strong>
+                <span className='hidden text-xs text-slate-500 sm:block'>{categoryLabel(entry.category)}</span>
+                <span className='text-right text-xs text-slate-500'>
+                  {entry.wipLimit ? `WIP ${entry.wipLimit}` : '—'}
+                </span>
+                <div className='flex justify-end gap-1'>
+                  <button
+                    type='button'
+                    onClick={() => beginEdit(entry)}
+                    className='rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => deleteStatus(entry.id)}
+                    disabled={busy}
+                    aria-label={`Delete ${entry.name}`}
+                    className='rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 dark:hover:bg-rose-950'
+                  >
+                    <FiTrash2 className='size-3.5' />
+                  </button>
+                </div>
+              </div>
+            )
+          )}
+          {adding && (
+            <StatusEditRow
+              form={newForm}
+              onChange={setNewForm}
+              onSave={createStatus}
+              onCancel={() => setAdding(false)}
+              busy={busy}
+            />
+          )}
+        </div>
+      )}
+      {status === 'ready' && error && (
+        <p className='mt-2 text-xs font-semibold text-rose-600 dark:text-rose-300'>{error}</p>
+      )}
+    </>
+  );
+};
 
 const SimpleRows = ({ rows, action }) => (
   <div className='space-y-2'>
@@ -138,7 +413,7 @@ const SimpleRows = ({ rows, action }) => (
   </div>
 );
 
-const PanelHeading = ({ title, description, action }) => (
+const PanelHeading = ({ title, description, action, onAction }) => (
   <div className='mb-5 flex items-start justify-between gap-3'>
     <div>
       <h3 className='font-bold'>{title}</h3>
@@ -147,6 +422,7 @@ const PanelHeading = ({ title, description, action }) => (
     {action && (
       <button
         type='button'
+        onClick={onAction}
         className='inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
       >
         <FiPlus /> {action}
@@ -155,9 +431,458 @@ const PanelHeading = ({ title, description, action }) => (
   </div>
 );
 
-const SettingsPanel = ({ section }) => {
-  if (section === 'Details') return <DetailsPanel />;
-  if (section === 'Workflow') return <WorkflowPanel />;
+const LABEL_PALETTE = [
+  { backgroundColor: '#ede9fe', textColor: '#5b21b6' },
+  { backgroundColor: '#dbeafe', textColor: '#1e40af' },
+  { backgroundColor: '#d1fae5', textColor: '#065f46' },
+  { backgroundColor: '#fce7f3', textColor: '#9d174d' },
+  { backgroundColor: '#cffafe', textColor: '#155e75' },
+  { backgroundColor: '#ffedd5', textColor: '#9a3412' }
+];
+
+const LabelEditRow = ({ form, onChange, onSave, onCancel, busy }) => (
+  <div className='space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950'>
+    <input
+      value={form.name}
+      onChange={(event) => onChange({ ...form, name: event.target.value })}
+      placeholder='Label name'
+      className='w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900'
+    />
+    <div className='flex flex-wrap items-center gap-2'>
+      {LABEL_PALETTE.map((swatch) => (
+        <button
+          key={swatch.backgroundColor}
+          type='button'
+          onClick={() => onChange({ ...form, backgroundColor: swatch.backgroundColor, textColor: swatch.textColor })}
+          aria-label={`Use color ${swatch.backgroundColor}`}
+          className={`size-6 rounded-full border-2 ${form.backgroundColor === swatch.backgroundColor ? 'border-emerald-600' : 'border-transparent'}`}
+          style={{ backgroundColor: swatch.backgroundColor }}
+        />
+      ))}
+      <div className='ml-auto flex gap-1'>
+        <button
+          type='button'
+          onClick={onSave}
+          disabled={busy || !form.name.trim()}
+          className='rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-wait disabled:opacity-60'
+        >
+          Save
+        </button>
+        <button
+          type='button'
+          onClick={onCancel}
+          disabled={busy}
+          className='rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+        >
+          <FiX />
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+const LabelsPanel = ({ project }) => {
+  const [status, setStatus] = useState('loading');
+  const [labels, setLabels] = useState([]);
+  const [error, setError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setStatus('loading');
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/labels`, {
+      headers: { Accept: 'application/json' }
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not load labels.');
+      setStatus('error');
+      return;
+    }
+    setLabels(payload.labels);
+    setStatus('ready');
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.key]);
+
+  const createLabel = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/labels`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ name: newName })
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not create the label.');
+      return;
+    }
+    setLabels((current) => [...current, payload.label].sort((a, b) => a.name.localeCompare(b.name)));
+    setAdding(false);
+    setNewName('');
+  };
+
+  const beginEdit = (label) => {
+    setEditingId(label.id);
+    setEditForm({ name: label.name, backgroundColor: label.backgroundColor, textColor: label.textColor });
+  };
+
+  const saveEdit = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/labels/${editingId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(editForm)
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not save the label.');
+      return;
+    }
+    setLabels((current) =>
+      current
+        .map((entry) => (entry.id === payload.label.id ? payload.label : entry))
+        .sort((a, b) => a.name.localeCompare(b.name))
+    );
+    setEditingId(null);
+  };
+
+  const deleteLabel = async (labelId) => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/labels/${labelId}`, { method: 'DELETE' });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not delete the label.');
+      return;
+    }
+    setLabels((current) => current.filter((entry) => entry.id !== labelId));
+  };
+
+  return (
+    <>
+      <PanelHeading
+        title='Labels'
+        description='Reusable categories. API-supplied unknown labels are created automatically.'
+        action='Create label'
+        onAction={() => setAdding((open) => !open)}
+      />
+      {status === 'loading' && <p className='text-sm text-slate-500'>Loading…</p>}
+      {status === 'error' && <p className='text-sm font-semibold text-rose-600 dark:text-rose-300'>{error}</p>}
+      {status === 'ready' && (
+        <div className='space-y-2'>
+          {adding && (
+            <LabelEditRow
+              form={{ name: newName, backgroundColor: LABEL_PALETTE[0].backgroundColor }}
+              onChange={(form) => setNewName(form.name)}
+              onSave={createLabel}
+              onCancel={() => setAdding(false)}
+              busy={busy}
+            />
+          )}
+          {labels.length === 0 && !adding && <p className='text-sm text-slate-500'>No labels yet.</p>}
+          {labels.map((label) =>
+            editingId === label.id ? (
+              <LabelEditRow
+                key={label.id}
+                form={editForm}
+                onChange={setEditForm}
+                onSave={saveEdit}
+                onCancel={() => setEditingId(null)}
+                busy={busy}
+              />
+            ) : (
+              <div
+                key={label.id}
+                className='flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5 dark:border-slate-800'
+              >
+                <span
+                  className='inline-flex rounded-full px-2.5 py-1 text-xs font-bold'
+                  style={{ backgroundColor: label.backgroundColor, color: label.textColor }}
+                >
+                  {label.name}
+                </span>
+                <div className='ml-auto flex gap-1'>
+                  <button
+                    type='button'
+                    onClick={() => beginEdit(label)}
+                    className='rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => deleteLabel(label.id)}
+                    disabled={busy}
+                    aria-label={`Delete ${label.name}`}
+                    className='rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 dark:hover:bg-rose-950'
+                  >
+                    <FiTrash2 className='size-3.5' />
+                  </button>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      )}
+      {status === 'ready' && error && (
+        <p className='mt-2 text-xs font-semibold text-rose-600 dark:text-rose-300'>{error}</p>
+      )}
+    </>
+  );
+};
+
+const UsersPanel = ({ project }) => {
+  const [users, setUsers] = useState([]);
+  const [status, setStatus] = useState('loading');
+  const [error, setError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [newUser, setNewUser] = useState({ name: '', email: '', role: 'Developer' });
+  const [busy, setBusy] = useState(false);
+
+  const loadUsers = useCallback(async () => {
+    setStatus('loading');
+    setError(null);
+    try {
+      const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`);
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        setStatus('error');
+        setError(payload?.error?.message || 'Could not load project users.');
+        return;
+      }
+      setUsers(payload.users || []);
+      setStatus('ready');
+    } catch {
+      setStatus('error');
+      setError('Could not reach user management service.');
+    }
+  }, [project.key]);
+
+  useEffect(() => {
+    loadUsers();
+  }, [loadUsers]);
+
+  const addUser = async (event) => {
+    event.preventDefault();
+    const name = newUser.name.trim();
+    const email = newUser.email.trim();
+    if (!name || !email || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, email, role: newUser.role })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        setError(payload?.error?.message || 'Could not add user.');
+        setBusy(false);
+        return;
+      }
+      setUsers(payload.users || []);
+      setNewUser({ name: '', email: '', role: 'Developer' });
+      setAdding(false);
+    } catch {
+      setError('Could not reach the user service.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const removeUser = async (userEmail) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(
+        `/api/issueboard/projects/${encodeURIComponent(project.key)}/users?userEmail=${encodeURIComponent(userEmail)}`,
+        { method: 'DELETE' }
+      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) {
+        setError(payload?.error?.message || 'Could not remove user.');
+        setBusy(false);
+        return;
+      }
+      setUsers(payload.users || []);
+    } catch {
+      setError('Could not reach the user service.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <PanelHeading
+        title='Project users & team'
+        description='Team members and collaborators assigned to this project. These users automatically populate the assignee picker on issues.'
+        action={adding ? 'Close form' : '+ Add user'}
+        onAction={() => setAdding((open) => !open)}
+      />
+      {status === 'loading' && <p className='text-sm text-slate-500'>Loading team members…</p>}
+      {status === 'error' && <p className='text-sm font-semibold text-rose-600 dark:text-rose-300'>{error}</p>}
+      {status === 'ready' && (
+        <div className='space-y-4'>
+          {adding && (
+            <form
+              onSubmit={addUser}
+              className='rounded-xl border border-emerald-500/30 bg-emerald-50/50 p-4 dark:border-emerald-500/20 dark:bg-emerald-950/20'
+            >
+              <h4 className='mb-3 text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300'>
+                Add new team member
+              </h4>
+              <div className='grid gap-3 sm:grid-cols-3'>
+                <div>
+                  <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300'>Full name</label>
+                  <input
+                    autoFocus
+                    required
+                    value={newUser.name}
+                    onChange={(e) => setNewUser((prev) => ({ ...prev, name: e.target.value }))}
+                    placeholder='e.g. Alex Morgan'
+                    className='mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-900'
+                  />
+                </div>
+                <div>
+                  <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300'>
+                    Email address
+                  </label>
+                  <input
+                    required
+                    type='email'
+                    value={newUser.email}
+                    onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value }))}
+                    placeholder='alex@example.com'
+                    className='mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-900'
+                  />
+                </div>
+                <div>
+                  <label className='block text-xs font-semibold text-slate-700 dark:text-slate-300'>Project role</label>
+                  <select
+                    value={newUser.role}
+                    onChange={(e) => setNewUser((prev) => ({ ...prev, role: e.target.value }))}
+                    className='mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs outline-none focus:border-emerald-600 dark:border-slate-700 dark:bg-slate-900'
+                  >
+                    {[
+                      'Lead Developer',
+                      'Developer',
+                      'Designer',
+                      'Product Manager',
+                      'QA Engineer',
+                      'Admin',
+                      'Contributor'
+                    ].map((role) => (
+                      <option key={role} value={role}>
+                        {role}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className='mt-3 flex items-center justify-end gap-2'>
+                <button
+                  type='button'
+                  onClick={() => setAdding(false)}
+                  className='rounded-lg px-3 py-1.5 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+                >
+                  Cancel
+                </button>
+                <button
+                  type='submit'
+                  disabled={busy || !newUser.name.trim() || !newUser.email.trim()}
+                  className='button text-xs font-bold disabled:opacity-60'
+                >
+                  {busy ? 'Adding…' : 'Add user'}
+                </button>
+              </div>
+            </form>
+          )}
+
+          <div className='divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900'>
+            {users.length === 0 ? (
+              <p className='p-4 text-xs text-slate-500'>No users added to this project yet.</p>
+            ) : (
+              users.map((user) => {
+                const initials = user.name
+                  ? user.name
+                      .split(' ')
+                      .filter(Boolean)
+                      .map((n) => n[0])
+                      .slice(0, 2)
+                      .join('')
+                      .toUpperCase()
+                  : 'U';
+                return (
+                  <div
+                    key={user.email}
+                    className='flex items-center justify-between p-3 transition hover:bg-slate-50/50 dark:hover:bg-slate-800/40'
+                  >
+                    <div className='flex items-center gap-3'>
+                      <div className='grid size-8 place-items-center rounded-full bg-gradient-to-br from-emerald-600 to-teal-700 text-xs font-bold text-white shadow-sm'>
+                        {initials}
+                      </div>
+                      <div>
+                        <div className='flex items-center gap-2'>
+                          <strong className='text-xs font-semibold text-slate-900 dark:text-slate-100'>
+                            {user.name}
+                          </strong>
+                          <span className='inline-flex h-5 items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 text-[10px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+                            {user.role}
+                          </span>
+                        </div>
+                        <p className='font-mono text-[11px] text-slate-500 dark:text-slate-400'>{user.email}</p>
+                      </div>
+                    </div>
+                    <button
+                      type='button'
+                      onClick={() => removeUser(user.email)}
+                      disabled={busy}
+                      aria-label={`Remove ${user.name} from project`}
+                      className='rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:hover:bg-rose-950/50 dark:hover:text-rose-400'
+                    >
+                      <FiTrash2 className='size-3.5' />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+          {error && <p className='text-xs font-semibold text-rose-600 dark:text-rose-400'>{error}</p>}
+        </div>
+      )}
+    </>
+  );
+};
+
+const SettingsPanel = ({
+  section,
+  project,
+  form,
+  onFieldChange,
+  saveError,
+  archiveState,
+  onArchive,
+  onCancelArchive
+}) => {
+  if (section === 'Details')
+    return <DetailsPanel project={project} form={form} onFieldChange={onFieldChange} saveError={saveError} />;
+  if (section === 'Users') return <UsersPanel project={project} />;
+  if (section === 'Workflow') return <WorkflowPanel project={project} />;
   if (section === 'Issue types')
     return (
       <>
@@ -196,25 +921,7 @@ const SettingsPanel = ({ section }) => {
         />
       </>
     );
-  if (section === 'Labels')
-    return (
-      <>
-        <PanelHeading
-          title='Labels'
-          description='Reusable categories. API-supplied unknown labels are created automatically.'
-          action='Create label'
-        />
-        <SimpleRows
-          action='Edit'
-          rows={[
-            { name: 'bug', detail: 'Defect or regression', color: 'bg-rose-500' },
-            { name: 'enhancement', detail: 'Product improvement', color: 'bg-indigo-500' },
-            { name: 'security', detail: 'Security-related work', color: 'bg-amber-500' },
-            { name: 'documentation', detail: 'Content and guides', color: 'bg-teal-500' }
-          ]}
-        />
-      </>
-    );
+  if (section === 'Labels') return <LabelsPanel project={project} />;
   if (section === 'Access')
     return (
       <>
@@ -240,32 +947,114 @@ const SettingsPanel = ({ section }) => {
     <>
       <PanelHeading
         title='Danger zone'
-        description='Irreversible project operations are isolated from ordinary settings.'
+        description='Archiving hides the project from the workspace and prevents new work while preserving issues and audit history.'
       />
       <div className='rounded-xl border border-rose-200 p-4 dark:border-rose-900'>
         <strong className='text-sm text-rose-700 dark:text-rose-300'>Archive this project</strong>
         <p className='mt-1 text-sm text-slate-500'>
-          Hide the project and prevent new work while preserving issues and audit history.
+          Hide {project.name} and prevent new work while preserving issues and audit history.
         </p>
-        <button
-          type='button'
-          className='mt-4 rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950'
-        >
-          Archive project
-        </button>
+        {archiveState.error && (
+          <p className='mt-2 text-xs font-semibold text-rose-600 dark:text-rose-300'>{archiveState.error}</p>
+        )}
+        {archiveState.confirming ? (
+          <div className='mt-4 flex flex-wrap items-center gap-2'>
+            <span className='text-xs font-semibold text-rose-700 dark:text-rose-300'>Archive {project.name}?</span>
+            <button
+              type='button'
+              onClick={onArchive}
+              disabled={archiveState.busy}
+              className='rounded-lg bg-rose-700 px-3 py-2 text-xs font-bold text-white hover:bg-rose-800 disabled:cursor-wait disabled:opacity-60'
+            >
+              {archiveState.busy ? 'Archiving…' : 'Yes, archive it'}
+            </button>
+            <button
+              type='button'
+              onClick={onCancelArchive}
+              disabled={archiveState.busy}
+              className='rounded-lg px-3 py-2 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type='button'
+            onClick={onArchive}
+            className='mt-4 rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950'
+          >
+            Archive project
+          </button>
+        )}
       </div>
     </>
   );
 };
 
-export const ProjectSettingsView = () => {
+export const ProjectSettingsView = ({ project, onProjectUpdated, onProjectArchived }) => {
   const [section, setSection] = useState('Details');
+  const [form, setForm] = useState({
+    name: project.name,
+    description: project.description || '',
+    defaultIssueType: project.defaultIssueType,
+    defaultPriority: project.defaultPriority
+  });
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [archiveState, setArchiveState] = useState({ confirming: false, busy: false, error: null });
+
+  const onFieldChange = (field, value) => setForm((current) => ({ ...current, [field]: value }));
+
+  const saveDetails = async () => {
+    setSaving(true);
+    setSaveError(null);
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(form)
+    });
+    const payload = await response.json().catch(() => null);
+    setSaving(false);
+    if (!response.ok || !payload?.ok) {
+      setSaveError(payload?.error?.message || 'Could not save project settings.');
+      return;
+    }
+    onProjectUpdated?.(payload.project);
+  };
+
+  const onArchive = async () => {
+    if (!archiveState.confirming) {
+      setArchiveState({ confirming: true, busy: false, error: null });
+      return;
+    }
+    setArchiveState((current) => ({ ...current, busy: true, error: null }));
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/archive`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ archived: true })
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      setArchiveState({
+        confirming: true,
+        busy: false,
+        error: payload?.error?.message || 'Could not archive the project.'
+      });
+      return;
+    }
+    setArchiveState({ confirming: false, busy: false, error: null });
+    onProjectArchived?.();
+  };
+  const onCancelArchive = () => setArchiveState({ confirming: false, busy: false, error: null });
+
   return (
     <section>
       <PageIntro
         title='Project settings'
-        description='Configure Portfolio Website without weakening shared security rules.'
-        action='Save settings'
+        description={`Configure ${project.name} without weakening shared security rules.`}
+        action={section === 'Details' ? (saving ? 'Saving…' : 'Save settings') : undefined}
+        onAction={saveDetails}
+        actionDisabled={saving}
         icon={FiSave}
       />
       <div className='grid gap-4 lg:grid-cols-[13rem_minmax(0,1fr)]'>
@@ -285,7 +1074,16 @@ export const ProjectSettingsView = () => {
           ))}
         </nav>
         <article className={`${surface} min-w-0 p-5 md:p-6`}>
-          <SettingsPanel section={section} />
+          <SettingsPanel
+            section={section}
+            project={project}
+            form={form}
+            onFieldChange={onFieldChange}
+            saveError={saveError}
+            archiveState={archiveState}
+            onArchive={onArchive}
+            onCancelArchive={onCancelArchive}
+          />
         </article>
       </div>
     </section>
@@ -476,10 +1274,10 @@ export const IntegrationsHealthView = () => {
           <IntegrationCard
             icon={FiCode}
             name='Issue API'
-            description='Create issues directly from approved services and automation'
-            status='Planned'
-            statusTone='blue'
-            action='View specification'
+            description='Create issues directly from approved services, CLI, scripts, and mobile apps'
+            status='Ready'
+            statusTone='green'
+            action='Active'
           >
             <div className='grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(20rem,.85fr)]'>
               <div>
@@ -488,29 +1286,34 @@ export const IntegrationsHealthView = () => {
                   <span>/api/issues</span>
                 </div>
                 <p className='mt-3 text-xs leading-5 text-slate-500'>
-                  Server-to-server requests will require a scoped credential, idempotency key, JSON content type, and
-                  project authorization. Credentials will never be exposed in browser code.
+                  Server-to-server and client requests require scoped authentication via Bearer token or X-API-Key
+                  header. Supports full CORS for React Native and desktop clients.
                 </p>
                 <div className='mt-4 grid gap-2 sm:grid-cols-2'>
-                  <HealthRow label='Authentication' value='Bearer API key' />
-                  <HealthRow label='Idempotency' value='Required header' />
-                  <HealthRow label='Request format' value='application/json' />
-                  <HealthRow label='Attachment bytes' value='Not accepted' />
+                  <HealthRow label='Authentication' value='Bearer API key' healthy />
+                  <HealthRow label='CORS' value='Enabled (*)' healthy />
+                  <HealthRow label='Request format' value='JSON & multipart' healthy />
+                  <HealthRow label='Attachments' value='Images & files (10MB)' healthy />
                 </div>
               </div>
               <div>
                 <h4 className='text-xs font-bold uppercase tracking-wide text-slate-500'>Request parameters</h4>
                 <div className='mt-2 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800'>
                   {[
-                    ['projectKey', 'string', 'Required', 'Target project key'],
-                    ['title', 'string', 'Required', 'Issue title'],
-                    ['issueType', 'string', 'Required', 'Task, story, bug, or epic'],
-                    ['description', 'markdown', 'Optional', 'Description and checklist'],
-                    ['priority', 'string', 'Optional', 'Defaults to project setting'],
-                    ['labels', 'string[]', 'Optional', 'Unknown labels are created'],
-                    ['sprintId', 'uuid', 'Optional', 'Target sprint'],
-                    ['parentIssueKey', 'string', 'Optional', 'Parent for a subtask'],
-                    ['relationships', 'object[]', 'Optional', 'Links, blocks, or blocked by']
+                    ['projectKey', 'string', 'Required', 'Target project key (e.g. "PORT")'],
+                    ['title', 'string', 'Required', 'Issue title (min 3 chars)'],
+                    ['issueType', 'string', 'Optional', 'task, story, bug, epic, subtask'],
+                    ['description', 'markdown', 'Optional', 'Description with markdown'],
+                    ['priority', 'string', 'Optional', 'highest, high, medium, low, lowest'],
+                    ['assignee', 'string', 'Optional', 'Assignee name or email'],
+                    ['storyPoints', 'number', 'Optional', 'Estimate points'],
+                    ['dueAt', 'datetime', 'Optional', 'Due date ISO string'],
+                    ['parentIssueKey', 'string', 'Optional', 'Parent issue key (e.g. "PORT-12")'],
+                    ['sprint', 'string', 'Optional', '"active" or target sprint ID'],
+                    ['status', 'string', 'Optional', 'Status name (e.g. "To do")'],
+                    ['labels', 'string[]', 'Optional', 'Auto-created if new'],
+                    ['checklist', 'string[]', 'Optional', 'Checklist items'],
+                    ['attachments', 'object[] / file', 'Optional', 'Base64 array or multipart files']
                   ].map(([name, type, requirement, detail]) => (
                     <div
                       key={name}
@@ -531,8 +1334,8 @@ export const IntegrationsHealthView = () => {
                 </div>
                 <p className='mt-3 flex gap-2 text-xs leading-5 text-slate-500'>
                   <FiLock className='mt-0.5 shrink-0' />
-                  Images will use the existing signed direct-upload authorization and finalize flow; image bodies will
-                  not pass through this API or Vercel functions.
+                  Files and images are validated via Sharp, encrypted, and stored in private storage (up to 5MB for
+                  images, 10MB for files).
                 </p>
               </div>
             </div>
