@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FiPlus, FiSearch } from 'react-icons/fi';
+import MobileArticleLibrary from './MobileArticleLibrary';
 import StudioDialog from './StudioDialog';
 import { clearAllLocalHistory, clearLocalHistory, historyKey } from '@utils/articleHistory';
 import styles from './ArticleStudio.module.css';
@@ -25,11 +26,12 @@ const sortValue = (article, sort) => {
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-export default function ArticleLibraryPage({ adminEmail }) {
+export default function ArticleLibraryPage({ mobile, adminEmail }) {
   const router = useRouter();
   const [articles, setArticles] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [loadError, setLoadError] = useState(null);
+  const [attempt, retry] = React.useReducer((n) => n + 1, 0);
   const [selected, setSelected] = useState(() => new Set());
   const [sort, setSort] = useState('updated');
   const [direction, setDirection] = useState(-1);
@@ -68,21 +70,24 @@ export default function ArticleLibraryPage({ adminEmail }) {
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
     const controller = new AbortController();
     fetch('/api/admin/articles', { signal: controller.signal })
       .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
         const result = await response.json();
-        if (!response.ok) throw new Error(result.message || 'Could not load your articles.');
+
         setArticles(result.articles || []);
       })
       .catch((error) => {
-        if (error.name !== 'AbortError') setLoadError(error.message);
+        if (!controller.signal.aborted) setLoadError(error.message === '401' ? 'auth' : 'load');
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     const onKey = (event) => {
@@ -120,7 +125,7 @@ export default function ArticleLibraryPage({ adminEmail }) {
   const selectAllRef = useRef(null);
   useEffect(() => {
     if (selectAllRef.current) selectAllRef.current.indeterminate = someVisibleSelected && !allVisibleSelected;
-  }, [someVisibleSelected, allVisibleSelected]);
+  }, [someVisibleSelected, allVisibleSelected, mobile]);
 
   const toggleSort = (column) => {
     setDirection(sort === column ? -direction : 1);
@@ -250,253 +255,311 @@ export default function ArticleLibraryPage({ adminEmail }) {
 
   const ariaSort = (column) => (sort === column ? (direction === 1 ? 'ascending' : 'descending') : 'none');
 
-  return (
-    <main className={styles.studio} aria-label='Article library'>
-      <header className={styles.header}>
-        <div className={styles.brand}>
-          <Link href='/admin/articles' className={styles.brand}>
-            <span className={styles.brandMark}>s</span>
-            <span>Article Studio</span>
+  const failure = loadError && (
+    <div className={styles.emptyState} role='alert'>
+      {loadError === 'auth' ? (
+        <>
+          Your session expired.
+          <br />
+          <Link className={styles.primary} href='/admin/login'>
+            Sign in again
           </Link>
-          <span className={styles.mutedText}>Your publishing workspace</span>
-        </div>
-        <Link className={styles.primary} href='/admin/articles/new'>
-          <FiPlus />
-          New article
-        </Link>
-      </header>
+        </>
+      ) : (
+        <>
+          We couldn’t load your articles.
+          <br />
+          <button className={styles.button} onClick={retry}>
+            Retry
+          </button>
+        </>
+      )}
+    </div>
+  );
+  const clearFilters = () => setFilters({ status: 'all', q: '', category: 'all' });
+  return (
+    <div className={styles.studio} aria-label='Article library'>
+      {mobile ? (
+        <MobileArticleLibrary
+          {...{
+            articles,
+            visible,
+            loading,
+            failure,
+            searchRef,
+            query,
+            status,
+            category,
+            categories,
+            setFilters,
+            clearFilters,
+            sort,
+            direction,
+            selected,
+            setSelected,
+            toggleSelected,
+            openRename,
+            formatUpdated,
+            publishedCount
+          }}
+          onSort={(key, order) => {
+            setSort(key);
+            setDirection(order);
+          }}
+          onDraft={() => setDialog('draft')}
+          canMove={selectedPublished.length > 0}
+          onHistory={openHistoryDialog}
+        />
+      ) : (
+        <>
+          <header className={styles.header}>
+            <div className={styles.brand}>
+              <Link href='/admin/articles' className={styles.brand}>
+                <span className={styles.brandMark}>s</span>
+                <span>Article Studio</span>
+              </Link>
+              <span className={styles.mutedText}>Your publishing workspace</span>
+            </div>
+            <Link className={styles.primary} href='/admin/articles/new'>
+              <FiPlus />
+              New article
+            </Link>
+          </header>
 
-      <div className={styles.pageShell}>
-        <div className={styles.pageHeading}>
-          <div>
-            <span className={styles.eyebrow}>THE LIBRARY</span>
-            <h1>Ideas in good company.</h1>
-            <p>Pick up where you left off, or make room for something new.</p>
-          </div>
-          <div className={styles.stats}>
-            <div>
-              <strong>{articles.length}</strong>
-              <span>Articles</span>
-            </div>
-            <div>
-              <strong>{publishedCount}</strong>
-              <span>Published</span>
-            </div>
-            <div>
-              <strong>{articles.length - publishedCount}</strong>
-              <span>In progress</span>
-            </div>
-          </div>
-        </div>
-
-        <section className={styles.panel} aria-label='Article library'>
-          <div className={styles.libraryToolbar}>
-            <div className={styles.segmented} role='group' aria-label='Article status'>
-              {STATUS_FILTERS.map(([value, label]) => (
-                <button
-                  key={value}
-                  type='button'
-                  className={status === value ? styles.selected : ''}
-                  aria-pressed={status === value}
-                  onClick={() => setFilters({ status: value })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className={styles.row}>
-              <div className={styles.search}>
-                <FiSearch aria-hidden='true' />
-                <input
-                  ref={searchRef}
-                  aria-label='Search articles'
-                  placeholder='Find an article…'
-                  value={query}
-                  onChange={(event) => setFilters({ q: event.target.value })}
-                />
-                <kbd className={styles.kbd}>/</kbd>
+          <div className={styles.pageShell}>
+            <div className={styles.pageHeading}>
+              <div>
+                <span className={styles.eyebrow}>THE LIBRARY</span>
+                <h1>Ideas in good company.</h1>
+                <p>Pick up where you left off, or make room for something new.</p>
               </div>
-              <select
-                className={styles.select}
-                aria-label='Filter category'
-                value={category}
-                onChange={(event) => setFilters({ category: event.target.value })}
-              >
-                <option value='all'>All categories</option>
-                {categories.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              {!loading && !loadError && (
+                <div className={styles.stats}>
+                  <div>
+                    <strong>{articles.length}</strong>
+                    <span>Articles</span>
+                  </div>
+                  <div>
+                    <strong>{publishedCount}</strong>
+                    <span>Published</span>
+                  </div>
+                  <div>
+                    <strong>{articles.length - publishedCount}</strong>
+                    <span>In progress</span>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
 
-          {selected.size > 0 && (
-            <div className={styles.bulkBar}>
-              <strong>{selected.size}</strong>
-              <span className={styles.mutedText}>selected</span>
-              <span className={styles.bulkSpacer} />
-              <button type='button' className={styles.button} onClick={() => setDialog('draft')}>
-                Move to draft
-              </button>
-              <button type='button' className={styles.button} onClick={() => openHistoryDialog('history')}>
-                Clear version history
-              </button>
-              <button type='button' className={styles.button} onClick={() => setSelected(new Set())}>
-                Clear selection
-              </button>
-            </div>
-          )}
-
-          <div className={styles.tableWrap}>
-            <table className={styles.articleTable}>
-              <thead>
-                <tr>
-                  <th>
+            <section className={styles.panel} aria-label='Article library'>
+              <div className={styles.libraryToolbar}>
+                <div className={styles.segmented} role='group' aria-label='Article status'>
+                  {STATUS_FILTERS.map(([value, label]) => (
+                    <button
+                      key={value}
+                      type='button'
+                      className={status === value ? styles.selected : ''}
+                      aria-pressed={status === value}
+                      onClick={() => setFilters({ status: value })}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className={styles.row}>
+                  <div className={styles.search}>
+                    <FiSearch aria-hidden='true' />
                     <input
-                      ref={selectAllRef}
-                      type='checkbox'
-                      aria-label='Select all visible articles'
-                      checked={allVisibleSelected}
-                      onChange={(event) =>
-                        setSelected((current) => {
-                          const next = new Set(current);
-                          visible.forEach((article) =>
-                            event.target.checked ? next.add(article.id) : next.delete(article.id)
-                          );
-                          return next;
-                        })
-                      }
+                      ref={searchRef}
+                      aria-label='Search articles'
+                      placeholder='Find an article…'
+                      value={query}
+                      onChange={(event) => setFilters({ q: event.target.value })}
                     />
-                  </th>
-                  <th aria-sort={ariaSort('title')}>
-                    <button type='button' onClick={() => toggleSort('title')}>
-                      Article ↕
-                    </button>
-                  </th>
-                  <th aria-sort={ariaSort('status')}>
-                    <button type='button' onClick={() => toggleSort('status')}>
-                      Status ↕
-                    </button>
-                  </th>
-                  <th aria-sort={ariaSort('category')}>
-                    <button type='button' onClick={() => toggleSort('category')}>
-                      Category ↕
-                    </button>
-                  </th>
-                  <th aria-sort={ariaSort('updated')}>
-                    <button type='button' onClick={() => toggleSort('updated')}>
-                      Updated {sort === 'updated' ? (direction === 1 ? '↑' : '↓') : '↕'}
-                    </button>
-                  </th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map((article) => (
-                  <tr key={article.id} className={selected.has(article.id) ? styles.rowSelected : ''}>
-                    <td>
-                      <input
-                        type='checkbox'
-                        aria-label={`Select ${article.title}`}
-                        checked={selected.has(article.id)}
-                        onChange={(event) => toggleSelected(article.id, event.target.checked)}
-                      />
-                    </td>
-                    <td>
-                      <button
-                        type='button'
-                        className={styles.articleName}
-                        title='Rename article'
-                        onClick={() => openRename(article)}
-                      >
-                        {article.title || 'Untitled'}
-                      </button>
-                    </td>
-                    <td>
-                      <span className={`${styles.badge} ${article.published ? '' : styles.badgeDraft}`}>
-                        <span className={styles.dot} />
-                        {article.published ? 'Published' : 'Draft'}
-                      </span>
-                    </td>
-                    <td className={styles.mutedText}>{article.category || '—'}</td>
-                    <td className={styles.mutedText}>{formatUpdated(article.updatedDate)}</td>
-                    <td>
-                      <div className={styles.tableActions}>
-                        <Link
-                          className={`${styles.button} ${styles.ghost}`}
-                          href={{ pathname: '/admin/articles/new', query: { id: article.id } }}
-                        >
-                          Edit
-                        </Link>
-                        <button
-                          type='button'
-                          className={`${styles.button} ${styles.ghost}`}
-                          aria-label={`Rename ${article.title}`}
-                          onClick={() => openRename(article)}
-                        >
-                          Rename
+                    <kbd className={styles.kbd}>/</kbd>
+                  </div>
+                  <select
+                    className={styles.select}
+                    aria-label='Filter category'
+                    value={category}
+                    onChange={(event) => setFilters({ category: event.target.value })}
+                  >
+                    <option value='all'>All categories</option>
+                    {categories.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {selected.size > 0 && (
+                <div className={styles.bulkBar}>
+                  <strong>{selected.size}</strong>
+                  <span className={styles.mutedText}>selected</span>
+                  <span className={styles.bulkSpacer} />
+                  <button type='button' className={styles.button} onClick={() => setDialog('draft')}>
+                    Move to draft
+                  </button>
+                  <button type='button' className={styles.button} onClick={() => openHistoryDialog('history')}>
+                    Clear version history
+                  </button>
+                  <button type='button' className={styles.button} onClick={() => setSelected(new Set())}>
+                    Clear selection
+                  </button>
+                </div>
+              )}
+
+              <div className={styles.tableWrap}>
+                <table className={styles.articleTable}>
+                  <thead>
+                    <tr>
+                      <th>
+                        <input
+                          ref={selectAllRef}
+                          type='checkbox'
+                          aria-label='Select all visible articles'
+                          checked={allVisibleSelected}
+                          onChange={(event) =>
+                            setSelected((current) => {
+                              const next = new Set(current);
+                              visible.forEach((article) =>
+                                event.target.checked ? next.add(article.id) : next.delete(article.id)
+                              );
+                              return next;
+                            })
+                          }
+                        />
+                      </th>
+                      <th aria-sort={ariaSort('title')}>
+                        <button type='button' onClick={() => toggleSort('title')}>
+                          Article ↕
                         </button>
-                        <Link
-                          className={`${styles.button} ${styles.ghost}`}
-                          href={{ pathname: '/admin/articles/recovery', query: { id: article.id } }}
-                        >
-                          History
-                        </Link>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </th>
+                      <th aria-sort={ariaSort('status')}>
+                        <button type='button' onClick={() => toggleSort('status')}>
+                          Status ↕
+                        </button>
+                      </th>
+                      <th aria-sort={ariaSort('category')}>
+                        <button type='button' onClick={() => toggleSort('category')}>
+                          Category ↕
+                        </button>
+                      </th>
+                      <th aria-sort={ariaSort('updated')}>
+                        <button type='button' onClick={() => toggleSort('updated')}>
+                          Updated {sort === 'updated' ? (direction === 1 ? '↑' : '↓') : '↕'}
+                        </button>
+                      </th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((article) => (
+                      <tr key={article.id} className={selected.has(article.id) ? styles.rowSelected : ''}>
+                        <td>
+                          <input
+                            type='checkbox'
+                            aria-label={`Select ${article.title}`}
+                            checked={selected.has(article.id)}
+                            onChange={(event) => toggleSelected(article.id, event.target.checked)}
+                          />
+                        </td>
+                        <td>
+                          <button
+                            type='button'
+                            className={styles.articleName}
+                            title='Rename article'
+                            onClick={() => openRename(article)}
+                          >
+                            {article.title || 'Untitled'}
+                          </button>
+                        </td>
+                        <td>
+                          <span className={`${styles.badge} ${article.published ? '' : styles.badgeDraft}`}>
+                            <span className={styles.dot} />
+                            {article.published ? 'Published' : 'Draft'}
+                          </span>
+                        </td>
+                        <td className={styles.mutedText}>{article.category || '—'}</td>
+                        <td className={styles.mutedText}>{formatUpdated(article.updatedDate)}</td>
+                        <td>
+                          <div className={styles.tableActions}>
+                            <Link
+                              className={`${styles.button} ${styles.ghost}`}
+                              href={{ pathname: '/admin/articles/new', query: { id: article.id } }}
+                              aria-label={`Edit · ${article.title}`}
+                            >
+                              Edit
+                            </Link>
+                            <button
+                              type='button'
+                              className={`${styles.button} ${styles.ghost}`}
+                              aria-label={`Rename ${article.title}`}
+                              onClick={() => openRename(article)}
+                            >
+                              Rename
+                            </button>
+                            <Link
+                              className={`${styles.button} ${styles.ghost}`}
+                              href={{ pathname: '/admin/articles/recovery', query: { id: article.id } }}
+                              aria-label={`History · ${article.title}`}
+                            >
+                              History
+                            </Link>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
 
-          {loading && <div className={styles.emptyState}>Loading your articles…</div>}
-          {!loading && loadError && (
-            <div className={styles.emptyState} role='alert'>
-              {loadError}
+              {loading && <div className={styles.emptyState}>Loading your articles…</div>}
+              {failure}
+              {!loading && !loadError && visible.length === 0 && (
+                <div className={styles.emptyState}>
+                  No articles match your filters.
+                  <br />
+                  <button
+                    type='button'
+                    className={styles.linkButton}
+                    onClick={() => setFilters({ status: 'all', q: '', category: 'all' })}
+                  >
+                    Clear filters
+                  </button>
+                </div>
+              )}
+
+              {!loading && !loadError && (
+                <footer className={styles.libraryBottom}>
+                  <span>
+                    {visible.length} of {articles.length} articles
+                  </span>
+                  <span>
+                    Synced from Notion ·{' '}
+                    <button type='button' className={styles.linkButton} onClick={() => openHistoryDialog('historyAll')}>
+                      Clear all version history
+                    </button>
+                  </span>
+                </footer>
+              )}
+            </section>
+
+            <div className={styles.overviewRow}>
+              <div className={styles.overviewCard}>
+                <span>FOCUS ON THE NEXT STEP</span>
+                <strong>Write → Review → Publish</strong>
+              </div>
+              <div className={styles.overviewCard}>
+                <span>FIND YOUR WAY BACK</span>
+                <strong>Filters stay in the URL</strong>
+              </div>
             </div>
-          )}
-          {!loading && !loadError && visible.length === 0 && (
-            <div className={styles.emptyState}>
-              No articles match your filters.
-              <br />
-              <button
-                type='button'
-                className={styles.linkButton}
-                onClick={() => setFilters({ status: 'all', q: '', category: 'all' })}
-              >
-                Clear filters
-              </button>
-            </div>
-          )}
-
-          <footer className={styles.libraryBottom}>
-            <span>
-              {visible.length} of {articles.length} articles
-            </span>
-            <span>
-              Synced from Notion ·{' '}
-              <button type='button' className={styles.linkButton} onClick={() => openHistoryDialog('historyAll')}>
-                Clear all version history
-              </button>
-            </span>
-          </footer>
-        </section>
-
-        <div className={styles.overviewRow}>
-          <div className={styles.overviewCard}>
-            <span>FOCUS ON THE NEXT STEP</span>
-            <strong>Write → Review → Publish</strong>
           </div>
-          <div className={styles.overviewCard}>
-            <span>FIND YOUR WAY BACK</span>
-            <strong>Filters stay in the URL</strong>
-          </div>
-        </div>
-      </div>
-
+        </>
+      )}
       <StudioDialog
         open={renaming !== null}
         title='A better title'
@@ -600,6 +663,6 @@ export default function ArticleLibraryPage({ adminEmail }) {
           {toast}
         </div>
       )}
-    </main>
+    </div>
   );
 }
