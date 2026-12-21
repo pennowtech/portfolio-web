@@ -5,10 +5,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTheme } from 'next-themes';
 import { markdown as markdownLanguage } from '@codemirror/lang-markdown';
+import { syntaxTree } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { EditorView, keymap } from '@codemirror/view';
 import {
   FiArrowRight,
+  FiArrowLeft,
+  FiMoreHorizontal,
+  FiEye,
+  FiEdit3,
+  FiSave,
+  FiHelpCircle,
+  FiGrid,
+  FiBookOpen,
+  FiTrello,
   FiClock,
   FiDownload,
   FiFileText,
@@ -66,7 +76,7 @@ const formatShortcut = (marker) => (view) => {
   return true;
 };
 
-function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focusMode, onFocusModeChange }) {
+function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobile, focusMode, onFocusModeChange }) {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
   const draft = useArticleDraft({ articleId, adminEmail, defaultPublicationDate, router });
@@ -77,8 +87,14 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
   const activeRef = useRef(true);
   const createdIdRef = useRef('');
   const [viewMode, setViewMode] = useState('edit');
-  const [settingsOpen, setSettingsOpen] = useState(true);
-  const [mobile, setMobile] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(!mobile);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hasSelection, setHasSelection] = useState(false);
+  const [proseHelp, setProseHelp] = useState(true);
+  const studioRef = useRef(null);
+  const bodyRef = useRef(null);
+  const position = useRef(null);
+  const [invalidTarget, setInvalidTarget] = useState(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [showLineNumbers, setShowLineNumbers] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -104,15 +120,69 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
   }, []);
 
   useEffect(() => {
-    const query = window.matchMedia('(max-width: 850px)');
-    const change = () => {
-      setMobile(query.matches);
-      setSettingsOpen(!query.matches);
+    setSettingsOpen(!mobile);
+    setMenuOpen(false);
+    if (mobile) setViewMode((mode) => (mode === 'split' ? 'edit' : mode));
+  }, [mobile]);
+
+  // On Android the visual viewport shrinks independently of the layout viewport.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!mobile || !viewport) return;
+    const studio = studioRef.current;
+    const resize = () => {
+      if (viewport.scale !== 1) return;
+      studio.style.setProperty('--writing-height', viewport.height + 'px');
+      const view = editorRef.current;
+      if (view?.hasFocus)
+        view.dispatch({
+          effects: EditorView.scrollIntoView(view.state.selection.main.head, { y: 'nearest', yMargin: 24 })
+        });
     };
-    change();
-    query.addEventListener('change', change);
-    return () => query.removeEventListener('change', change);
-  }, []);
+    resize();
+    viewport.addEventListener('resize', resize);
+    return () => {
+      viewport.removeEventListener('resize', resize);
+      studio.style.removeProperty('--writing-height');
+    };
+  }, [mobile]);
+
+  const switchPhoneView = () => {
+    const body = bodyRef.current;
+    if (viewMode === 'edit') {
+      const top = body?.scrollTop || 0;
+      position.current = { top, progress: top / Math.max(1, (body?.scrollHeight || 0) - (body?.clientHeight || 0)) };
+      setViewMode('preview');
+    } else setViewMode('edit');
+  };
+
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!mobile || !body || !position.current) return;
+    const { top, progress } = position.current;
+    if (viewMode === 'edit') {
+      position.current = null;
+      const frame = requestAnimationFrame(() => {
+        body.scrollTop = top;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    // The preview renderer is lazy-loaded and has different line heights.
+    const restore = () => {
+      body.scrollTop = progress * (body.scrollHeight - body.clientHeight);
+    };
+    restore();
+    const observer = new ResizeObserver(restore);
+    observer.observe(body.firstElementChild);
+    const stop = () => observer.disconnect();
+    body.addEventListener('pointerdown', stop);
+    body.addEventListener('wheel', stop);
+    return () => {
+      stop();
+      body.removeEventListener('pointerdown', stop);
+      body.removeEventListener('wheel', stop);
+    };
+  }, [mobile, viewMode]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -179,13 +249,31 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
       markdownLanguage({ codeLanguages: languages }),
       articleSlashCommands,
       EditorView.lineWrapping,
-      EditorView.contentAttributes.of({ 'aria-label': 'Article body', 'aria-describedby': 'article-body-help' }),
+      EditorView.updateListener.of(({ state, selectionSet, docChanged }) => {
+        if (mobile && (selectionSet || docChanged)) setHasSelection(!state.selection.main.empty);
+      }),
+      EditorView.contentAttributes.of((view) => {
+        const attrs = { 'aria-label': 'Article body', 'aria-describedby': 'article-body-help' };
+        if (!mobile || !proseHelp) return attrs;
+        // Don't let the phone keyboard rewrite code or capitalize identifiers.
+        const cursor = view.state.selection.main.head;
+        for (let node = syntaxTree(view.state).resolve(cursor, -1); node; node = node.parent) {
+          if (['FencedCode', 'CodeBlock', 'InlineCode', 'HTMLBlock'].includes(node.name)) return attrs;
+        }
+        return {
+          ...attrs,
+          spellcheck: 'true',
+          autocorrect: 'on',
+          autocapitalize: 'sentences',
+          writingsuggestions: 'true'
+        };
+      }),
       keymap.of([
         { key: 'Mod-b', run: formatShortcut('**') },
         { key: 'Mod-i', run: formatShortcut('*') }
       ])
     ],
-    []
+    [mobile, proseHelp]
   );
 
   const update = (name, value) => {
@@ -194,7 +282,12 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
       [name]: value,
       ...(name === 'title' && !slugEdited ? { slug: articleSlug(value) } : {})
     }));
-    setErrors((current) => ({ ...current, [name]: undefined }));
+    setErrors((current) => ({
+      ...current,
+      [name]: undefined,
+      ...(name === 'title' && !slugEdited ? { slug: undefined } : {})
+    }));
+    if (message?.validation) setMessage(null);
   };
 
   const wordCount = useMemo(() => {
@@ -208,22 +301,41 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
   const previewMarkdown = `${form.markdown}${form.coverCredit ? `\n\n---\n\n<small>Cover photo by [${form.coverCredit.photographer}](${form.coverCredit.profileUrl}) on [${form.coverCredit.provider}](${form.coverCredit.providerUrl}).</small>` : ''}`;
 
   const showErrors = (validationErrors) => {
+    position.current = null;
     setErrors(validationErrors);
     setViewMode('edit');
-    onFocusModeChange(false);
-    if (Object.keys(validationErrors).some((name) => !['title', 'markdown'].includes(name))) setSettingsOpen(true);
-    else
-      requestAnimationFrame(() => {
-        if (validationErrors.title) titleRef.current?.focus();
-        else editorRef.current?.focus();
-      });
+    if (!mobile) onFocusModeChange(false);
+    const target = ['title', 'markdown', 'coverUrl', 'description', 'category', 'tags', 'publicationDate', 'slug'].find(
+      (name) => validationErrors[name]
+    );
+    const metadata = target && !['title', 'markdown'].includes(target);
+    if (mobile || metadata) setSettingsOpen(Boolean(metadata));
+    setInvalidTarget(target);
   };
+
+  useEffect(() => {
+    if (!invalidTarget || submitting) return;
+    const frame = requestAnimationFrame(() => {
+      const field =
+        invalidTarget === 'markdown'
+          ? editorRef.current?.contentDOM
+          : document.getElementById('article-' + invalidTarget);
+      const target = field || studioRef.current?.querySelector('[aria-invalid="true"]');
+      target?.focus({ preventScroll: true });
+      const error = document.getElementById('error-' + invalidTarget);
+      (invalidTarget === 'markdown' && mobile ? error : target)?.scrollIntoView({ block: 'center' });
+      setInvalidTarget(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [invalidTarget, submitting, mobile]);
 
   const validate = (published) => {
     const result = validateArticle({ ...form, tags: articleTags(form.tags), published });
     if (Object.keys(result.errors).length) {
       showErrors(result.errors);
-      setMessage({ type: 'error', text: 'Check the highlighted fields before continuing.' });
+      setMessage(
+        mobile ? null : { type: 'error', validation: true, text: 'Check the highlighted fields before continuing.' }
+      );
       return false;
     }
     setErrors({});
@@ -334,6 +446,64 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
     update('markdown', placement === 'below' ? `${form.markdown.trimEnd()}\n\n${text}\n` : text);
   };
 
+  const toolbar = (
+    <fieldset
+      className={mobile ? styles.phoneTools : styles.settingsFields}
+      disabled={disabled}
+      hidden={viewMode === 'preview' || focusMode}
+    >
+      <legend className='sr-only'>Writing tools</legend>
+      <MarkdownToolbar
+        studio
+        mobile={mobile}
+        selectionAction={
+          mobile &&
+          hasSelection && (
+            <button
+              type='button'
+              onClick={() => {
+                const view = editorRef.current;
+                const { from, to } = view.state.selection.main;
+                if (from !== to) setRephraseTarget({ text: view.state.sliceDoc(from, to), from, to, whole: false });
+              }}
+            >
+              <LuSparkles />
+              Rephrase selection
+            </button>
+          )
+        }
+        getEditorView={getEditorView}
+        markdown={form.markdown}
+        onHelp={() => setHelpOpen(true)}
+        showLineNumbers={showLineNumbers}
+        onToggleLineNumbers={() => setShowLineNumbers((value) => !value)}
+        extraActions={
+          <>
+            <button type='button' onClick={() => setWriteOpen(true)}>
+              <LuSparkles />
+              Write article with AI
+            </button>
+            <button
+              type='button'
+              disabled={!form.markdown.trim()}
+              onClick={() => setRephraseTarget({ text: form.markdown, whole: true })}
+            >
+              <LuSparkles />
+              Rephrase article
+            </button>
+            <button type='button' onClick={() => setAIConfigOpen(true)}>
+              <FiSettings />
+              AI settings
+            </button>
+            <button type='button' onClick={downloadBackup}>
+              <FiDownload />
+              Download draft backup
+            </button>
+          </>
+        }
+      />
+    </fieldset>
+  );
   const inspector = (
     <ArticleInspector
       form={form}
@@ -355,101 +525,213 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
         <img className={styles.previewCover} src={form.coverUpload?.dataUrl || form.coverUrl} alt='Article cover' />
       ) : null}
       {form.description && <p className={styles.previewDescription}>{form.description}</p>}
-      <ArticlePreview mdxSource={previewMarkdown} />
+      {mobile && !form.markdown.trim() ? (
+        <p className={styles.hint}>Tap Write to add your first paragraph.</p>
+      ) : (
+        <ArticlePreview mdxSource={previewMarkdown} />
+      )}
     </div>
   );
 
   return (
     <section
       className={`${styles.studio} ${focusMode ? styles.focus : ''}`}
+      ref={studioRef}
       data-article-studio
       aria-label='Article Studio'
     >
-      <header className={styles.header}>
-        <div className={styles.brand}>
-          <span className={styles.brandMark}>s</span>
-          <span>Article Studio</span>
-          {!focusMode && (
-            <button className={styles.button} type='button' disabled={submitting} onClick={() => setLibraryOpen(true)}>
-              <FiFileText />
-              Articles
-            </button>
-          )}
-          {!focusMode && (
-            <Link className={styles.button} href='/admin/articles'>
-              <FiList />
-              Library
+      {mobile ? (
+        <>
+          <header className={styles.phoneHeader}>
+            <Link href='/admin/articles' aria-label='All articles'>
+              <FiArrowLeft />
             </Link>
-          )}
-          {!focusMode && (
-            <Link
-              className={styles.button}
-              href={{
-                pathname: '/admin/articles/recovery',
-                query: articleId ? { id: articleId } : {}
+            <span className={styles.saveStatus} role='status'>
+              {submitting ? 'Saving to Notion…' : draft.status}
+            </span>
+            <button type='button' disabled={!draft.ready} onClick={switchPhoneView}>
+              {viewMode === 'edit' ? (
+                <>
+                  <FiEye />
+                  Preview
+                </>
+              ) : (
+                <>
+                  <FiEdit3 />
+                  Write
+                </>
+              )}
+            </button>
+            <button
+              type='button'
+              aria-label='Article menu'
+              aria-haspopup='dialog'
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
+            >
+              <FiMoreHorizontal />
+            </button>
+          </header>
+          <StudioDialog open={menuOpen} title='Article menu' onClose={() => setMenuOpen(false)}>
+            <div
+              className={styles.phoneMenu}
+              onClick={(e) => {
+                if (e.target.closest('button,a')) setMenuOpen(false);
               }}
             >
-              <FiClock />
-              History
-            </Link>
-          )}
-        </div>
-        <div className={styles.headerActions}>
-          <span className={styles.saveStatus} role='status'>
-            {submitting ? 'Saving to Notion…' : draft.status}
-          </span>
-          <button
-            className={`${styles.button} ${focusMode ? styles.active : ''}`}
-            type='button'
-            aria-pressed={focusMode}
-            title='Focus mode (Escape to exit)'
-            onClick={() => onFocusModeChange(!focusMode)}
-          >
-            {focusMode ? <FiMinimize2 /> : <FiMaximize2 />}
-            {focusMode ? 'Exit focus' : 'Focus'}
-          </button>
-          <div className={styles.segmented} role='group' aria-label='Editor view'>
-            {[
-              ['edit', 'Write'],
-              ['split', 'Split'],
-              ['preview', 'Preview']
-            ].map(([mode, label]) => (
+              {!draft.published && (
+                <button type='button' disabled={disabled} onClick={() => save(false)}>
+                  <FiSave />
+                  Save draft to Notion
+                </button>
+              )}
               <button
+                className={styles.reviewAction}
                 type='button'
-                key={mode}
-                className={viewMode === mode ? styles.selected : ''}
-                aria-pressed={viewMode === mode}
-                onClick={() => {
-                  setViewMode(mode);
-                  if (mode === 'split') setSettingsOpen(false);
+                disabled={disabled}
+                onClick={() => requestPublish(true)}
+              >
+                <FiArrowRight />
+                {draft.published ? 'Review changes' : 'Review and publish'}
+              </button>
+              <button type='button' onClick={() => setSettingsOpen(true)}>
+                <FiSettings />
+                Article settings
+              </button>
+              <button type='button' onClick={downloadBackup} disabled={disabled}>
+                <FiDownload />
+                Download draft backup
+              </button>
+              <label>
+                <input type='checkbox' checked={proseHelp} onChange={(e) => setProseHelp(e.target.checked)} />
+                Spelling and capitalization
+              </label>
+              <button type='button' onClick={() => setHelpOpen(true)}>
+                <FiHelpCircle />
+                Markdown help
+              </button>
+              <button type='button' disabled={submitting} onClick={() => setLibraryOpen(true)}>
+                <FiFileText />
+                Open another article
+              </button>
+              <Link href='/admin/articles'>
+                <FiList />
+                All articles
+              </Link>
+              <Link href={{ pathname: '/admin/articles/recovery', query: articleId ? { id: articleId } : {} }}>
+                <FiClock />
+                Version history
+              </Link>
+              <details>
+                <summary>Admin navigation</summary>
+                <Link href='/admin'>
+                  <FiGrid />
+                  Dashboard
+                </Link>
+                <Link href='/admin/issues'>
+                  <FiTrello />
+                  Issue board
+                </Link>
+                <Link href='/admin/books'>
+                  <FiBookOpen />
+                  Bookshelf
+                </Link>
+              </details>
+            </div>
+          </StudioDialog>
+        </>
+      ) : (
+        <header className={styles.header}>
+          <div className={styles.brand}>
+            <span className={styles.brandMark}>s</span>
+            <span>Article Studio</span>
+            {!focusMode && (
+              <button
+                className={styles.button}
+                type='button'
+                disabled={submitting}
+                onClick={() => setLibraryOpen(true)}
+              >
+                <FiFileText />
+                Articles
+              </button>
+            )}
+            {!focusMode && (
+              <Link className={styles.button} href='/admin/articles'>
+                <FiList />
+                Library
+              </Link>
+            )}
+            {!focusMode && (
+              <Link
+                className={styles.button}
+                href={{
+                  pathname: '/admin/articles/recovery',
+                  query: articleId ? { id: articleId } : {}
                 }}
               >
-                {label}
-              </button>
-            ))}
+                <FiClock />
+                History
+              </Link>
+            )}
           </div>
-          {!focusMode && (
+          <div className={styles.headerActions}>
+            <span className={styles.saveStatus} role='status'>
+              {submitting ? 'Saving to Notion…' : draft.status}
+            </span>
             <button
-              className={`${styles.button} ${settingsOpen ? styles.active : ''}`}
+              className={`${styles.button} ${focusMode ? styles.active : ''}`}
               type='button'
-              aria-expanded={settingsOpen}
-              onClick={() => setSettingsOpen(!settingsOpen)}
+              aria-pressed={focusMode}
+              title='Focus mode (Escape to exit)'
+              onClick={() => onFocusModeChange(!focusMode)}
             >
-              <FiSettings />
-              Settings
+              {focusMode ? <FiMinimize2 /> : <FiMaximize2 />}
+              {focusMode ? 'Exit focus' : 'Focus'}
             </button>
-          )}
-          {!draft.published && (
-            <button className={styles.button} type='button' disabled={disabled} onClick={() => save(false)}>
-              Save draft
+            <div className={styles.segmented} role='group' aria-label='Editor view'>
+              {[
+                ['edit', 'Write'],
+                ['split', 'Split'],
+                ['preview', 'Preview']
+              ].map(([mode, label]) => (
+                <button
+                  type='button'
+                  key={mode}
+                  className={viewMode === mode ? styles.selected : ''}
+                  aria-pressed={viewMode === mode}
+                  onClick={() => {
+                    setViewMode(mode);
+                    if (mode === 'split') setSettingsOpen(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {!focusMode && (
+              <button
+                className={`${styles.button} ${settingsOpen ? styles.active : ''}`}
+                type='button'
+                aria-expanded={settingsOpen}
+                onClick={() => setSettingsOpen(!settingsOpen)}
+              >
+                <FiSettings />
+                Settings
+              </button>
+            )}
+            {!draft.published && (
+              <button className={styles.button} type='button' disabled={disabled} onClick={() => save(false)}>
+                Save draft
+              </button>
+            )}
+            <button className={styles.primary} type='button' disabled={disabled} onClick={() => requestPublish(true)}>
+              {draft.published ? 'Publish changes' : 'Publish'}
+              <FiArrowRight />
             </button>
-          )}
-          <button className={styles.primary} type='button' disabled={disabled} onClick={() => requestPublish(true)}>
-            {draft.published ? 'Publish changes' : 'Publish'}
-            <FiArrowRight />
-          </button>
-        </div>
-      </header>
+          </div>
+        </header>
+      )}
 
       {draft.recovery && (
         <div className={styles.notice} role='status'>
@@ -514,48 +796,13 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
           )}
         </div>
       ) : (
-        <div className={`${styles.body} ${settingsOpen && !focusMode && !mobile ? styles.withSettings : ''}`}>
+        <div
+          ref={bodyRef}
+          className={`${styles.body} ${settingsOpen && !focusMode && !mobile ? styles.withSettings : ''}`}
+        >
           <div className={styles.canvas}>
             <div className={`${styles.paper} ${viewMode === 'split' ? styles.splitPaper : ''}`}>
-              <fieldset
-                className={styles.settingsFields}
-                disabled={disabled}
-                hidden={viewMode === 'preview' || focusMode}
-              >
-                <legend className='sr-only'>Writing tools</legend>
-                <MarkdownToolbar
-                  studio
-                  getEditorView={getEditorView}
-                  markdown={form.markdown}
-                  onHelp={() => setHelpOpen(true)}
-                  showLineNumbers={showLineNumbers}
-                  onToggleLineNumbers={() => setShowLineNumbers((value) => !value)}
-                  extraActions={
-                    <>
-                      <button type='button' onClick={() => setWriteOpen(true)}>
-                        <LuSparkles />
-                        Write article with AI
-                      </button>
-                      <button
-                        type='button'
-                        disabled={!form.markdown.trim()}
-                        onClick={() => setRephraseTarget({ text: form.markdown, whole: true })}
-                      >
-                        <LuSparkles />
-                        Rephrase article
-                      </button>
-                      <button type='button' onClick={() => setAIConfigOpen(true)}>
-                        <FiSettings />
-                        AI settings
-                      </button>
-                      <button type='button' onClick={downloadBackup}>
-                        <FiDownload />
-                        Download draft backup
-                      </button>
-                    </>
-                  }
-                />
-              </fieldset>
+              {!mobile && toolbar}
               <div className={styles.document} id='article-form'>
                 <span className={styles.eyebrow}>
                   {viewMode === 'preview'
@@ -577,6 +824,9 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
                   onChange={(event) => update('title', event.target.value)}
                   placeholder='Give your idea a title…'
                   rows={1}
+                  autoCapitalize={mobile && !proseHelp ? 'off' : undefined}
+                  autoCorrect={mobile && !proseHelp ? 'off' : undefined}
+                  spellCheck={mobile ? proseHelp : undefined}
                   maxLength={180}
                   disabled={disabled}
                   readOnly={viewMode === 'preview'}
@@ -584,12 +834,17 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
                   aria-describedby={errors.title ? 'error-title' : undefined}
                 />
                 {errors.title && (
-                  <p className={styles.error} id='error-title'>
+                  <p role='alert' className={styles.error} id='error-title'>
                     {errors.title}
                   </p>
                 )}
                 <div className={viewMode === 'split' ? styles.split : ''}>
                   <div className={styles.editor} hidden={viewMode === 'preview'}>
+                    {mobile && errors.markdown && (
+                      <p id='error-markdown' className={styles.error} role='alert'>
+                        {errors.markdown}
+                      </p>
+                    )}
                     <CodeMirror
                       value={form.markdown}
                       theme={resolvedTheme === 'dark' ? 'dark' : 'light'}
@@ -611,13 +866,13 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
                       }}
                       onChange={(value) => update('markdown', value)}
                     />
-                    {!disabled && (
+                    {!mobile && !disabled && (
                       <FrostedSelectionBubble
                         getEditorView={getEditorView}
                         onAIRephrase={({ text, from, to }) => setRephraseTarget({ text, from, to, whole: false })}
                       />
                     )}
-                    {errors.markdown && (
+                    {!mobile && errors.markdown && (
                       <p id='error-markdown' className={styles.error}>
                         {errors.markdown}
                       </p>
@@ -639,8 +894,8 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
             </div>
             <div className={styles.underCanvas}>
               <p id='article-body-help' className={styles.hint}>
-                Type / at the start of a line to insert a block. Markdown supported · Ctrl/⌘ B for bold · Ctrl/⌘ I for
-                italic
+                Type / at the start of a line to insert a block.{' '}
+                {!mobile && 'Markdown supported · Ctrl/⌘ B for bold · Ctrl/⌘ I for italic'}
               </p>
               {draft.published && draft.liveSlug && (
                 <Link className={styles.link} href={`/blog/${draft.liveSlug}`} target='_blank' rel='noreferrer'>
@@ -668,6 +923,7 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, focus
         </div>
       )}
 
+      {mobile && draft.ready && toolbar}
       <StudioDialog
         open={mobile && settingsOpen && !focusMode}
         title='Article settings'

@@ -38,6 +38,8 @@ const MarkdownToolbar = ({
   compact = false,
   excludeFloatingTools = false,
   studio = false,
+  mobile = false,
+  selectionAction,
   extraActions
 }) => {
   const toolbarRef = useRef(null);
@@ -284,7 +286,7 @@ const MarkdownToolbar = ({
   };
 
   if (studio) {
-    const primaryTools = [0, 1, 3, 7];
+    const primaryTools = mobile ? [0, 1, 3] : [0, 1, 3, 7];
     const runMenuAction = (event, action) => {
       event.currentTarget.closest('details')?.removeAttribute('open');
       action();
@@ -308,7 +310,7 @@ const MarkdownToolbar = ({
           }}
         >
           <option value='' disabled>
-            Text style
+            {mobile ? 'Aa' : 'Text style'}
           </option>
           <option value='0'>Paragraph</option>
           <option value='2'>Heading 2</option>
@@ -326,6 +328,12 @@ const MarkdownToolbar = ({
         <details className={styles.menu}>
           <summary>+ Insert</summary>
           <div className={styles.menuContent}>
+            {mobile && (
+              <button type='button' onClick={() => onHelp()}>
+                <FiHelpCircle />
+                Markdown help
+              </button>
+            )}
             {tools
               .filter((_, index) => !primaryTools.includes(index))
               .map(({ icon: Icon, title, action }) => (
@@ -341,15 +349,18 @@ const MarkdownToolbar = ({
           </div>
         </details>
         <details className={`${styles.menu} ${styles.menuRight}`}>
-          <summary aria-label='More writing tools'>•••</summary>
+          <summary aria-label='More writing tools' className={selectionAction ? styles.active : undefined}>
+            •••
+          </summary>
           <div className={styles.menuContent}>
+            {selectionAction}
             <button type='button' onClick={handleUndo}>
               <LuUndo />
-              Undo (Ctrl/⌘ Z)
+              Undo{!mobile && ' (Ctrl/⌘ Z)'}
             </button>
             <button type='button' onClick={handleRedo}>
               <LuRedo />
-              Redo (Ctrl/⌘ Shift Z)
+              Redo{!mobile && ' (Ctrl/⌘ Shift Z)'}
             </button>
             <button type='button' onClick={onToggleLineNumbers}>
               <FiHash />

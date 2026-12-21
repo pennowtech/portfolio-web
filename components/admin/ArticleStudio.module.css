@@ -1533,3 +1533,270 @@ textarea.input {
     animation: none;
   }
 }
+
+/* The document alone scrolls. Its controls stay outside the area occupied by
+   the phone keyboard, including when the visual viewport changes height. */
+@media (max-width: 850px) {
+  .studio {
+    display: flex;
+    flex-direction: column;
+    height: var(--writing-height, 100dvh);
+    min-height: 0;
+    background: var(--studio-paper);
+    --studio-muted: #56695e;
+  }
+  :global(.dark) .studio {
+    --studio-muted: #b1c6b9;
+  }
+  .studio .body {
+    min-height: 0;
+    width: 100%;
+    flex: 1;
+    overflow: auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+    scroll-padding-block: 24px;
+    margin: 0 auto;
+  }
+  .phoneHeader {
+    display: flex;
+    align-items: center;
+    padding: max(4px, env(safe-area-inset-top)) 6px 4px;
+    border-bottom: 1px solid var(--studio-line);
+    flex: none;
+  }
+  .phoneHeader button,
+  .phoneHeader a,
+  .phoneMenu :is(a, button, label) {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--studio-ink);
+    font-weight: 600;
+  }
+  .phoneHeader :is(button, a) {
+    justify-content: center;
+    border-radius: 10px;
+  }
+  .phoneHeader :is(a, button) svg,
+  .phoneMenu svg {
+    width: 19px;
+    height: 19px;
+  }
+  .phoneHeader button:first-of-type {
+    font-size: 14px;
+    color: var(--studio-green);
+    padding: 0 10px;
+  }
+  .phoneHeader .saveStatus {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.25;
+    padding-inline: 3px;
+  }
+  .phoneHeader .saveStatus::before {
+    flex: none;
+  }
+  .phoneHeader :is(button, a):active,
+  .phoneMenu :is(button, a):active {
+    background: var(--studio-pale);
+  }
+  .phoneMenu {
+    display: grid;
+    gap: 2px;
+    font-size: 15px;
+  }
+  .phoneMenu :is(a, button, label) {
+    padding: 8px 10px;
+    gap: 12px;
+    border-radius: 9px;
+    min-height: 48px;
+    text-align: left;
+  }
+  .phoneMenu .reviewAction {
+    color: var(--studio-green);
+    background: var(--studio-pale);
+  }
+  .phoneMenu input {
+    appearance: auto;
+    width: 18px;
+    height: 18px;
+    accent-color: var(--studio-green);
+  }
+  .phoneMenu summary {
+    padding: 12px 10px;
+    cursor: pointer;
+    color: var(--studio-green);
+    font-weight: 600;
+  }
+  .phoneMenu label {
+    font-weight: 400;
+  }
+  .phoneMenu > button:last-of-type {
+    margin-top: 12px;
+    border-top: 1px solid var(--studio-line);
+    border-radius: 0;
+  }
+  .studio .canvas {
+    padding: 0;
+  }
+  .studio .document {
+    padding: 28px clamp(18px, 5vw, 36px) 28px;
+  }
+  .studio .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.11em;
+  }
+  .studio .title {
+    margin: 14px 0 18px;
+    font-size: clamp(29px, 7.8vw, 36px);
+    min-height: 1.2em;
+    line-height: 1.18;
+    letter-spacing: -0.025em;
+  }
+  .studio .title::placeholder,
+  .studio .editor :global(.cm-placeholder) {
+    color: var(--studio-muted);
+    opacity: 1;
+  }
+  .studio .editor :global(.cm-editor) {
+    min-height: max(230px, calc(var(--writing-height, 100dvh) - 354px));
+  }
+  .studio .editor :is(:global(.cm-line), :global(.cm-content), :global(.cm-scroller)) {
+    font-size: 19px;
+    line-height: 1.68;
+  }
+  .studio .editor :global(.cm-focused) {
+    box-shadow: -2px 0 0 var(--studio-green);
+    padding-left: 0;
+  }
+  :global(.dark) .studio .editor :global(.cm-selectionBackground) {
+    background: #355844 !important;
+  }
+  .studio .editor {
+    margin-left: -10px;
+  }
+  .studio .editor :global(.cm-content) {
+    padding-left: 10px;
+  }
+  .studio .underCanvas {
+    margin: 0;
+    padding: 4px 20px 20px;
+  }
+  .studio .footer {
+    padding: 12px 20px;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .studio .hint {
+    font-size: 13px;
+  }
+  .studio .input,
+  .studio .dialog :is(textarea, select, input:not([type='checkbox'])) {
+    font-size: 16px;
+  }
+  .studio .dialog :is(button, select, a, summary) {
+    min-height: 44px;
+  }
+  .studio .dialogHeading {
+    padding: 10px 16px;
+  }
+  .studio .dialog .iconButton {
+    width: 44px;
+  }
+  .studio .dialogBody {
+    padding: 14px 18px;
+  }
+  .studio .dialog {
+    max-height: calc(var(--writing-height, 100dvh) - 16px);
+    overscroll-behavior: contain;
+  }
+  .studio .drawer {
+    max-height: var(--writing-height, 100dvh);
+  }
+  .studio .notice:has(> .iconButton) {
+    flex-wrap: nowrap;
+  }
+  .studio .notice .iconButton {
+    flex: none;
+    min-height: 44px;
+    width: 44px;
+  }
+  .studio .notice {
+    padding: 10px 16px;
+    font-size: 13px;
+    flex-shrink: 0;
+    max-height: 35%;
+    overflow: auto;
+  }
+  .phoneTools {
+    z-index: 20;
+    position: relative;
+    flex: none;
+    margin: 0;
+    padding: 0 0 env(safe-area-inset-bottom);
+    border: 0;
+    min-width: 0;
+    background: var(--studio-paper);
+  }
+  .phoneTools .toolbar {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0;
+    border: 0;
+    border-top: 1px solid var(--studio-line);
+    padding: 4px 6px;
+    max-width: 550px;
+    margin: auto;
+  }
+  .phoneTools .tool,
+  .phoneTools summary,
+  .phoneTools select {
+    height: 44px;
+    min-width: 44px;
+    justify-content: center;
+    font-size: 14px;
+    padding: 0 4px;
+  }
+  .phoneTools select {
+    width: 53px;
+    font-size: 16px;
+  }
+  .phoneTools .tool svg {
+    width: 18px;
+    height: 18px;
+  }
+  .phoneTools .menuRight {
+    margin: 0;
+  }
+  .phoneTools .separator {
+    display: none;
+  }
+  .phoneTools .menuContent {
+    scroll-padding: 8px;
+    left: auto;
+    right: 0;
+    top: auto;
+    bottom: calc(100% + 6px);
+    max-height: calc(var(--writing-height, 100dvh) - 125px);
+    width: min(255px, calc(100vw - 64px));
+    overscroll-behavior: contain;
+  }
+  .phoneTools .menuContent button {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .phoneTools .menu[open] summary {
+    background: var(--studio-pale);
+    color: var(--studio-green);
+  }
+  .studio .editor > .error {
+    margin-left: 10px;
+  }
+  .phoneTools .menuContent button:first-child {
+    color: var(--studio-green);
+  }
+}
