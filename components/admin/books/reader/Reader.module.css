@@ -8,17 +8,35 @@
   height: 100dvh;
   font-variant-numeric: tabular-nums;
 }
-.reader[data-study='true'] {
-  --accent: #11634e;
-  --wash: #e1eee5;
+.reader[data-theme] {
+  color-scheme: light;
+  --panel-edge: color-mix(in srgb, var(--accent) 48%, var(--line));
 }
-.reader[data-night='true'] {
+.reader[data-theme='night'] {
   --paper: #18262d;
   --ink: #f4ecda;
   --accent: #f4c888;
   --line: #47565b;
   --wash: #273a42;
   --muted: #c0cccc;
+  color-scheme: dark;
+}
+.reader[data-theme='sepia'] {
+  --paper: #f1e3c6;
+  --ink: #3b2a18;
+  --accent: #92400e;
+  --line: #d9c69d;
+  --wash: #e8d9b5;
+  --muted: #7a6a4c;
+  color-scheme: light;
+}
+.reader[data-theme='forest'] {
+  --paper: #0e1613;
+  --ink: #d3ead9;
+  --accent: #5fd99a;
+  --line: #28433a;
+  --wash: #17271f;
+  --muted: #9fc2ad;
   color-scheme: dark;
 }
 .reader :focus-visible {
@@ -203,6 +221,15 @@
   flex: 1;
   border: 1px solid var(--line);
 }
+.themes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 12px 0;
+}
+.themes button {
+  border: 1px solid var(--line);
+}
 .sheet [aria-pressed='true'],
 .sheet [aria-current='true'] {
   background: var(--accent);
@@ -236,9 +263,16 @@
 }
 .restore {
   position: fixed;
-  top: max(4px, env(safe-area-inset-top));
-  right: 8px;
+  top: env(safe-area-inset-top);
+  right: 4px;
   z-index: 10;
+  align-items: flex-start;
+  padding-top: 2px;
+}
+.restore svg {
+  width: 36px;
+  height: 24px;
+  border-radius: 12px;
   background: var(--paper);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -248,12 +282,48 @@
     background: var(--paper);
     color: var(--ink);
   }
-  .reader .tools {
+  .reader .tools,
+  .reader .actions,
+  .reader .study {
+    background: var(--wash);
+    color: var(--ink);
+    border-bottom: 1px solid var(--panel-edge);
+  }
+  .reader .study > span,
+  .reader .tools > label,
+  .reader .tools > div > p + p,
+  .reader .tools > span {
+    color: var(--muted);
+  }
+  .reader .tools .cloudBadge {
     background: var(--paper);
+    color: var(--accent);
+    border-color: var(--panel-edge);
+  }
+  .reader .tools > :is(button, a),
+  .reader .tools > div > button,
+  .reader .tools > label select,
+  .reader .study select,
+  .reader .study button,
+  .reader .actions button {
+    background-color: var(--paper);
+    color: var(--ink);
+    border: 1px solid var(--line);
+  }
+  .reader .study {
+    padding-block: 4px;
+  }
+  .reader .study button {
+    padding: 0 10px;
+  }
+  .reader .actions button[aria-pressed='true'],
+  .reader .top button[aria-expanded='true'] {
+    background: var(--accent);
+    color: var(--paper);
+  }
+  .reader .tools {
     color: var(--ink);
     padding: 10px 16px;
-    max-height: 62dvh;
-    overflow: auto;
     align-content: flex-start;
   }
   .tools button,
@@ -267,8 +337,15 @@
   .tools select {
     font-size: 16px;
   }
-  .reader[data-night='true'] .pdf canvas {
+  .reader[data-theme] iframe,
+  .pdf > div:last-child {
+    filter: brightness(var(--book-brightness, 1));
+  }
+  .reader[data-theme='night'] .pdf canvas {
     filter: invert(0.91) hue-rotate(180deg);
+  }
+  .reader[data-theme='forest'] .pdf canvas {
+    filter: invert(0.91) hue-rotate(60deg);
   }
   .pdf > div:first-of-type {
     flex-wrap: wrap;
@@ -371,6 +448,14 @@
     background: var(--paper);
     border-color: var(--line);
   }
+  .reader .popover {
+    background: var(--wash);
+    border: 1px solid var(--panel-edge);
+    box-shadow:
+      0 0 0 3px var(--paper),
+      0 4px 10px rgb(0 0 0 / 18%),
+      0 14px 36px rgb(0 0 0 / 32%);
+  }
   .reader .full li {
     background: var(--wash);
   }
@@ -384,7 +469,10 @@
   .reader :is(.full, .popover) input::placeholder {
     color: var(--muted);
   }
-  .reader :is(.full, .popover) button:hover {
+  .reader .popover button:hover {
+    background-color: var(--paper);
+  }
+  .reader .full button:hover {
     background-color: var(--wash);
   }
   .reader .full h2 {
@@ -480,4 +568,235 @@
     width: 100%;
     text-align: center;
   }
+}
+
+.brightness {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 0 12px;
+}
+.brightness button {
+  color: var(--accent);
+}
+.brightness input {
+  grid-column: 1/-1;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.sheet > .row:first-child {
+  position: sticky;
+  top: -14px;
+  background: var(--paper);
+  z-index: 1;
+}
+
+.exportPanel {
+  background: var(--paper);
+  color: var(--ink);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.exportOptions {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 18px 20px;
+  flex: 1;
+}
+.exportPanel fieldset {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.exportPanel legend {
+  font-weight: 700;
+  padding: 10px 0;
+}
+.exportPanel fieldset:first-child legend {
+  width: 100%;
+  padding: 0;
+}
+.exportPanel legend > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 6px;
+}
+.exportPanel fieldset button {
+  min-height: 44px;
+  font-size: 14px;
+  color: var(--accent);
+  font-weight: 600;
+}
+.exportPanel label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0;
+  cursor: pointer;
+}
+.reader .exportPanel input {
+  appearance: auto;
+  min-height: 0;
+  padding: 0;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent);
+}
+.exportPanel input[type='checkbox'] + span {
+  margin-left: auto;
+}
+.exportPanel small,
+.exportPanel p {
+  display: block;
+  font-size: 14px;
+  color: var(--muted);
+}
+.exportPanel label:has(input:disabled) {
+  opacity: 0.6;
+  cursor: default;
+}
+.exportPanel footer {
+  border-top: 1px solid var(--line);
+  padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+  text-align: center;
+}
+.exportPanel footer button {
+  margin-top: 8px;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 600;
+  border-radius: 10px;
+}
+.exportPanel footer button:disabled {
+  opacity: 0.5;
+}
+
+.readerAi {
+  display: contents;
+}
+.reader[data-theme] .tools {
+  border-radius: 0 0 16px 16px;
+  padding: 12px;
+}
+.reader[data-theme] .actions {
+  border-radius: 16px 16px 0 0;
+  padding: 10px;
+  gap: 6px;
+}
+.reader[data-theme] .actions button {
+  flex: auto;
+  padding: 0 6px;
+}
+.reader[data-theme] .tools > div {
+  max-width: 100%;
+}
+.reader .providerMenu > div {
+  position: static;
+  max-height: none;
+  width: 100%;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: none;
+  overflow-wrap: anywhere;
+  border: 0;
+}
+.reader .providerMenu :is(p, button, span) {
+  color: var(--ink);
+  font-size: 15px;
+}
+.reader .providerMenu button {
+  justify-content: flex-start;
+  background: transparent;
+}
+.reader .providerMenu button:is(:hover, [aria-pressed='true']) {
+  color: var(--accent);
+  background: var(--wash);
+}
+.reader .providerMenu hr {
+  border-color: var(--line);
+}
+.reader[data-theme] .readerAi > aside {
+  color: var(--ink);
+  background: var(--paper);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.reader[data-theme] .readerAi > aside :where(div, span, button, p, b, form, textarea, hr, pre, code, a) {
+  border-color: var(--line);
+}
+.reader[data-theme] .readerAi > aside :is([class*='text-slate-'], [class*='text-indigo-'], [class*='text-amber-']) {
+  color: var(--ink);
+}
+.reader[data-theme]
+  .readerAi
+  > aside
+  :is(
+    [class*='bg-slate-'],
+    [class*='bg-white'],
+    [class*='bg-amber-'],
+    [class*='bg-indigo-'],
+    [class*='bg-emerald-'],
+    textarea
+  ):not(dialog *) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.reader[data-theme] .readerAi > aside :is([class*='bg-gradient-'], button:hover:not(:has(span))):not(dialog *) {
+  background: var(--accent);
+  color: var(--paper);
+}
+.reader[data-theme] .readerAi > aside [class*='bg-gradient-'] svg {
+  color: inherit;
+}
+.reader[data-theme] .readerAi > aside textarea {
+  min-width: 0;
+  font-size: 16px;
+}
+.reader[data-theme] .readerAi > aside textarea::placeholder {
+  color: var(--muted);
+}
+.reader[data-theme] .readerAi > aside button {
+  min-height: 44px;
+}
+.reader[data-theme] .readerAi > aside > div:first-child > div > button {
+  max-width: 100%;
+}
+
+/* Keep the chapter viewport independent of the controls. Before an EPUB
+   loads, leave the header in flow so it never covers recovery actions. */
+.reader[data-theme]:has(.chapterFrame) {
+  position: relative;
+}
+.reader[data-theme]:has(.chapterFrame) .epubTop,
+.epubBottom {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 10;
+}
+.epubTop {
+  top: 0;
+  box-shadow: 0 5px 14px rgb(0 0 0 / 12%);
+}
+.epubBottom {
+  bottom: 0;
+  box-shadow: 0 -5px 14px rgb(0 0 0 / 12%);
 }

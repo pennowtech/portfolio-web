@@ -305,6 +305,7 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
           <div key={p.id}>
             <button
               type='button'
+              aria-pressed={isActive}
               onClick={() => (ready ? pick(p.id) : onOpenSettings())}
               className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
                 isActive
@@ -324,6 +325,7 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
                   <button
                     key={m}
                     type='button'
+                    aria-pressed={m === activeModelId}
                     onClick={() => pick(p.id, m)}
                     className={`rounded-md px-2 py-1 text-left text-[11px] ${
                       m === activeModelId
@@ -447,7 +449,13 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
 // the page's own layout instead of as the floating docked panel -- same
 // component, same chatStore state, just a different shell around it, so a
 // page that wants "its own chat box" never reimplements the chat itself.
-export const BookAiPanel = ({ embedded = false, hideLauncher = false, passage } = {}) => {
+export const BookAiPanel = ({
+  embedded = false,
+  hideLauncher = false,
+  passage,
+  inputPlaceholder = 'Ask, paste a link, or attach files…',
+  ProviderMenu = ProviderSwitcher
+} = {}) => {
   const { focusedBook, getReadingPosition } = useBookAiContext();
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats();
@@ -608,12 +616,15 @@ export const BookAiPanel = ({ embedded = false, hideLauncher = false, passage } 
               <ChatModelBadge info={activeModel} className='min-w-0' />
             </button>
             {switcherOpen && (
-              <ProviderSwitcher
+              <ProviderMenu
                 activeInstanceId={activeModel.id}
                 activeModelId={activeModel.model}
                 onPick={(id, model) => chat && setChatProvider(chat.id, id, model)}
                 onClose={() => setSwitcherOpen(false)}
-                onOpenSettings={() => setFullSettingsOpen(true)}
+                onOpenSettings={() => {
+                  setSwitcherOpen(false);
+                  setFullSettingsOpen(true);
+                }}
               />
             )}
           </div>
@@ -919,7 +930,8 @@ export const BookAiPanel = ({ embedded = false, hideLauncher = false, passage } 
               onPaste={(e) => {
                 if (e.clipboardData.files.length) addFiles(e.clipboardData.files);
               }}
-              placeholder={busy ? 'The assistant is working…' : 'Ask, paste a link, or attach files…'}
+              aria-label='Message the assistant'
+              placeholder={busy ? 'Working…' : inputPlaceholder}
               disabled={busy}
               className='max-h-28 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
             />

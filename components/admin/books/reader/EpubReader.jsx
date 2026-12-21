@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { ReaderSheet, ReadingSettings } from './ReaderControls';
+import { READER_THEMES, ReaderSheet, ReadingSettings } from './ReaderControls';
 import s from './Reader.module.css';
+import { studySentence } from './studySentence';
 import { FiBookOpen } from 'react-icons/fi';
 import { FiChevronLeft, FiChevronRight, FiChevronsDown, FiList, FiMinus, FiPlus } from 'react-icons/fi';
 import {
@@ -59,6 +60,7 @@ const EpubReader = ({
   settings,
   quiet,
   onToggle,
+  onChapterLabels,
   onNotebook
 }) => {
   const [manifest, setManifest] = useState(null);
@@ -72,7 +74,16 @@ const EpubReader = ({
   const spotKey = 'sb_reader_spot:' + filePath;
   const [tocOpen, setTocOpen] = useState(true);
   const [loadedEntry, setLoadedEntry] = useState('');
-  const [mode, setMode] = useState('scroll');
+  const [selectedMode, setMode] = useState('scroll');
+  // Chromium can leave native touch scrolling disabled if the iframe is restyled
+  // while a modal makes it inert. Apply layout changes after the sheet closes.
+  const [applied, setApplied] = useState({ style, mode: selectedMode });
+  const settingsOpen = Boolean(mobile && settings);
+  useEffect(() => {
+    if (settingsOpen || (style === applied.style && selectedMode === applied.mode)) return;
+    setApplied({ style, mode: selectedMode });
+  }, [settingsOpen, style, selectedMode, applied]);
+  const mode = applied.mode;
   const [page, setPage] = useState(0);
   const [pageCount, setPageCount] = useState(1);
   const [atChapterEnd, setAtChapterEnd] = useState(false);
@@ -127,14 +138,28 @@ const EpubReader = ({
           spot.current = null;
         }
         const saved = data.spine.indexOf(spot.current?.entry);
-        setManifest(data);
+        // A chapter can span several spine files. Carry its title forward until the next heading.
+        const headings = new Map(
+          data.toc
+            .filter((t) => t.label?.trim() && !/\.x?html?(?:[#?].*)?$/i.test(t.label.trim()))
+            .map((t) => [t.entry, t.label.trim()])
+        );
+        let chapter = '';
+        const labels = new Map(
+          data.spine.map((entry, i) => {
+            chapter = headings.get(entry) || chapter;
+            return [entry, chapter || `Section ${i + 1}`];
+          })
+        );
+        setManifest({ ...data, labels });
+        onChapterLabels({ filePath, labels });
         setIndex(saved >= 0 ? saved : Math.min(loadPositions()[filePath] || 0, Math.max(0, data.spine.length - 1)));
       })
       .catch((err) => !cancelled && setError(err instanceof TypeError ? 'network' : err.message));
     return () => {
       cancelled = true;
     };
-  }, [filePath, spotKey]);
+  }, [filePath, spotKey, onChapterLabels]);
 
   useEffect(() => {
     if (!manifest) return;
@@ -153,7 +178,8 @@ const EpubReader = ({
   const styleFrame = useCallback(() => {
     const doc = frameDoc();
     if (!doc?.documentElement) return;
-    const dark = mobile ? style.night : document.documentElement.classList.contains('dark');
+    const style = applied.style;
+    const dark = !mobile && document.documentElement.classList.contains('dark');
     let sheet = doc.getElementById('sb-reader-style');
     if (!sheet) {
       sheet = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
@@ -163,14 +189,11 @@ const EpubReader = ({
     const colors = dark
       ? 'background:#0f0d0b !important;color:#e7e2da !important;'
       : 'background:#fffdf8;color:#1f1a14;';
-    const paper = dark ? '#18262d' : '#fcf7ed';
-    const ink = dark ? '#f4ecda' : '#30271f';
+    const theme = READER_THEMES[style.theme] || READER_THEMES.paper;
     const mobileStyle = mobile
-      ? `html,body{background:${paper} !important;color:${ink} !important} body{overflow-wrap:anywhere;-webkit-text-size-adjust:100%} body,body p,body li{font-family:${style.sans ? 'system-ui,sans-serif' : "Georgia,'Iowan Old Style',serif"} !important;line-height:${style.spacing} !important} body p,body p span,body li,body h1,body h2,body h3{color:inherit !important} a{color:${dark ? '#f4c888' : '#8b3a23'} !important} ::selection{background:#e8bc69;color:#252014}`
+      ? `html{color-scheme:${theme.colorScheme}} html,body{background:${theme.bg} !important;color:${theme.ink} !important} body{overflow-wrap:anywhere;-webkit-text-size-adjust:100%} body,body p,body li{font-family:${style.sans ? theme.sans : theme.serif} !important;line-height:${style.spacing} !important} body p,body p span,body li,body h1,body h2,body h3{color:inherit !important} a{color:${theme.accent} !important} ::selection{background:${theme.selection};color:${theme.selectionInk}}`
       : '';
     const base = `html{font-size:${mobile ? style.size : fontScale}%;${dark ? 'background:#0f0d0b;' : 'background:#fffdf8;'}} body{line-height:1.7;font-family:Georgia,'Iowan Old Style',serif;${colors}} a{color:${dark ? '#fbbf24' : '#b45309'};}`;
-    // Pages: CSS columns exactly one frame wide, so each "page" is a column and turning a page is
-    // scrolling sideways by the frame width. The side margin keeps lines at a readable length.
     // Pages: CSS columns exactly one frame wide, so each "page" is a column and turning a page is
     // scrolling sideways by the frame width. Whole pixels: fractional column widths drift a little
     // with every page, and after 30 pages the text sits visibly off-centre.
@@ -181,7 +204,7 @@ const EpubReader = ({
         ? `html{height:100%;overflow:hidden;touch-action:pinch-zoom;} body{box-sizing:border-box;height:100vh;width:${width}px;max-width:none;margin:0 !important;padding:2rem ${side}px !important;column-width:${width - 2 * side}px;column-gap:${2 * side}px;column-fill:auto;overflow:visible;} @media (prefers-reduced-motion:no-preference){body{transition:transform .18s ease-out;}} img,svg{max-width:100%;max-height:calc(100vh - 4rem);height:auto;object-fit:contain;break-inside:avoid;}`
         : `html{overflow-y:auto !important;overscroll-behavior-y:contain;} html,body{height:auto !important;touch-action:pan-y pinch-zoom !important;} body{overflow:visible !important;max-width:42rem;margin:2rem auto !important;padding:0 ${mobile ? style.margin + 'px' : '1.25rem'} 4rem !important;} img,svg{max-width:100%;height:auto;}`;
     sheet.textContent = `${base} ${layout} ${mobileStyle}\n${annotationCss()}`;
-  }, [fontScale, mode, mobile, style]);
+  }, [fontScale, mode, mobile, applied]);
 
   // â”€â”€â”€ pages â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const pageWidth = () => frameRef.current?.contentWindow?.innerWidth || 1;
@@ -462,26 +485,51 @@ const EpubReader = ({
       doc.addEventListener('mouseup', () => setTimeout(reportSelection, 0));
       doc.addEventListener('keyup', (e) => e.shiftKey && reportSelection());
       doc.addEventListener('mousedown', () => callbacksRef.current.onSelection(null));
+      let pendingTap;
+      const cancelTap = () => {
+        clearTimeout(pendingTap?.timer);
+        pendingTap = null;
+      };
+      doc.addEventListener('scroll', cancelTap, { passive: true });
       doc.addEventListener('click', (event) => {
-        if (!doc.getSelection()?.isCollapsed) return;
+        const { mobile, study, onToggle } = callbacksRef.current;
         const mark = event.target.closest?.('mark[data-annotation-id]');
+        const paragraph = mobile && study && !mark && event.target.closest?.('p,li,h1,h2,h3,blockquote');
+        const { clientX: x, clientY: y } = event;
+        const twice =
+          paragraph && pendingTap?.paragraph === paragraph && Math.hypot(pendingTap.x - x, pendingTap.y - y) < 28;
+        cancelTap();
+        const selected = doc.getSelection();
+        if (!selected || (!selected.isCollapsed && !twice)) return;
         if (!mark) {
-          // Pages: tap or click the outer fifths of the page to turn it.
           if (event.target.closest?.('a[href],button,input')) return;
-          const x = event.clientX / frame.contentWindow.innerWidth;
-          if (navRef.current.mode === 'pages' && x < 0.2) navRef.current.turn(-1);
-          else if (navRef.current.mode === 'pages' && x > 0.8) navRef.current.turn(1);
-          else if (callbacksRef.current.mobile) {
-            const paragraph = event.target.closest?.('p,li');
-            if (callbacksRef.current.study && paragraph) {
-              const range = doc.createRange();
-              range.selectNodeContents(paragraph);
-              const selected = doc.getSelection();
-              selected.removeAllRanges();
-              selected.addRange(range);
-              reportSelection();
-            } else callbacksRef.current.onToggle();
+          const select = (range) => {
+            selected.removeAllRanges();
+            selected.addRange(range);
+            reportSelection();
+          };
+          if (twice) {
+            const range = doc.createRange();
+            range.selectNodeContents(paragraph);
+            select(range);
+            return;
           }
+          if (paragraph) {
+            const sentence = studySentence(paragraph, x, y);
+            if (sentence) {
+              // Wait for the second tap before opening a menu over the text.
+              const timer = setTimeout(() => {
+                pendingTap = null;
+                if (frameDoc() === doc && selected.isCollapsed && callbacksRef.current.study) select(sentence);
+              }, 300);
+              pendingTap = { paragraph, x, y, timer };
+              return;
+            }
+          }
+          const fraction = x / win.innerWidth;
+          if (navRef.current.mode === 'pages' && fraction < 0.2) navRef.current.turn(-1);
+          else if (navRef.current.mode === 'pages' && fraction > 0.8) navRef.current.turn(1);
+          else if (mobile) onToggle();
           return;
         }
         const frameRect = frame.getBoundingClientRect();
@@ -582,22 +630,9 @@ const EpubReader = ({
         if (target === index) setTimeout(() => setLoadedEntry(entry), 0);
         else go(target);
       },
-      // Chapter name for a saved location: the nearest contents entry at or before its file
-      // (books split chapters into several files, and not every file is in the contents).
-      chapterLabel: (location) => {
-        if (!manifest || location?.format !== 'epub') return '';
-        const at = manifest.spine.indexOf(location.entry);
-        if (at < 0) return '';
-        let best = null;
-        for (const item of manifest.toc) {
-          const i = manifest.spine.indexOf(item.entry);
-          if (i >= 0 && i <= at && (!best || i >= best.i)) best = { i, label: item.label };
-        }
-        return best?.label || `Section ${at + 1}`;
-      },
       clearSelection: () => frameDoc()?.getSelection()?.removeAllRanges(),
       currentLocation: () => {
-        const label = manifest?.toc.find((t) => t.entry === entry)?.label || `Section ${index + 1}`;
+        const label = manifest?.labels.get(entry) || `Section ${index + 1}`;
         const doc = frameDoc();
         const block = Array.from(doc?.body?.querySelectorAll(BLOCKS) || []).find((el) => {
           const rect = el.getBoundingClientRect();
@@ -646,6 +681,11 @@ const EpubReader = ({
   const atEnd = index === lastIndex && (mode === 'scroll' || page === pageCount - 1);
   const unit = mode === 'pages' ? 'page' : 'chapter';
   const src = `${manifest.base}${entry.split('/').map(encodeURIComponent).join('/')}`;
+  // The iframe navigates to a whole new (unstyled) document on every chapter change, so it paints
+  // the book's own light HTML for a beat before handleFrameLoad's styleFrame() repaints it. Hiding
+  // it behind a themed placeholder until that's done turns that flash into a brief, on-theme blank.
+  const activeTheme = mobile ? READER_THEMES[style.theme] || READER_THEMES.paper : null;
+  const frameReady = loadedEntry === entry;
 
   return (
     <div className='flex min-h-0 min-w-0 flex-1'>
@@ -676,7 +716,7 @@ const EpubReader = ({
         </nav>
       )}
       <div className='flex min-w-0 flex-1 flex-col'>
-        {mobile && settings && <ReadingSettings {...settings} epub mode={mode} chooseMode={chooseMode} />}
+        {mobile && settings && <ReadingSettings {...settings} epub mode={selectedMode} chooseMode={chooseMode} />}
         {mobile && contents && (
           <ReaderSheet title='Contents' onClose={() => setContents(false)}>
             <p>
@@ -780,7 +820,7 @@ const EpubReader = ({
             </div>
           </div>
         )}
-        <div className='relative flex min-h-0 flex-1'>
+        <div className='relative flex min-h-0 flex-1' style={activeTheme ? { background: activeTheme.bg } : undefined}>
           {/* No allow-scripts: book content can't run code; allow-same-origin keeps the admin session for images/CSS. */}
           <iframe
             ref={frameRef}
@@ -789,7 +829,7 @@ const EpubReader = ({
             title='Book chapter'
             sandbox='allow-same-origin'
             onLoad={handleFrameLoad}
-            className='min-h-0 w-full flex-1 bg-white dark:bg-[#0f0d0b]'
+            className={`${s.chapterFrame} min-h-0 w-full flex-1 bg-white transition-opacity duration-150 dark:bg-[#0f0d0b] ${frameReady ? 'opacity-100' : 'opacity-0'}`}
           />
           {mode === 'pages' && (
             <>
@@ -829,7 +869,7 @@ const EpubReader = ({
           {mode === 'pages' ? `, page ${page + 1} of ${pageCount}` : ''}
         </span>
         {mobile && !quiet && (
-          <>
+          <div className={s.epubBottom}>
             <div className={s.track}>
               <div
                 style={{
@@ -863,7 +903,7 @@ const EpubReader = ({
                 {unit}
               </button>
             </footer>
-          </>
+          </div>
         )}
       </div>
     </div>

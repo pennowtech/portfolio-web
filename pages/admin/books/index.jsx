@@ -57,6 +57,7 @@ import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/boo
 import QuickAddModal from '@components/admin/QuickAddModal';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
+import CoverGenerator from '@components/admin/books/CoverGenerator';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
@@ -3066,11 +3067,26 @@ const BooksPage = ({ adminEmail }) => {
                         </div>
                       </div>
                     )}
+                    {!detailEditMode && (
+                      <CoverGenerator
+                        key={activeDetailBook.id}
+                        book={activeDetailBook}
+                        onSaved={(updated) => {
+                          setBooks((current) => current.map((b) => (b.id === updated.id ? updated : b)));
+                          setActiveDetailBook((current) => (current?.id === updated.id ? updated : current));
+                          showToast({ message: 'Cover saved.' });
+                        }}
+                      />
+                    )}
                     {/* Cover Image Editor */}
                     {detailEditMode && (
                       <div className='w-full space-y-3'>
                         <InlineImageEditor
-                          value={activeDetailBook.coverUrl || activeDetailBook.coverImage || ''}
+                          value={
+                            activeDetailBook.coverUrl ||
+                            (activeDetailBook.coverImage?.startsWith('data:') ? '' : activeDetailBook.coverImage) ||
+                            ''
+                          }
                           onSave={async (val) => {
                             const updated = { ...activeDetailBook, coverUrl: val, coverImage: val };
                             setActiveDetailBook(updated);

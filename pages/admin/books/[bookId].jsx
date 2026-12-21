@@ -37,6 +37,7 @@ import WhyReadContent from '@components/admin/books/WhyReadContent';
 import { isPickedPath, pickedDeviceLabel, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
 import StudyBookReader from '@components/admin/books/study/StudyBookReader';
 import { BookToastRegion, leaveBookFlash, useBookToast } from '@components/admin/books/BookToast';
+import CoverGenerator from '@components/admin/books/CoverGenerator';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 
 // ─── Inline editable text component ────────────────────────────────────────
@@ -984,6 +985,14 @@ const BookDetailPage = ({ adminEmail }) => {
                   <div className='pointer-events-none -bottom-4 mx-auto h-4 w-3/4 rounded-full bg-amber-500/10 blur-xl' />
                 </div>
 
+                <CoverGenerator
+                  key={book.id}
+                  book={book}
+                  onSaved={(updated) => {
+                    setBook((current) => (current?.id === updated.id ? updated : current));
+                    flashSaved();
+                  }}
+                />
                 {/* Cover path — inline editable */}
                 <div className='mt-4 w-full'>
                   <p className='mb-1 text-[10px] uppercase tracking-wider text-slate-500 dark:text-neutral-400'>
