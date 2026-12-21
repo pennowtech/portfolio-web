@@ -15,7 +15,11 @@ import {
   FiXCircle
 } from 'react-icons/fi';
 import { formatBytes } from '@utils/books/library/scannerModel';
-import { isPickedPath, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
+import usePhoneLayout from './usePhoneLayout';
+import DeviceManagement, { removable } from './DeviceManagement';
+import MobileDevices from './MobileDevices';
+import useDeviceTransfers from './useDeviceTransfers';
+import { isPickedPath } from '@utils/books/cloudUploadClient';
 
 const KIND_ICONS = { phone: FiSmartphone, kindle: FiTablet, ereader: FiTablet, drive: FiHardDrive, folder: FiFolder };
 const PAGE = 100;
@@ -48,56 +52,60 @@ const DevicesCatalog = () => {
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState('title');
   const [limit, setLimit] = useState(PAGE);
-  const [busyId, setBusyId] = useState(null);
-  const [selectedFileIds, setSelectedFileIds] = useState(() => new Set());
-  const [bulkUploading, setBulkUploading] = useState(false);
-  const [notice, setNotice] = useState('');
-  // Files added from a device's browser can't be read by the server: upload them from this browser instead.
+  const mobile = usePhoneLayout();
+  const transfers = useDeviceTransfers(setFiles);
+  const { jobs, upload, notice, addError, busyId, bulkUploading, selectedFileIds, setSelectedFileIds, addToLibrary } =
+    transfers;
   const pickInputRef = useRef(null);
   const [pickTarget, setPickTarget] = useState(null);
-  const uploadPickedFile = async (target, file) => {
-    setBusyId(target.id);
-    setNotice(`Uploading “${file.name}” to Cloudflare…`);
-    try {
-      const book = await uploadBookFileToCloud(target.bookId, file);
-      if (!book) {
-        setNotice(`Not uploaded: another book already has “${file.name}” in Cloudflare.`);
-        return;
-      }
-      setFiles((current) =>
-        current.map((f) =>
-          f.id === target.id ? { ...f, cloudKey: book.cloudKey, cloudFileName: book.cloudFileName } : f
-        )
-      );
-      setNotice(`Uploaded “${book.cloudFileName}” to Cloudflare. It now opens on any device.`);
-    } catch (err) {
-      setNotice(`Not uploaded: ${err.message}`);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const load = async () => {
+  const [access, setAccess] = useState('checking');
+  const controller = useRef();
+  const load = React.useCallback(async () => {
+    controller.current?.abort();
+    controller.current = new AbortController();
+    const { signal } = controller.current;
     setError('');
+    setAccess('checking');
+    setAvailable(new Set());
+    let list;
     try {
-      const { files: list } = await request('/api/admin/books/devices');
+      ({ files: list } = await request('/api/admin/books/devices', { signal }));
+      if (signal.aborted) return;
       setFiles(list);
-      // Which files can be opened right now (device connected, site running locally).
-      const paths = list.filter((f) => !f.missing).map((f) => f.path);
-      if (paths.length) {
-        request('/api/admin/books/library/availability', { method: 'POST', body: JSON.stringify({ paths }) })
-          .then((data) => setAvailable(new Set(data.available || [])))
-          .catch(() => {});
-      }
+      setSelectedFileIds((current) => new Set(list.filter((f) => current.has(f.id)).map((f) => f.id)));
     } catch (err) {
-      setError(err.message);
+      if (!signal.aborted) {
+        setError(err.message);
+        setAccess('unknown');
+      }
+      return;
     }
-  };
-
+    const paths = list.filter((f) => !f.missing && !isPickedPath(f.path)).map((f) => f.path);
+    try {
+      const found = new Set();
+      for (let i = 0; i < paths.length; i += 500) {
+        const data = await request('/api/admin/books/library/availability', {
+          signal,
+          method: 'POST',
+          body: JSON.stringify({ paths: paths.slice(i, i + 500) })
+        });
+        if (signal.aborted) return;
+        if (data.enabled === false) {
+          setAccess('disabled');
+          return;
+        }
+        data.available.forEach((path) => found.add(path));
+      }
+      setAvailable(found);
+      setAccess('ready');
+    } catch {
+      if (!signal.aborted) setAccess('unknown');
+    }
+  }, [setSelectedFileIds]);
   useEffect(() => {
     load();
-  }, []);
-
+    return () => controller.current?.abort();
+  }, [load]);
   const devices = useMemo(() => {
     const map = new Map();
     for (const f of files || []) {
@@ -111,6 +119,7 @@ const DevicesCatalog = () => {
           inLibrary: 0,
           missing: 0,
           lastSeen: '',
+          pickedOnly: true,
           connected: false
         });
       const d = map.get(f.deviceKey);
@@ -121,6 +130,7 @@ const DevicesCatalog = () => {
         if (f.bookId) d.inLibrary += 1;
       }
       if (f.lastSeenAt > d.lastSeen) d.lastSeen = f.lastSeenAt;
+      if (!isPickedPath(f.path)) d.pickedOnly = false;
       if (available.has(f.path)) d.connected = true;
     }
     return [...map.values()].sort((a, b) => b.count - a.count);
@@ -149,78 +159,72 @@ const DevicesCatalog = () => {
 
   useEffect(() => setLimit(PAGE), [device, format, view, query, sort]);
 
-  const addToLibrary = async (file) => {
-    setBusyId(file.id);
-    setNotice('');
-    try {
-      const { book } = await request('/api/admin/books/devices', {
-        method: 'POST',
-        body: JSON.stringify({ id: file.id })
-      });
-      setFiles((current) => current.map((f) => (f.id === file.id ? { ...f, bookId: book.id } : f)));
-      setNotice(`Added “${book.title}” to the library (Wishlist shelf). Open it to fetch details and a cover.`);
-    } catch (err) {
-      setNotice(err.message);
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const uploadToCloud = async (file, { silent = false } = {}) => {
-    setBusyId(file.id);
-    if (!silent) setNotice('');
-    try {
-      let targetBookId = file.bookId;
-      if (!targetBookId) {
-        const { book } = await request('/api/admin/books/devices', {
-          method: 'POST',
-          body: JSON.stringify({ id: file.id })
-        });
-        targetBookId = book.id;
-      }
-      const res = await fetch('/api/admin/books/cloud/upload-local', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookId: targetBookId, filePath: file.path })
-      });
-      const payload = await res.json().catch(() => null);
-      if (!res.ok || !payload?.ok) throw new Error(payload?.message || 'Cloud upload failed.');
-      setFiles((current) =>
-        current.map((f) =>
-          f.id === file.id
-            ? { ...f, bookId: targetBookId, cloudKey: payload.book.cloudKey, cloudFileName: payload.book.cloudFileName }
-            : f
-        )
-      );
-      if (!silent) setNotice(`Uploaded “${payload.book.cloudFileName || file.name}” to Cloudflare R2.`);
-      return true;
-    } catch (err) {
-      if (!silent) setNotice(err.message);
-      return false;
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const uploadSelectedToCloud = async () => {
-    const targets = visible.filter((f) => selectedFileIds.has(f.id) && available.has(f.path));
-    if (!targets.length) return;
-    setBulkUploading(true);
-    let okCount = 0;
-    for (let i = 0; i < targets.length; i++) {
-      setNotice(`Uploading ${i + 1} of ${targets.length}: ${targets[i].title || targets[i].name}…`);
-      const ok = await uploadToCloud(targets[i], { silent: true });
-      if (ok) okCount += 1;
-    }
-    setBulkUploading(false);
-    setSelectedFileIds(new Set());
-    setNotice(`Uploaded ${okCount} of ${targets.length} books to Cloudflare R2.`);
-  };
-
+  const targets = (mobile ? files || [] : visible).filter((f) => selectedFileIds.has(f.id) && available.has(f.path));
+  const [management, manage] = useState(null);
+  const managementDialog = management && (
+    <DeviceManagement
+      selection={management}
+      devices={devices}
+      available={available}
+      close={() => manage(null)}
+      complete={(removed, message, grouped, partial = false) => {
+        manage(null);
+        const ids = new Set(removed);
+        if (grouped) {
+          setDevice('all');
+          setQuery('');
+          load();
+        } else {
+          setFiles((current) => current.filter((f) => !ids.has(f.id)));
+          setSelectedFileIds((current) => new Set([...current].filter((id) => !ids.has(id))));
+          transfers.setJobs((current) => current.filter((j) => !ids.has(j.id)));
+          if (!files.some((f) => !ids.has(f.id) && f.deviceKey === device)) setDevice('all');
+          if (!files.some((f) => !ids.has(f.id) && f.ext === format)) setFormat('all');
+        }
+        transfers.setAddError(partial);
+        transfers.setNotice(message);
+      }}
+    />
+  );
+  if (mobile === null) return null;
+  if (mobile)
+    return (
+      <>
+        {managementDialog}
+        <MobileDevices
+          manage={manage}
+          {...{
+            files,
+            error,
+            load,
+            access,
+            available,
+            devices,
+            device,
+            setDevice,
+            view,
+            setView,
+            format,
+            setFormat,
+            formats,
+            query,
+            setQuery,
+            sort,
+            setSort,
+            visible,
+            limit,
+            setLimit,
+            transfers,
+            timeAgo,
+            targets
+          }}
+        />
+      </>
+    );
   if (error)
     return (
       <div className='rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200'>
-        {error}
+        {error} <button onClick={load}>Retry</button>
       </div>
     );
   if (!files) return <p className='text-sm text-slate-500'>Loading the device catalog…</p>;
@@ -244,6 +248,10 @@ const DevicesCatalog = () => {
 
   return (
     <div className='space-y-5'>
+      {managementDialog}
+      <button className='font-semibold underline' disabled={!!busyId} onClick={() => manage('devices')}>
+        Rename or merge devices
+      </button>
       {/* device cards */}
       <div className='grid gap-3 sm:grid-cols-2 lg:grid-cols-4'>
         {devices.map((d) => {
@@ -269,7 +277,15 @@ const DevicesCatalog = () => {
                   title={d.connected ? 'Connected now' : 'Not connected'}
                 >
                   <span className={`size-2 rounded-full ${d.connected ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                  {d.connected ? 'connected' : 'offline'}
+                  {d.pickedOnly
+                    ? 'browser files'
+                    : access === 'checking'
+                      ? 'checking'
+                      : access !== 'ready'
+                        ? 'unknown'
+                        : d.connected
+                          ? 'connected'
+                          : 'offline'}
                 </span>
               </div>
               <p className='mt-2 text-2xl font-black text-slate-900 dark:text-white'>{d.count}</p>
@@ -285,11 +301,25 @@ const DevicesCatalog = () => {
         })}
       </div>
 
+      {access === 'unknown' && (
+        <p role='alert'>
+          Couldn’t check access. <button onClick={load}>Retry</button>
+        </p>
+      )}
+      {jobs.length > 0 && (
+        <div role='status'>
+          {jobs.filter((j) => j.state === 'uploaded').length} of {jobs.length} uploaded{bulkUploading ? '…' : ''}
+          {jobs
+            .filter((j) => j.error || j.state === 'skipped')
+            .map((j) => (
+              <p key={j.id}>
+                {j.title} · {j.error || 'Skipped'}
+              </p>
+            ))}
+        </div>
+      )}
       {notice && (
-        <p
-          role='status'
-          className='rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200'
-        >
+        <p role='status' className={addError ? 'text-rose-700' : 'text-emerald-700'}>
           {notice}
         </p>
       )}
@@ -301,6 +331,7 @@ const DevicesCatalog = () => {
               <button
                 key={id}
                 type='button'
+                aria-pressed={view === id}
                 onClick={() => setView(id)}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${view === id ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
               >
@@ -356,6 +387,7 @@ const DevicesCatalog = () => {
           </select>
           <button
             type='button'
+            disabled={!!busyId}
             onClick={load}
             className='inline-flex h-9 items-center gap-1 rounded-lg border border-slate-300 px-2 text-xs dark:border-slate-700'
             title='Reload'
@@ -370,14 +402,28 @@ const DevicesCatalog = () => {
             {view === 'missing' && ' that were on the device at an earlier scan but not at the latest one'}
           </p>
           {selectedFileIds.size > 0 && (
+            <>
+              <button disabled={!!busyId} onClick={() => manage(files.filter((f) => selectedFileIds.has(f.id)))}>
+                Manage {selectedFileIds.size} selected
+              </button>
+              <button onClick={() => setSelectedFileIds(new Set())}>Clear selection</button>
+            </>
+          )}
+          {selectedFileIds.size > 0 && (
             <button
               type='button'
-              disabled={bulkUploading}
-              onClick={uploadSelectedToCloud}
+              disabled={
+                !!busyId || !targets.length || new Set(targets.map((f) => f.bookId || f.id)).size !== targets.length
+              }
+              onClick={() => upload(targets)}
               className='inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-600 disabled:opacity-60'
             >
               <FiUploadCloud className='size-3.5' />
-              {bulkUploading ? 'Uploading…' : `Upload ${selectedFileIds.size} selected to Cloud`}
+              {bulkUploading
+                ? 'Uploading…'
+                : new Set(targets.map((f) => f.bookId || f.id)).size !== targets.length
+                  ? 'Select only one copy per book'
+                  : `Upload ${targets.length} visible to Cloud`}
             </button>
           )}
         </div>
@@ -389,10 +435,10 @@ const DevicesCatalog = () => {
             const isSelected = selectedFileIds.has(f.id);
             return (
               <li key={f.id} className='flex flex-wrap items-center gap-3 px-4 py-2.5 lg:flex-nowrap'>
-                {isAccessible && (
+                {(isAccessible || removable(f)) && (
                   <input
                     type='checkbox'
-                    aria-label={`Select ${f.title || f.name} for cloud upload`}
+                    aria-label={`Select ${f.title || f.name}`}
                     checked={isSelected}
                     onChange={() =>
                       setSelectedFileIds((curr) => {
@@ -422,6 +468,15 @@ const DevicesCatalog = () => {
                   </p>
                 </div>
                 <div className='flex shrink-0 items-center gap-1.5'>
+                  {removable(f) && (
+                    <button
+                      disabled={!!busyId}
+                      onClick={() => manage([f])}
+                      className='text-xs font-semibold text-rose-700'
+                    >
+                      Remove…
+                    </button>
+                  )}
                   {f.missing ? (
                     <span
                       className='inline-flex items-center gap-1 text-xs text-slate-400'
@@ -441,7 +496,7 @@ const DevicesCatalog = () => {
                     !f.missing && (
                       <button
                         type='button'
-                        disabled={busyId === f.id}
+                        disabled={!!busyId}
                         onClick={() => addToLibrary(f)}
                         className='inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 px-2 text-xs font-semibold hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800'
                       >
@@ -457,8 +512,8 @@ const DevicesCatalog = () => {
                   {isAccessible && (
                     <button
                       type='button'
-                      disabled={busyId === f.id || bulkUploading}
-                      onClick={() => uploadToCloud(f)}
+                      disabled={!!busyId}
+                      onClick={() => upload([f])}
                       className='inline-flex h-8 items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
                       title={
                         f.cloudKey
@@ -467,13 +522,13 @@ const DevicesCatalog = () => {
                       }
                     >
                       {f.cloudKey ? <FiCloud className='size-3.5' /> : <FiUploadCloud className='size-3.5' />}
-                      {f.cloudKey ? 'In Cloud' : 'Upload to Cloud'}
+                      {f.cloudKey ? 'Sync again' : 'Upload to Cloud'}
                     </button>
                   )}
                   {isPickedPath(f.path) && f.bookId && !f.cloudKey && (
                     <button
                       type='button'
-                      disabled={busyId === f.id}
+                      disabled={!!busyId}
                       onClick={() => {
                         setPickTarget(f);
                         pickInputRef.current?.click();
@@ -519,7 +574,7 @@ const DevicesCatalog = () => {
           onChange={(e) => {
             const file = e.target.files?.[0];
             e.target.value = '';
-            if (file && pickTarget) uploadPickedFile(pickTarget, file);
+            if (file && pickTarget) upload([pickTarget], file);
           }}
         />
         {visible.length > limit && (

@@ -14,8 +14,8 @@ const BookDevicesPage = ({ adminEmail }) => (
     description='Every e-book found on your phone, Kindle, drives and folders.'
     activeNav='books'
   >
-    <div className='mx-auto max-w-7xl space-y-6 p-6 sm:p-8'>
-      <header className='flex flex-wrap items-end justify-between gap-4'>
+    <div className='mx-auto max-w-7xl md:space-y-6 md:p-8'>
+      <header className='hidden md:flex flex-wrap items-end justify-between gap-4'>
         <div>
           <span className='inline-flex items-center gap-1.5 rounded-full border border-amber-500/20 bg-amber-500/10 px-2.5 py-0.5 text-xs font-bold text-amber-600 dark:text-amber-400'>
             <FiSmartphone className='size-3.5' /> Device catalog
