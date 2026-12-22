@@ -77,7 +77,7 @@ export default function ArticleInspector({
           maxLength={500}
           placeholder='A short introduction for search and article cards…'
         />
-        <p className={styles.hint}>{form.description.length}/500 · You can finish this before publishing.</p>
+        <p className={styles.hint}>{form.description.length}/500 · At least 20 characters to publish.</p>
         <FieldError name='description' errors={errors} />
       </div>
       <div className={styles.field}>
@@ -119,6 +119,7 @@ export default function ArticleInspector({
             setTagError('');
             setTagsOpen(true);
           }}
+          id='article-tags'
           aria-haspopup='dialog'
         >
           <FiTag /> {tags.length ? 'Choose tags' : 'Select tags'}

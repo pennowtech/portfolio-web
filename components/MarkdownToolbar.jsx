@@ -36,8 +36,11 @@ const MarkdownToolbar = ({
   showLineNumbers,
   onToggleLineNumbers,
   compact = false,
+  issue = false,
   excludeFloatingTools = false,
   studio = false,
+  mobile = false,
+  selectionAction,
   extraActions
 }) => {
   const toolbarRef = useRef(null);
@@ -284,7 +287,7 @@ const MarkdownToolbar = ({
   };
 
   if (studio) {
-    const primaryTools = [0, 1, 3, 7];
+    const primaryTools = mobile ? [0, 1, 3] : [0, 1, 3, 7];
     const runMenuAction = (event, action) => {
       event.currentTarget.closest('details')?.removeAttribute('open');
       action();
@@ -308,7 +311,7 @@ const MarkdownToolbar = ({
           }}
         >
           <option value='' disabled>
-            Text style
+            {mobile ? 'Aa' : 'Text style'}
           </option>
           <option value='0'>Paragraph</option>
           <option value='2'>Heading 2</option>
@@ -326,6 +329,12 @@ const MarkdownToolbar = ({
         <details className={styles.menu}>
           <summary>+ Insert</summary>
           <div className={styles.menuContent}>
+            {mobile && (
+              <button type='button' onClick={() => onHelp()}>
+                <FiHelpCircle />
+                Markdown help
+              </button>
+            )}
             {tools
               .filter((_, index) => !primaryTools.includes(index))
               .map(({ icon: Icon, title, action }) => (
@@ -341,15 +350,18 @@ const MarkdownToolbar = ({
           </div>
         </details>
         <details className={`${styles.menu} ${styles.menuRight}`}>
-          <summary aria-label='More writing tools'>•••</summary>
+          <summary aria-label='More writing tools' className={selectionAction ? styles.active : undefined}>
+            •••
+          </summary>
           <div className={styles.menuContent}>
+            {selectionAction}
             <button type='button' onClick={handleUndo}>
               <LuUndo />
-              Undo (Ctrl/⌘ Z)
+              Undo{!mobile && ' (Ctrl/⌘ Z)'}
             </button>
             <button type='button' onClick={handleRedo}>
               <LuRedo />
-              Redo (Ctrl/⌘ Shift Z)
+              Redo{!mobile && ' (Ctrl/⌘ Shift Z)'}
             </button>
             <button type='button' onClick={onToggleLineNumbers}>
               <FiHash />
@@ -362,6 +374,75 @@ const MarkdownToolbar = ({
             {extraActions}
           </div>
         </details>
+      </div>
+    );
+  }
+
+  if (issue) {
+    const buttonClass =
+      'grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-600 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-300 dark:hover:bg-slate-700';
+    const common = ['Toggle bold (Ctrl/⌘ B)', 'Toggle italic (Ctrl/⌘ I)', 'Toggle inline code', 'Toggle bulleted list'];
+    return (
+      <div
+        role='toolbar'
+        aria-label='Issue Markdown formatting'
+        className='flex w-full min-w-0 flex-wrap items-center gap-0.5 px-1 py-1'
+      >
+        <button type='button' className={buttonClass} title='Undo' aria-label='Undo' onClick={handleUndo}>
+          <LuUndo />
+        </button>
+        <button
+          type='button'
+          className={`${buttonClass} hidden sm:grid`}
+          title='Redo'
+          aria-label='Redo'
+          onClick={handleRedo}
+        >
+          <LuRedo />
+        </button>
+        {tools
+          .filter(({ title }) => common.includes(title))
+          .map(({ icon: Icon, title, action }) => (
+            <button key={title} type='button' className={buttonClass} title={title} aria-label={title} onClick={action}>
+              <Icon aria-hidden='true' />
+            </button>
+          ))}
+        <select
+          aria-label='More Markdown formatting'
+          defaultValue=''
+          onChange={(event) => {
+            const selected = event.target.value;
+            if (selected === 'redo') handleRedo();
+            else if (selected.startsWith('h')) setHeading(Number(selected.slice(1)));
+            else tools.find(({ title }) => title === selected)?.action();
+            event.target.value = '';
+          }}
+          className='min-h-11 max-w-full rounded-lg border border-slate-300 bg-transparent px-2 text-sm dark:border-slate-700 dark:bg-slate-900'
+        >
+          <option value='' disabled>
+            More formatting
+          </option>
+          <option value='redo'>Redo</option>
+          <option value='h2'>Heading 2</option>
+          <option value='h3'>Heading 3</option>
+          {tools
+            .filter(
+              ({ title }) =>
+                !common.includes(title) &&
+                !title.startsWith('Embed') &&
+                !title.includes('LinkedIn') &&
+                !title.includes('Twitter') &&
+                !title.includes('YouTube')
+            )
+            .map(({ title }) => (
+              <option key={title} value={title}>
+                {title}
+              </option>
+            ))}
+        </select>
+        <button type='button' className={buttonClass} aria-label='Markdown help' title='Markdown help' onClick={onHelp}>
+          <FiHelpCircle />
+        </button>
       </div>
     );
   }
@@ -524,7 +605,7 @@ const MarkdownToolbar = ({
 
   return (
     <div
-      className='flex flex-wrap items-center gap-1 border-b border-slate-200/90 bg-gradient-to-r from-slate-50/95 via-white/90 to-slate-50/95 px-3 py-1.5 backdrop-blur-md dark:border-slate-800 dark:from-slate-900/95 dark:via-slate-900/90 dark:to-slate-900/95'
+      className='flex flex-nowrap overflow-x-auto items-center gap-1 border-b border-slate-200/90 bg-gradient-to-r from-slate-50/95 via-white/90 to-slate-50/95 px-3 py-1.5 backdrop-blur-md dark:border-slate-800 dark:from-slate-900/95 dark:via-slate-900/90 dark:to-slate-900/95 scrollbar-none shrink-0'
       role='toolbar'
       aria-label='Markdown formatting'
     >

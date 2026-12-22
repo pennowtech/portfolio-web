@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { FiBookOpen, FiCheck, FiX } from 'react-icons/fi';
 import { BOOK_SHELVES } from '@utils/books/bookService';
+import { fetchCollections } from '@utils/books/collectionsApi';
 import { BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 
 const suggestTitle = (markdown) => {
@@ -34,6 +35,14 @@ export default function SaveToBookModal({
   const [selectedBookId, setSelectedBookId] = useState(defaultBookId || studyBooks[0]?.id || '');
   const [newTitle, setNewTitle] = useState('');
   const [newShelf, setNewShelf] = useState('technical');
+  const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchCollections()
+      .then(setCollections)
+      .catch(() => {});
+  }, [isOpen]);
   const [chapterTitle, setChapterTitle] = useState('');
   const [contentMd, setContentMd] = useState('');
   const [saving, setSaving] = useState(false);
@@ -199,7 +208,7 @@ export default function SaveToBookModal({
                 onChange={(e) => setNewShelf(e.target.value)}
                 className='mt-1 w-full min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs text-slate-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
               >
-                {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
+                {collections.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>

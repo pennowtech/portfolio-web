@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { signOut } from 'next-auth/react';
 import { useEffect, useState } from 'react';
+import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import {
   FiActivity,
   FiArrowLeft,
@@ -25,20 +26,20 @@ const navigation = [
   { view: 'overview', label: 'Overview', icon: FiHome },
   { view: 'backlog', label: 'Backlog', icon: FiList },
   { view: 'board', label: 'Sprint board', icon: FiColumns },
-  { view: 'calendar', label: 'Calendar', icon: FiCalendar },
+  { view: 'calendar', label: 'Due dates', icon: FiCalendar },
   { view: 'reports', label: 'Reports', icon: FiActivity },
   { view: 'projects', label: 'Projects', icon: FiFolder },
   { view: 'integrations', label: 'Integrations & health', icon: FiCpu },
-  { view: 'settings', label: 'Settings', icon: FiSettings }
+  { view: 'settings', label: 'Workspace settings', icon: FiSettings }
 ];
 
-const Sidebar = ({ adminEmail, currentView, currentProject, projects = [] }) => {
+const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNavigate }) => {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const navExtra = currentProject ? { project: currentProject.key } : {};
 
   return (
-    <aside className='flex h-full w-[17rem] shrink-0 flex-col overflow-y-auto bg-emerald-950 px-4 py-5 text-emerald-50'>
+    <aside className='flex h-full w-full max-w-[17rem] shrink-0 flex-col overflow-y-auto bg-emerald-950 px-4 py-5 text-emerald-50'>
       {/* Quick Admin Hub Switcher */}
       <div className='mb-4 pb-3 border-b border-emerald-800/80'>
         <Link
@@ -68,7 +69,10 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [] }) => 
               <Link
                 key={project.key}
                 href={workspaceHref(currentView, { project: project.key })}
-                onClick={() => setSwitcherOpen(false)}
+                onClick={() => {
+                  setSwitcherOpen(false);
+                  onNavigate?.();
+                }}
                 className={`flex items-center justify-between gap-2 px-3 py-2.5 text-sm ${
                   project.key === currentProject?.key
                     ? 'bg-emerald-800 font-semibold text-white'
@@ -81,7 +85,10 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [] }) => 
             ))}
             <Link
               href={workspaceHref('projects')}
-              onClick={() => setSwitcherOpen(false)}
+              onClick={() => {
+                setSwitcherOpen(false);
+                onNavigate?.();
+              }}
               className='block border-t border-emerald-800 px-3 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-800/60'
             >
               Manage projects
@@ -89,23 +96,27 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [] }) => 
           </div>
         )}
       </div>
-      <p className='mb-2 mt-7 px-2 text-[10px] font-bold uppercase tracking-[.16em] text-emerald-300/50'>
+      <p className='mb-2 mt-7 px-2 text-[10px] font-bold uppercase tracking-[.16em] text-emerald-200/80'>
         Plan and deliver
       </p>
       <nav aria-label='Issueboard navigation' className='space-y-1'>
-        {navigation.map(({ view, label, icon: Icon }) => (
-          <Link
-            key={view}
-            href={workspaceHref(view, navExtra)}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
-              currentView === view
-                ? 'bg-emerald-800 text-white shadow-[inset_3px_0_0_#6ee7a4]'
-                : 'text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
-            }`}
-          >
-            <Icon aria-hidden='true' />
-            {label}
-          </Link>
+        {navigation.map(({ view, label, icon: Icon }, index) => (
+          <div key={view}>
+            {index === 5 && <p className='mb-2 mt-5 px-2 text-xs font-semibold text-emerald-200/80'>Workspace</p>}
+            <Link
+              aria-current={currentView === view ? 'page' : undefined}
+              href={workspaceHref(view, navExtra)}
+              onClick={onNavigate}
+              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
+                currentView === view
+                  ? 'bg-emerald-800 text-white font-semibold'
+                  : 'text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
+              }`}
+            >
+              <Icon aria-hidden='true' />
+              {label}
+            </Link>
+          </div>
         ))}
       </nav>
       <div className='mt-auto border-t border-emerald-800 pt-4'>
@@ -115,8 +126,8 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [] }) => 
           <button
             type='button'
             onClick={() => setSettingsOpen(true)}
-            title='Settings'
-            aria-label='Settings'
+            title='Account preferences'
+            aria-label='Account preferences'
             className='rounded-lg p-1.5 text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
           >
             <FiSettings className='size-4' />
@@ -145,27 +156,17 @@ const IssueboardShell = ({
   subtitle,
   headerActions,
   onCreate,
+  createDisabled = false,
   children
 }) => {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => setMenuOpen(false), [router.asPath]);
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const close = (event) => event.key === 'Escape' && setMenuOpen(false);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', close);
-    };
-  }, [menuOpen]);
 
   return (
-    <div className='h-screen overflow-hidden flex bg-slate-100 font-Inter text-slate-900 dark:bg-slate-950 dark:text-slate-100'>
-      <div className='fixed inset-y-0 left-0 z-40 hidden lg:block'>
+    <div className='h-dvh overflow-hidden flex bg-slate-100 font-Inter text-slate-900 dark:bg-slate-950 dark:text-slate-100'>
+      <div className='fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block'>
         <Sidebar
           adminEmail={adminEmail}
           currentView={currentView}
@@ -173,34 +174,29 @@ const IssueboardShell = ({
           projects={projects}
         />
       </div>
-      {menuOpen && (
-        <div className='fixed inset-0 z-50 lg:hidden'>
+      <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} className='fixed inset-0 z-50 lg:hidden'>
+        <div className='absolute inset-0 bg-slate-950/60' aria-hidden='true' />
+        <DialogPanel className='relative h-full w-[min(86vw,17rem)]'>
+          <DialogTitle className='sr-only'>Issueboard navigation</DialogTitle>
+          <Sidebar
+            onNavigate={() => setMenuOpen(false)}
+            adminEmail={adminEmail}
+            currentView={currentView}
+            currentProject={currentProject}
+            projects={projects}
+          />
           <button
             type='button'
             aria-label='Close menu'
-            className='absolute inset-0 h-full w-full bg-slate-950/60'
             onClick={() => setMenuOpen(false)}
-          />
-          <div className='relative h-full w-[min(86vw,17rem)]'>
-            <Sidebar
-              adminEmail={adminEmail}
-              currentView={currentView}
-              currentProject={currentProject}
-              projects={projects}
-            />
-            <button
-              type='button'
-              aria-label='Close menu'
-              onClick={() => setMenuOpen(false)}
-              className='absolute right-3 top-3 grid size-9 place-items-center rounded-lg text-white hover:bg-emerald-900'
-            >
-              <FiX />
-            </button>
-          </div>
-        </div>
-      )}
-      <div className='flex flex-col flex-1 h-screen min-w-0 lg:pl-[17rem] overflow-hidden'>
-        <header className='shrink-0 z-30 flex min-h-16 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur md:px-7 dark:border-slate-800 dark:bg-slate-900/90'>
+            className='absolute right-2 top-1 grid size-8 place-items-center rounded-lg text-white hover:bg-emerald-900'
+          >
+            <FiX />
+          </button>
+        </DialogPanel>
+      </Dialog>
+      <div className='flex flex-col flex-1 h-dvh min-w-0 lg:pl-[17rem] overflow-hidden'>
+        <header className='shrink-0 z-30 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-4 py-2 md:px-7 dark:border-slate-800 dark:bg-slate-900'>
           <button
             type='button'
             aria-label='Open issueboard navigation'
@@ -222,14 +218,29 @@ const IssueboardShell = ({
               )}
             </div>
           </div>
-          {headerActions && <div className='flex items-center gap-2'>{headerActions}</div>}
+          {headerActions && (
+            <div className='order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto'>
+              {headerActions}
+            </div>
+          )}
           {onCreate && (
-            <button type='button' onClick={onCreate} className='button inline-flex items-center gap-2 text-sm'>
-              <FiPlus /> <span className='hidden sm:inline'>Create issue</span>
+            <button
+              type='button'
+              onClick={onCreate}
+              disabled={createDisabled}
+              aria-label='Create issue'
+              title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
+              className='button inline-flex shrink-0 items-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50'
+            >
+              <FiPlus aria-hidden='true' />{' '}
+              <span>
+                Create<span className='hidden sm:inline'> issue</span>
+              </span>
             </button>
           )}
         </header>
         <main
+          id='issueboard-main'
           className={`mx-auto w-full max-w-[100rem] p-4 md:p-6 flex-1 min-h-0 ${
             currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
           }`}

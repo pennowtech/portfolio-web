@@ -66,6 +66,7 @@ export const recordScan = async ({ root, files, label, kind, complete, extension
       isbn: f.meta?.isbn || '',
       fingerprint: f.fingerprint || null,
       missing: false,
+      dismissed_at: null,
       last_seen_at: startedAt,
       ...(f.libraryMatch?.book?.id ? { book_id: f.libraryMatch.book.id } : {})
     };
@@ -106,7 +107,7 @@ export const listCatalog = async () => {
   const all = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await getIssueboardSupabaseAdmin()
-      .from(TABLE)
+      .from('book_device_catalog')
       .select('*')
       .order('device_label')
       .order('relative_path')
@@ -117,8 +118,12 @@ export const listCatalog = async () => {
   }
   return all.map((r) => ({
     id: r.id,
-    deviceKey: r.device_key,
-    deviceLabel: r.device_label,
+    deviceKey: r.group_key || r.device_key,
+    sourceKey: r.device_key,
+    sourceLabel: r.device_label,
+    revision: r.updated_at,
+    libraryProtected: r.library_protected,
+    deviceLabel: r.group_label || r.device_label,
     deviceKind: r.device_kind,
     relativePath: r.relative_path,
     path: r.path,
@@ -176,12 +181,14 @@ export const linkCatalogFile = async (id, bookId) => {
 export const catalogAfterApply = async ({ source, finalPath, deleted, bookId }) => {
   try {
     const supabase = getIssueboardSupabaseAdmin();
-    const { data: row } = await supabase.from(TABLE).select('*').eq('path', source).maybeSingle();
-    if (!row) return;
     if (deleted) {
-      await supabase.from(TABLE).delete().eq('id', row.id);
+      const { error } = await supabase.from(TABLE).delete().eq('path', source);
+      throwIfError(error);
       return;
     }
+    const { data: row } = await supabase.from(TABLE).select('*').eq('path', source).maybeSingle();
+    if (!row) return;
+
     const patch = bookId ? { book_id: bookId } : {};
     if (finalPath && finalPath !== source) {
       const sameDevice =
@@ -196,6 +203,7 @@ export const catalogAfterApply = async ({ source, finalPath, deleted, bookId }) 
         relative_path: id.relativePath,
         name: path.posix.basename(finalPath.replace(/\\/g, '/')),
         missing: false,
+        dismissed_at: null,
         last_seen_at: new Date().toISOString()
       });
       // The destination may already be catalogued (e.g. a previous scan there): replace that row.
@@ -240,6 +248,7 @@ export const recordPickedFiles = async ({ label, kind, files }) => {
     isbn: f.isbn || '',
     fingerprint: f.fingerprint || null,
     missing: false,
+    dismissed_at: null,
     last_seen_at: now
   }));
   const saved = new Map();

@@ -1,4 +1,4 @@
-import { deleteComment, updateComment } from '@utils/issueboard/commentService';
+import { deleteComment, restoreComment, updateComment } from '@utils/issueboard/commentService';
 import {
   allowIssueboardMethods,
   consumeIssueboardRateLimit,
@@ -13,7 +13,7 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 export default async function handler(req, res) {
   const actor = await requireIssueboardAdminApi(req, res);
-  if (!actor || !allowIssueboardMethods(req, res, ['PATCH', 'DELETE'])) return;
+  if (!actor || !allowIssueboardMethods(req, res, ['PATCH', 'DELETE', 'POST'])) return;
   const requestId = issueboardRequestId(req);
   res.setHeader('X-Request-Id', requestId);
 
@@ -48,12 +48,30 @@ export default async function handler(req, res) {
       });
 
     if (req.method === 'DELETE') {
-      const deleted = await deleteComment(commentId, actor.email);
-      if (!deleted)
+      const deletedAt = await deleteComment(commentId, actor.email);
+      if (!deletedAt)
         return res
           .status(404)
           .json({ ok: false, requestId, error: { code: 'COMMENT_NOT_FOUND', message: 'Comment not found.' } });
-      return res.status(200).json({ ok: true, requestId });
+      return res.status(200).json({ ok: true, requestId, deletedAt });
+    }
+
+    if (req.method === 'POST') {
+      const deletedAt = req.body?.deletedAt;
+      const age = Date.now() - Date.parse(deletedAt);
+      // Allow a small transport grace period beyond the ten-second UI window.
+      if (typeof deletedAt !== 'string' || !Number.isFinite(age) || age < 0 || age > 20000)
+        return res
+          .status(409)
+          .json({ ok: false, requestId, error: { code: 'UNDO_EXPIRED', message: 'The undo window has expired.' } });
+      const comment = await restoreComment(commentId, actor.email, deletedAt);
+      if (!comment)
+        return res.status(404).json({
+          ok: false,
+          requestId,
+          error: { code: 'COMMENT_NOT_FOUND', message: 'This comment could not be restored.' }
+        });
+      return res.status(200).json({ ok: true, requestId, comment });
     }
 
     const parsed = commentBodySchema.safeParse(req.body);

@@ -424,6 +424,8 @@ export const materialize = async (uri) => {
 // ─── changes on the phone ───────────────────────────────────────────────────
 const sameDevice = (a, b) => a.transport === b.transport && a.device === b.device;
 
+export const phoneFileStat = async (uri) => (await statPhoneFiles([uri])).get(uri);
+
 export const phoneExists = async (uri) => (await statPhoneFiles([uri])).has(uri);
 
 export const phoneDelete = async (uri) => {

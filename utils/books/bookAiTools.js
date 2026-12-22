@@ -9,9 +9,12 @@
 // always run immediately. `execute` returns `{ before, after }` for mutating
 // tools so the UI can render a diff and offer Undo.
 import { listBooks, findBook, insertBook, patchBook, removeBook } from './bookRepository';
+import { listCollections } from './collectionsRepository';
 import { readUrl, WebReadError } from './webReader';
 
-const SHELVES = ['technical', 'philosophy', 'fiction', 'business', 'wishlist'];
+// Collections are user-defined (see collectionsRepository.js), so their ids can't be a static
+// enum here; call list_collections first to see the real ones. "wishlist" is never a shelf --
+// it's one of STATUSES, a book's reading status, independent of which collection it's in.
 const STATUSES = ['wishlist', 'queued', 'reading', 'completed', 'reference'];
 const FORMATS = ['physical', 'ebook', 'audio'];
 
@@ -20,7 +23,7 @@ const bookFieldsSchema = {
   properties: {
     title: { type: 'string' },
     author: { type: 'string' },
-    shelf: { type: 'string', enum: SHELVES },
+    shelf: { type: 'string', description: "A collection id from list_collections, e.g. 'technical'." },
     status: { type: 'string', enum: STATUSES },
     format: { type: 'string', enum: FORMATS },
     description: { type: 'string', description: 'Synopsis / overview.' },
@@ -60,6 +63,15 @@ const matches = (haystack, needle) =>
 
 export const BOOK_TOOLS = [
   {
+    name: 'list_collections',
+    mutating: false,
+    description:
+      "List the library's collections (what a book's `shelf` can be set to) with how many books are in each. " +
+      "Call this before setting or filtering by `shelf` -- they're user-defined, not a fixed list.",
+    parameters: { type: 'object', properties: {}, additionalProperties: false },
+    execute: async () => ({ collections: await listCollections() })
+  },
+  {
     name: 'list_books',
     mutating: false,
     description:
@@ -67,7 +79,7 @@ export const BOOK_TOOLS = [
     parameters: {
       type: 'object',
       properties: {
-        shelf: { type: 'string', enum: SHELVES },
+        shelf: { type: 'string', description: 'A collection id from list_collections.' },
         status: { type: 'string', enum: STATUSES },
         query: { type: 'string', description: 'Case-insensitive substring match over title, author and genre.' }
       },

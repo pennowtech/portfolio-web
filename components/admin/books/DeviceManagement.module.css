@@ -1,0 +1,111 @@
+.dialog {
+  margin: auto;
+  max-height: 88dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  width: min(480px, 100%);
+  max-width: 100%;
+  padding: 0 18px calc(18px + env(safe-area-inset-bottom));
+  border: 1px solid var(--line, #ddd);
+  background: var(--paper, #fcf8ef);
+  color: var(--ink, #302821);
+  border-radius: 18px;
+  font: 15px/1.5 system-ui;
+  overflow-wrap: anywhere;
+  --danger: #a4271d;
+}
+:global(.dark) .dialog {
+  --paper: #191a18;
+  --ink: #faf3e6;
+  --green: #88dbb6;
+  --danger: #ffa89e;
+  --line: #463f37;
+}
+.dialog::backdrop {
+  background: #19181085;
+}
+.header,
+.dialog label,
+.dialog button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+}
+.header {
+  position: sticky;
+  top: 0;
+  background: inherit;
+  padding: 8px 0;
+  justify-content: space-between;
+}
+.header h2 {
+  font:
+    24px/1.2 Georgia,
+    serif;
+}
+.dialog button {
+  justify-content: center;
+  min-width: 44px;
+  width: 100%;
+  font-weight: 600;
+  color: var(--green, #145b43);
+  border-radius: 10px;
+}
+.header button {
+  width: 44px;
+}
+.dialog p {
+  margin: 8px 0 16px;
+}
+.dialog label,
+.dialog li {
+  border-top: 1px solid var(--line, #ddd);
+  padding: 8px 0;
+}
+.dialog small {
+  display: block;
+  font-size: 13px;
+}
+.dialog input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--green, #145b43);
+}
+.dialog .name {
+  display: block;
+  margin-bottom: 12px;
+}
+.name input {
+  padding: 10px;
+  width: 100%;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+}
+.dialog .primary {
+  background: var(--green, #145b43);
+  color: var(--paper, #fff);
+}
+.dialog .danger,
+.dialog [role='alert'] {
+  color: var(--danger);
+}
+.dialog .danger {
+  border: 1px solid var(--danger);
+  margin-top: 12px;
+}
+.dialog :disabled {
+  opacity: 0.5;
+}
+@media (max-width: 767px) {
+  .dialog {
+    margin: auto auto 0;
+    border-radius: 18px 18px 0 0;
+  }
+}
+.dialog ul {
+  max-height: 32dvh;
+  overflow-y: auto;
+}

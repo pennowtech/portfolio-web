@@ -23,6 +23,7 @@ import {
 } from 'react-icons/fi';
 import { getBookCoverSrc, BOOK_SHELVES } from '@utils/books/bookService';
 import { createPersistedBook, updatePersistedBook } from '@utils/books/bookApi';
+import { fetchCollections } from '@utils/books/collectionsApi';
 import { loadAiConfig, getActiveProviderCreds } from '@utils/admin/aiConfigStore';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
 import BatchImportStudio from './books/BatchImportStudio';
@@ -180,6 +181,8 @@ export const QuickAddModal = ({
   const [titleQuery, setTitleQuery] = useState('');
   const [isbnQuery, setIsbnQuery] = useState('');
   const [studioShelf, setStudioShelf] = useState('technical');
+  // Real, user-editable collections; BOOK_SHELVES (no "all") is just the fallback before they load.
+  const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
   const [studioStatus, setStudioStatus] = useState('queued');
   const [coverImageDataUrl, setCoverImageDataUrl] = useState('');
   const [coverImageName, setCoverImageName] = useState('');
@@ -239,6 +242,13 @@ export const QuickAddModal = ({
     setAutofillExtra(EMPTY_EXTRA);
     setRawAiResponse(null);
   };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetchCollections()
+      .then(setCollections)
+      .catch(() => {});
+  }, [isOpen]);
 
   // Reset when opening.
   useEffect(() => {
@@ -475,7 +485,7 @@ export const QuickAddModal = ({
       setLookupTook(took());
       resetBookFields();
       setRawAiResponse(b);
-      if (b.shelf && BOOK_SHELVES.some((s) => s.id === b.shelf)) setStudioShelf(b.shelf);
+      if (b.shelf && collections.some((s) => s.id === b.shelf)) setStudioShelf(b.shelf);
       setBookTitle(b.title || parsed.title || '');
       setBookAuthor(b.author || parsed.author || '');
       if (b.genre) setBookGenre(b.genre);
@@ -564,7 +574,7 @@ export const QuickAddModal = ({
         publishedYear: autofillExtra.publishedYear || undefined,
         legacy: autofillExtra.legacy || undefined
       };
-      const shelfLabel = BOOK_SHELVES.find((s) => s.id === studioShelf)?.label || studioShelf;
+      const shelfLabel = collections.find((s) => s.id === studioShelf)?.label || studioShelf;
       const saved = overwritingBook
         ? await updatePersistedBook(overwritingBook.id, bookPayload)
         : await createPersistedBook(bookPayload);
@@ -849,7 +859,7 @@ export const QuickAddModal = ({
               </p>
               <p className='mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600 dark:text-slate-400 [&>*+*]:before:mr-1.5 [&>*+*]:before:content-["·"]'>
                 <span>
-                  {BOOK_SHELVES.find((s) => s.id === existingMatch.book.shelf)?.label || existingMatch.book.shelf}
+                  {collections.find((s) => s.id === existingMatch.book.shelf)?.label || existingMatch.book.shelf}
                 </span>
                 <span>
                   {READING_STATUS_OPTIONS.find((s) => s.id === existingMatch.book.status)?.label ||
@@ -1009,7 +1019,7 @@ export const QuickAddModal = ({
             onChange={(e) => setStudioShelf(e.target.value)}
             className={FIELD}
           >
-            {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
+            {collections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.label}
               </option>
@@ -1406,7 +1416,12 @@ export const QuickAddModal = ({
                 Paste titles and authors or ISBNs, or load a CSV. Each book is looked up in turn; check and approve them
                 before they go on your shelves.
               </p>
-              <BatchImportStudio onBookCreated={onBookCreated} onClose={onClose} existingBooks={existingBooks} />
+              <BatchImportStudio
+                onBookCreated={onBookCreated}
+                onClose={onClose}
+                existingBooks={existingBooks}
+                collections={collections}
+              />
             </div>
           )}
 

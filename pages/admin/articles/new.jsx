@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AdminLayout from '@components/admin/AdminLayout';
 import ArticleEditor from '@components/ArticleEditor';
 import { authOptions, isAdminSession } from '@utils/authOptions';
@@ -7,6 +7,14 @@ import { getServerSession } from 'next-auth/next';
 
 const NewArticlePage = ({ adminEmail, defaultPublicationDate }) => {
   const [focusMode, setFocusMode] = useState(false);
+  const [mobile, setMobile] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 850px)');
+    const sync = () => setMobile(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
   return (
     <AdminLayout
       adminEmail={adminEmail}
@@ -14,12 +22,13 @@ const NewArticlePage = ({ adminEmail, defaultPublicationDate }) => {
       description='Private SinghBuildsTech author workspace.'
       hideContextSidebar={true}
       hideHeader={true}
-      focusMode={focusMode}
+      focusMode={mobile || focusMode}
     >
       <ArticleEditor
         adminEmail={adminEmail}
         defaultPublicationDate={defaultPublicationDate}
-        focusMode={focusMode}
+        mobile={mobile}
+        focusMode={!mobile && focusMode}
         onFocusModeChange={setFocusMode}
       />
     </AdminLayout>

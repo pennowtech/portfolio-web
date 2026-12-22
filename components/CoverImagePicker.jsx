@@ -139,6 +139,7 @@ const CoverImagePicker = ({
       {compact && (
         <button
           type='button'
+          id='article-coverUrl'
           aria-expanded={sourcesOpen}
           onClick={() => setSourcesOpen((open) => !open)}
           className='text-xs text-emerald-700 underline underline-offset-4 dark:text-emerald-300'

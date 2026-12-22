@@ -37,7 +37,7 @@ const bookSchema = z
   .object({
     title: z.string().trim().min(1).max(300),
     author: z.string().trim().min(1).max(300),
-    shelf: z.enum(['technical', 'philosophy', 'fiction', 'business', 'wishlist']).optional(),
+    shelf: z.string().trim().min(1).max(80).optional(),
     status: z.enum(['wishlist', 'queued', 'reading', 'completed', 'reference']).optional(),
     totalPages: z.coerce.number().int().positive().max(100000).optional(),
     currentPage: z.coerce.number().int().min(0).optional(),
@@ -265,8 +265,15 @@ export default async function handler(req, res) {
       const message =
         error instanceof LibraryAccessError || error instanceof PhoneError
           ? error.message
-          : known[error?.code] || error?.message || 'Failed.';
-      if (!(error instanceof LibraryAccessError || error instanceof PhoneError) && !known[error?.code])
+          : error?.code === '23503' && String(error.message).includes('shelf')
+            ? 'That collection doesn’t exist.'
+            : known[error?.code] || error?.message || 'Failed.';
+      const isShelfFkError = error?.code === '23503' && String(error.message).includes('shelf');
+      if (
+        !(error instanceof LibraryAccessError || error instanceof PhoneError) &&
+        !known[error?.code] &&
+        !isShelfFkError
+      )
         console.error('Library apply operation failed:', error);
       results.push({ key: op.key, ok: false, message });
     }

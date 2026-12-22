@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { requireIssueboardAdminApi } from '@utils/issueboard/api';
 import { PhoneError, isPhonePath, listPhones, materialize, parsePhonePath } from './phoneStorage';
 import { createPresignedR2Url, isR2Configured } from '@utils/books/cloudR2';
+import { BOOK_FORMATS, DEFAULT_FILE_TYPES } from '@utils/books/bookFormats';
 
 // A book's Cloudflare R2 copy, addressed by its object key: cloud://books/<file name> (older uploads:
 // cloud://books/<bookId>/<file name>).
@@ -44,34 +45,8 @@ const materializeCloud = async (uri) => {
   return file;
 };
 
-export const BOOK_FORMATS = {
-  epub: { label: 'EPUB', mime: 'application/epub+zip', viewer: 'epub' },
-  pdf: { label: 'PDF', mime: 'application/pdf', viewer: 'pdf' },
-  mobi: { label: 'MOBI', mime: 'application/x-mobipocket-ebook', viewer: null },
-  azw: { label: 'AZW', mime: 'application/vnd.amazon.ebook', viewer: null },
-  azw3: { label: 'AZW3', mime: 'application/vnd.amazon.ebook', viewer: null },
-  kfx: { label: 'KFX', mime: 'application/octet-stream', viewer: null },
-  prc: { label: 'PRC', mime: 'application/x-mobipocket-ebook', viewer: null },
-  fb2: { label: 'FB2', mime: 'text/xml', viewer: null },
-  djvu: { label: 'DjVu', mime: 'image/vnd.djvu', viewer: null },
-  cbz: { label: 'CBZ', mime: 'application/vnd.comicbook+zip', viewer: null },
-  cbr: { label: 'CBR', mime: 'application/vnd.comicbook-rar', viewer: null },
-  txt: { label: 'Text', mime: 'text/plain; charset=utf-8', viewer: 'text' },
-  rtf: { label: 'RTF', mime: 'application/rtf', viewer: null }
-};
-export const DEFAULT_SCAN_EXTENSIONS = [
-  'epub',
-  'pdf',
-  'mobi',
-  'azw',
-  'azw3',
-  'kfx',
-  'prc',
-  'fb2',
-  'djvu',
-  'cbz',
-  'cbr'
-];
+export { BOOK_FORMATS };
+export const DEFAULT_SCAN_EXTENSIONS = DEFAULT_FILE_TYPES;
 
 const SKIP_DIRECTORIES = new Set(
   [

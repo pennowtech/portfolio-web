@@ -34,7 +34,12 @@ const READING_STATUSES = [
   { id: 'abandoned', label: 'Abandoned' }
 ];
 
-export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }) => {
+export const BatchImportStudio = ({
+  onBookCreated,
+  onClose,
+  existingBooks = [],
+  collections = BOOK_SHELVES.filter((s) => s.id !== 'all')
+}) => {
   const [sourceType, setSourceType] = useState('csv'); // 'csv' | 'isbn'
   const [rawText, setRawText] = useState('');
   const [items, setItems] = useState([]);
@@ -760,7 +765,7 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
                     ? b.description.slice(0, 25) + (b.description.length > 25 ? '…' : '')
                     : '—';
 
-                  const shelfOption = BOOK_SHELVES.find((s) => s.id === (b.shelf || 'technical'));
+                  const shelfOption = collections.find((s) => s.id === (b.shelf || 'technical'));
 
                   return (
                     <tr
@@ -1013,7 +1018,7 @@ export const BatchImportStudio = ({ onBookCreated, onClose, existingBooks = [] }
                     onChange={(e) => setEditForm((p) => ({ ...p, shelf: e.target.value }))}
                     className='w-full rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-850 px-3 py-1.5 text-xs text-slate-900 dark:text-white outline-none focus:border-indigo-500 font-sans'
                   >
-                    {BOOK_SHELVES.map((shelf) => (
+                    {collections.map((shelf) => (
                       <option key={shelf.id} value={shelf.id}>
                         {shelf.label}
                       </option>

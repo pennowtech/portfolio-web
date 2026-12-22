@@ -8,6 +8,8 @@ import {
   FiAlertTriangle,
   FiBook,
   FiCheck,
+  FiChevronDown,
+  FiChevronRight,
   FiFolder,
   FiInfo,
   FiLoader,
@@ -18,7 +20,8 @@ import {
   FiX
 } from 'react-icons/fi';
 import { fetchBooks } from '@utils/books/bookApi';
-import { loadBookSettings } from '@utils/books/bookSettingsStore';
+import { loadBookSettings, saveBookSettings } from '@utils/books/bookSettingsStore';
+import { fileTypeLabel } from '@utils/books/bookFormats';
 import { PICKABLE_EXTENSIONS, extensionOfName, readPickedBook } from '@utils/books/library/browserBookMeta';
 import { coverBlobToDataUrl, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
 import { hasAiProvider, lookupBookDetails } from '@utils/books/bookLookupClient';
@@ -97,6 +100,95 @@ const matchBook = (books, edit, fingerprint) => {
   return m ? { reason: m.reason === 'isbn' ? 'same ISBN' : 'same title', book: m.book } : null;
 };
 
+const detailInputClass =
+  'min-h-9 w-full rounded-lg border border-stone-300 bg-white px-2 text-xs text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100';
+
+const DetailField = ({ label, children, className = '' }) => (
+  <label className={`block space-y-1 ${className}`}>
+    <span className='text-[10px] font-bold uppercase tracking-wide text-stone-500 dark:text-stone-400'>{label}</span>
+    {children}
+  </label>
+);
+
+/** Full detail editor for one picked book, opened with "Edit details" -- the same fields
+    available when editing a book already in the library, so nothing needs fixing up later. */
+const ItemDetailEditor = ({ item, setEdit }) => (
+  <div className='grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40'>
+    <DetailField label='Genre' className='col-span-2 sm:col-span-1'>
+      <input
+        className={detailInputClass}
+        value={item.edit.genre || ''}
+        onChange={(e) => setEdit({ genre: e.target.value })}
+      />
+    </DetailField>
+    <DetailField label='Publisher' className='col-span-2 sm:col-span-1'>
+      <input
+        className={detailInputClass}
+        value={item.edit.publisher || ''}
+        onChange={(e) => setEdit({ publisher: e.target.value })}
+      />
+    </DetailField>
+    <DetailField label='Year'>
+      <input
+        className={detailInputClass}
+        inputMode='numeric'
+        value={item.edit.publishedYear || ''}
+        onChange={(e) => setEdit({ publishedYear: e.target.value.replace(/\D/g, '').slice(0, 4) })}
+      />
+    </DetailField>
+    <DetailField label='Pages'>
+      <input
+        className={detailInputClass}
+        inputMode='numeric'
+        value={item.edit.totalPages || ''}
+        onChange={(e) => setEdit({ totalPages: e.target.value.replace(/\D/g, '').slice(0, 6) })}
+      />
+    </DetailField>
+    <DetailField label='ISBN'>
+      <input
+        className={detailInputClass}
+        value={item.edit.isbn || ''}
+        onChange={(e) => setEdit({ isbn: e.target.value })}
+      />
+    </DetailField>
+    <DetailField label='Language'>
+      <input
+        className={detailInputClass}
+        value={item.edit.language || ''}
+        onChange={(e) => setEdit({ language: e.target.value })}
+      />
+    </DetailField>
+    <DetailField label='Rating (0–5)'>
+      <input
+        className={detailInputClass}
+        inputMode='decimal'
+        value={item.edit.rating ?? ''}
+        onChange={(e) => setEdit({ rating: e.target.value.replace(/[^\d.]/g, '').slice(0, 3) })}
+        onBlur={(e) => {
+          const n = Number(e.target.value);
+          setEdit({ rating: e.target.value === '' || !Number.isFinite(n) ? '' : Math.min(5, Math.max(0, n)) });
+        }}
+      />
+    </DetailField>
+    <DetailField label='Cover image URL'>
+      <input
+        className={detailInputClass}
+        value={item.edit.coverUrl || ''}
+        onChange={(e) => setEdit({ coverUrl: e.target.value })}
+        placeholder='Filled by online lookup, or paste a URL'
+      />
+    </DetailField>
+    <DetailField label='Description' className='col-span-2'>
+      <textarea
+        rows={3}
+        className={`${detailInputClass} min-h-0`}
+        value={item.edit.description || ''}
+        onChange={(e) => setEdit({ description: e.target.value })}
+      />
+    </DetailField>
+  </div>
+);
+
 const DeviceBookPicker = () => {
   const [editingDevice, setEditingDevice] = useState(false);
   const [device, setDevice] = useState({ label: '', kind: 'phone' });
@@ -111,12 +203,18 @@ const DeviceBookPicker = () => {
   const [uploadProgress, setUploadProgress] = useState('');
   const [saveResult, setSaveResult] = useState(null);
   const [message, setMessage] = useState('');
+  // Items whose full detail editor (description, cover, publisher…) is open.
+  const [expanded, setExpanded] = useState(() => new Set());
   const [folderPicking, setFolderPicking] = useState(false);
   const [appleMobile, setAppleMobile] = useState(false);
+  // Which file types to look for; saved so it applies next time too (Settings also reachable here).
+  const [fileTypes, setFileTypes] = useState(PICKABLE_EXTENSIONS);
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
   const previewsRef = useRef([]);
   const libraryRef = useRef(null);
+  // Lets "Cancel" stop the cloud upload loop after the file in flight, instead of the whole batch.
+  const uploadAbortRef = useRef(null);
   // Resolves once the library list has loaded (or failed), so matching never runs against an empty list.
   const libraryReadyRef = useRef(null);
 
@@ -150,6 +248,9 @@ const DeviceBookPicker = () => {
     setAppleMobile(isAppleMobile());
     // Folder picking works in desktop browsers and Android Chrome, not on iPhone/iPad.
     setFolderPicking(!isAppleMobile() && 'webkitdirectory' in document.createElement('input'));
+    const { fileTypes: saved } = loadBookSettings();
+    const narrowed = (saved || []).filter((ext) => PICKABLE_EXTENSIONS.includes(ext));
+    if (narrowed.length) setFileTypes(narrowed);
     loadLibrary();
     const previews = previewsRef.current;
     return () => previews.forEach((url) => URL.revokeObjectURL(url));
@@ -228,7 +329,7 @@ const DeviceBookPicker = () => {
   const addFiles = async (fileList) => {
     setSaveResult(null);
     setMessage('');
-    const picked = [...fileList].filter((f) => PICKABLE_EXTENSIONS.includes(extensionOfName(f.name)));
+    const picked = [...fileList].filter((f) => fileTypes.includes(extensionOfName(f.name)));
     const skipped = fileList.length - picked.length;
     if (skipped)
       setMessage(
@@ -324,7 +425,7 @@ const DeviceBookPicker = () => {
   const showDevice = editingDevice || !label || labelInvalid;
 
   // Uploads each saved file to R2, one at a time (phones have little memory and bandwidth to spare).
-  // Books already in the cloud are skipped. Stops early if R2 isn't configured.
+  // Books already in the cloud are skipped. Stops early if R2 isn't configured, or if cancelled.
   const uploadSavedFiles = async (results) => {
     const inCloud = new Set((library || []).filter((b) => b.cloudKey).map((b) => b.id));
     const targets = results
@@ -337,9 +438,15 @@ const DeviceBookPicker = () => {
       duplicatesSkipped: 0,
       failed: []
     };
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     // Another book already has this one in the cloud: ask, and offer to reuse the answer for the rest.
     let rememberedChoice = null;
     for (const [i, { result, item }] of targets.entries()) {
+      if (controller.signal.aborted) {
+        summary.cancelled = targets.length - i;
+        break;
+      }
       setUploadProgress(`Uploading ${i + 1} of ${targets.length} to Cloudflare: ${item.edit.title || item.name}…`);
       try {
         const askDuplicate = async (duplicate, { fileName }) => {
@@ -352,10 +459,17 @@ const DeviceBookPicker = () => {
           if (applyToAll) rememberedChoice = choice;
           return choice;
         };
-        const uploaded = await uploadBookFileToCloud(result.bookId, item.file, { askDuplicate });
+        const uploaded = await uploadBookFileToCloud(result.bookId, item.file, {
+          askDuplicate,
+          signal: controller.signal
+        });
         if (uploaded) summary.uploaded += 1;
         else summary.duplicatesSkipped += 1;
       } catch (error) {
+        if (error.name === 'AbortError') {
+          summary.cancelled = targets.length - i;
+          break;
+        }
         summary.failed.push({ relativePath: item.relativePath, error: error.message });
         if (error.status === 400 && /not configured/i.test(error.message)) {
           summary.notConfigured = true;
@@ -363,9 +477,12 @@ const DeviceBookPicker = () => {
         }
       }
     }
+    uploadAbortRef.current = null;
     setUploadProgress('');
     return summary;
   };
+
+  const cancelUpload = () => uploadAbortRef.current?.abort();
 
   const save = async () => {
     if (saving || library === null || !label || labelInvalid || !readyItems.length) return;
@@ -553,7 +670,7 @@ const DeviceBookPicker = () => {
             type='file'
             multiple
             // iOS greys out files whose type it doesn't recognise (MOBI, AZW…), so accept anything there and filter here.
-            accept={appleMobile ? undefined : PICKABLE_EXTENSIONS.map((e) => `.${e}`).join(',')}
+            accept={appleMobile ? undefined : fileTypes.map((e) => `.${e}`).join(',')}
             onChange={onPick}
             className='sr-only'
             tabIndex={-1}
@@ -569,6 +686,29 @@ const DeviceBookPicker = () => {
             tabIndex={-1}
             aria-hidden='true'
           />
+        </div>
+        <div className='flex flex-wrap items-center gap-1.5'>
+          <span className='text-[11px] font-semibold text-stone-600 dark:text-stone-400'>File types:</span>
+          {PICKABLE_EXTENSIONS.map((ext) => {
+            const on = fileTypes.includes(ext);
+            return (
+              <button
+                key={ext}
+                type='button'
+                aria-pressed={on}
+                onClick={() =>
+                  setFileTypes((cur) => {
+                    const next = on ? cur.filter((x) => x !== ext) : [...cur, ext];
+                    saveBookSettings({ ...loadBookSettings(), fileTypes: next });
+                    return next.length ? next : cur;
+                  })
+                }
+                className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${on ? 'border-amber-400 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'border-stone-300 text-stone-500 dark:border-stone-700'}`}
+              >
+                {fileTypeLabel(ext)}
+              </button>
+            );
+          })}
         </div>
         {!label && <p className='text-xs text-stone-600 dark:text-stone-400'>Name the device first.</p>}
         <p className='flex items-start gap-2 text-xs leading-5 text-stone-600 dark:text-stone-400'>
@@ -741,6 +881,31 @@ const DeviceBookPicker = () => {
                             <span className='text-rose-700 dark:text-rose-400'>{item.error}</span>
                           )}
                         </div>
+                        <button
+                          type='button'
+                          onClick={() =>
+                            setExpanded((current) => {
+                              const next = new Set(current);
+                              next.has(item.id) ? next.delete(item.id) : next.add(item.id);
+                              return next;
+                            })
+                          }
+                          aria-expanded={expanded.has(item.id)}
+                          className='inline-flex min-h-8 items-center gap-1 px-1 text-xs font-semibold text-amber-800 dark:text-amber-300'
+                        >
+                          {expanded.has(item.id) ? (
+                            <FiChevronDown className='size-3.5' aria-hidden='true' />
+                          ) : (
+                            <FiChevronRight className='size-3.5' aria-hidden='true' />
+                          )}
+                          {expanded.has(item.id) ? 'Hide details' : 'Edit details'}
+                        </button>
+                        {expanded.has(item.id) && (
+                          <ItemDetailEditor
+                            item={item}
+                            setEdit={(patch) => update(item.id, (it) => ({ edit: { ...it.edit, ...patch } }))}
+                          />
+                        )}
                       </>
                     )}
                   </div>
@@ -778,6 +943,10 @@ const DeviceBookPicker = () => {
                   }${
                     saveResult.cloud.duplicatesSkipped
                       ? ` ${saveResult.cloud.duplicatesSkipped} skipped: another book already has ${saveResult.cloud.duplicatesSkipped === 1 ? 'it' : 'them'} in the cloud.`
+                      : ''
+                  }${
+                    saveResult.cloud.cancelled
+                      ? ` Cancelled: ${saveResult.cloud.cancelled} not uploaded. Their details are saved; upload them from each book’s page whenever you like.`
                       : ''
                   }`}
             </p>
@@ -873,19 +1042,31 @@ const DeviceBookPicker = () => {
                 </span>
               </label>
             </div>
-            <button
-              type='button'
-              onClick={libraryError ? loadLibrary : save}
-              disabled={!libraryError && (saving || busyReading || !label || labelInvalid || library === null)}
-              className='inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
-            >
-              {saving ? (
-                <FiLoader className='size-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />
-              ) : (
-                <FiCheck className='size-4' aria-hidden='true' />
+            <div className='flex shrink-0 items-center gap-2'>
+              {saving && uploadProgress && (
+                <button
+                  type='button'
+                  onClick={cancelUpload}
+                  className='inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 text-sm font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+                  title='Stop uploading the rest; books already saved and uploaded stay that way'
+                >
+                  <FiX className='size-4' aria-hidden='true' /> Cancel
+                </button>
               )}
-              {libraryError ? 'Retry' : saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
-            </button>
+              <button
+                type='button'
+                onClick={libraryError ? loadLibrary : save}
+                disabled={!libraryError && (saving || busyReading || !label || labelInvalid || library === null)}
+                className='inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
+              >
+                {saving ? (
+                  <FiLoader className='size-4 animate-spin motion-reduce:animate-none' aria-hidden='true' />
+                ) : (
+                  <FiCheck className='size-4' aria-hidden='true' />
+                )}
+                {libraryError ? 'Retry' : saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
+              </button>
+            </div>
           </div>
         </div>
       )}

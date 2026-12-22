@@ -4,13 +4,16 @@
  * (genre, pages, language, description, keyThemes, targetAudience, similarBooks, coverLocalPath).
  */
 
+// Static fallback only, shown until utils/books/collectionsApi.js's fetchCollections() resolves
+// with the reader's real (addable/renameable/deletable) collections. "Wishlist" is deliberately
+// absent: it is a reading status (see STATUS_OPTIONS-style values), never a collection -- a book
+// shelved under a real collection can still be wishlist-status.
 export const BOOK_SHELVES = [
   { id: 'all', label: 'All Shelves', tag: 'All' },
   { id: 'technical', label: 'Tech & Architecture', tag: 'Tech' },
   { id: 'philosophy', label: 'Philosophy & Mind', tag: 'Philosophy' },
   { id: 'fiction', label: 'Fiction & Sci-Fi', tag: 'Fiction' },
-  { id: 'business', label: 'Product & Leadership', tag: 'Product' },
-  { id: 'wishlist', label: 'Wishlist & Up Next', tag: 'Wishlist' }
+  { id: 'business', label: 'Product & Leadership', tag: 'Product' }
 ];
 
 export const INITIAL_BOOKS = [
@@ -551,7 +554,7 @@ export const INITIAL_BOOKS = [
     id: 'book-wish-1',
     title: 'Algorithms to Live By: The Computer Science of Human Decisions',
     author: 'Brian Christian, Tom Griffiths',
-    shelf: 'wishlist',
+    shelf: 'technical',
     status: 'wishlist',
     currentPage: 0,
     totalPages: 368,

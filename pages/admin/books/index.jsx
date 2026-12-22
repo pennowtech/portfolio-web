@@ -54,6 +54,8 @@ import {
 import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
+import { fetchCollections } from '@utils/books/collectionsApi';
+import ManageCollectionsModal from '@components/admin/books/ManageCollectionsModal';
 import QuickAddModal from '@components/admin/QuickAddModal';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
@@ -66,7 +68,9 @@ import WhyReadContent from '@components/admin/books/WhyReadContent';
 const statusShelves = [
   { id: 'reading', label: 'Reading' },
   { id: 'available', label: 'Readable' },
-  { id: 'completed', label: 'Finished' }
+  { id: 'completed', label: 'Finished' },
+  // Wishlist is a reading status, not a collection: it filters books by status, across every collection.
+  { id: 'wishlist', label: 'Wishlist' }
 ];
 
 const SHELF_DEFINITIONS = [
@@ -102,15 +106,6 @@ const SHELF_DEFINITIONS = [
     title: 'Product & Leadership',
     subtitle: 'Managerial leverage, organization scaling, and engineering strategy',
     icon: FiBriefcase,
-    accentColor: 'text-amber-700 dark:text-amber-400',
-    borderColor: 'border-stone-200 dark:border-stone-800',
-    bgBadge: 'bg-stone-100 text-stone-800 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600'
-  },
-  {
-    id: 'wishlist',
-    title: 'Wishlist & Up Next',
-    subtitle: 'Queued books for reading challenges and upcoming deep dives',
-    icon: FiClock,
     accentColor: 'text-amber-700 dark:text-amber-400',
     borderColor: 'border-stone-200 dark:border-stone-800',
     bgBadge: 'bg-stone-100 text-stone-800 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600'
@@ -933,7 +928,7 @@ const TABLE_COLUMNS = [
   { key: 'rating', label: 'Rating' }
 ];
 
-const shelfLabelOf = (id) => BOOK_SHELVES.find((s) => s.id === id)?.label || id || '—';
+const shelfLabelOf = (id, collections = BOOK_SHELVES) => collections.find((s) => s.id === id)?.label || id || '—';
 
 /** Cover sources in order of preference: the online URL, then the saved local file, then an inline image. */
 const coverSourcesOf = (book) =>
@@ -975,10 +970,14 @@ const BooksPage = ({ adminEmail }) => {
   const router = useRouter();
   const mobile = usePhoneLayout();
   const [status, setStatus] = useState('all');
+  const [formatFilter, setFormatFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [books, setBooks] = useState([]);
   const [booksLoading, setBooksLoading] = useState(true);
   const [booksError, setBooksError] = useState('');
+  // Real, user-editable collections; BOOK_SHELVES (no "all") is just the fallback before they load.
+  const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
+  const [manageCollectionsOpen, setManageCollectionsOpen] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState(null);
   const [activeShelf, setActiveShelf] = useState('all');
   const [viewMode, setViewMode] = useState('shelves');
@@ -1213,13 +1212,14 @@ const BooksPage = ({ adminEmail }) => {
     };
   }, [shelfMenuOpen]);
 
-  // Sync with router query param if set (e.g. ?shelf=technical)
+  // Sync with router query param if set (e.g. ?shelf=technical or ?status=wishlist)
   useEffect(() => {
     const id = String(router.query.shelf || 'all');
     const legacyStatus = statusShelves.some((group) => group.id === id);
     const requestedStatus = legacyStatus ? id : String(router.query.status || 'all');
     setStatus(statusShelves.some((group) => group.id === requestedStatus) ? requestedStatus : 'all');
-    setActiveShelf(BOOK_SHELVES.some((group) => group.id === id) ? id : 'all');
+    setActiveShelf(id === 'all' || collections.some((group) => group.id === id) ? id : 'all');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- collections changes once, after the initial fetch
   }, [router.query.shelf, router.query.status]);
 
   // Shelf, view and search live in the URL (shareable, survive reload); the last view is also
@@ -1322,6 +1322,14 @@ const BooksPage = ({ adminEmail }) => {
     refreshBooks();
   }, []);
 
+  const refreshCollections = () =>
+    fetchCollections()
+      .then(setCollections)
+      .catch(() => {});
+  useEffect(() => {
+    refreshCollections();
+  }, []);
+
   // Which books have a file that can be opened right now (device connected, running locally).
   const [availablePaths, setAvailablePaths] = useState(() => new Set());
   const canRead = (book) => book.cloudKey || book.bookKind === 'study_book' || availablePaths.has(book.filePath);
@@ -1353,7 +1361,7 @@ const BooksPage = ({ adminEmail }) => {
 
   const matchesShelf = (book, id) => {
     if (id === 'available') return canRead(book);
-    if (id === 'reading' || id === 'completed') return book.status === id;
+    if (id === 'reading' || id === 'completed' || id === 'wishlist') return book.status === id;
     return id === 'all' || book.shelf === id;
   };
   const term = mobile ? search.trim().toLowerCase() : '';
@@ -1361,6 +1369,7 @@ const BooksPage = ({ adminEmail }) => {
     (book) =>
       matchesShelf(book, activeShelf) &&
       matchesShelf(book, status) &&
+      (formatFilter === 'all' || book.fileFormat === formatFilter) &&
       (!term ||
         [book.title, book.author, book.genre].some((text) =>
           String(text || '')
@@ -1369,6 +1378,8 @@ const BooksPage = ({ adminEmail }) => {
         ))
   );
   const statusFilter = status !== 'all';
+  // File types actually present in the library, for the format filter (e.g. only PDF and EPUB).
+  const availableFormats = [...new Set(books.map((b) => b.fileFormat).filter(Boolean))].sort();
 
   // Telemetry Metrics
   const totalBooksCount = books.length;
@@ -1383,15 +1394,14 @@ const BooksPage = ({ adminEmail }) => {
   const loadFailed = Boolean(booksError) && books.length === 0;
   const libraryReady = books.length > 0 || (!booksLoading && !booksError);
 
-  // Live counts for the admin sidebar's shelf links.
+  // Live counts for the admin sidebar's shelf links. Wishlist counts by status, every other
+  // key by collection (shelf), since wishlist is a reading status, never a collection.
   const shelfCounts = libraryReady
     ? {
         all: books.length,
+        wishlist: books.filter((b) => b.status === 'wishlist').length,
         ...Object.fromEntries(
-          ['technical', 'philosophy', 'fiction', 'business', 'wishlist'].map((id) => [
-            id,
-            books.filter((b) => b.shelf === id).length
-          ])
+          collections.filter((c) => c.id !== 'all').map((c) => [c.id, books.filter((b) => b.shelf === c.id).length])
         )
       }
     : null;
@@ -1698,7 +1708,7 @@ const BooksPage = ({ adminEmail }) => {
   const sortValueOf = (book, key) => {
     switch (key) {
       case 'shelf':
-        return shelfLabelOf(book.shelf).toLowerCase();
+        return shelfLabelOf(book.shelf, collections).toLowerCase();
       case 'format':
         return formatInfo(book.format).label.toLowerCase();
       case 'pages':
@@ -1736,6 +1746,26 @@ const BooksPage = ({ adminEmail }) => {
       });
     } catch (error) {
       setBooksError('Some status changes failed. Reload the library before trying again.');
+    }
+  };
+
+  const handleBulkShelf = async (shelf) => {
+    const ids = [...selectedIds];
+    const before = books.filter((b) => ids.includes(b.id)).map((b) => ({ id: b.id, shelf: b.shelf }));
+    const label = shelfLabelOf(shelf, collections);
+    try {
+      const updated = await Promise.all(ids.map((id) => updatePersistedBook(id, { shelf })));
+      setBooks((current) => current.map((book) => updated.find((u) => u.id === book.id) || book));
+      showToast({
+        message: `${ids.length} book${ids.length === 1 ? '' : 's'} moved to ${label}.`,
+        undo: async () => {
+          const restored = await Promise.all(before.map((x) => updatePersistedBook(x.id, { shelf: x.shelf })));
+          setBooks((current) => current.map((book) => restored.find((u) => u.id === book.id) || book));
+          showToast({ message: 'Collections restored.' });
+        }
+      });
+    } catch (error) {
+      setBooksError('Some collection changes failed. Reload the library before trying again.');
     }
   };
 
@@ -1884,7 +1914,7 @@ const BooksPage = ({ adminEmail }) => {
               {formatLabel}
               {pages > 0 && <span>· {pages} pages</span>}
               {book.publishedYear ? <span>· {book.publishedYear}</span> : null}
-              {showShelf && <span>· {shelfLabelOf(book.shelf)}</span>}
+              {showShelf && <span>· {shelfLabelOf(book.shelf, collections)}</span>}
             </p>
             {book.status === 'reading' && pct !== null && (
               <div className='flex items-center gap-2 pt-1'>
@@ -2358,11 +2388,30 @@ const BooksPage = ({ adminEmail }) => {
                       ))}
                     </select>
                   </label>
+                  {availableFormats.length > 1 && (
+                    <label className='flex items-center gap-2 text-sm'>
+                      Format
+                      <select
+                        className='rounded-lg border border-stone-300 bg-white p-2 dark:bg-stone-900'
+                        value={formatFilter}
+                        onChange={(e) => setFormatFilter(e.target.value)}
+                      >
+                        <option value='all'>All formats</option>
+                        {availableFormats.map((format) => (
+                          <option key={format} value={format}>
+                            {format}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
                   {/* Shelf Filter Dropdown */}
                   {(() => {
+                    const shelfFilterOptions = [{ id: 'all', label: 'All Shelves' }, ...collections];
                     const getShelfCount = (id) =>
                       books.filter((book) => matchesShelf(book, id) && matchesShelf(book, status)).length;
-                    const currentShelfObj = BOOK_SHELVES.find((s) => s.id === activeShelf) || BOOK_SHELVES[0];
+                    const currentShelfObj =
+                      shelfFilterOptions.find((s) => s.id === activeShelf) || shelfFilterOptions[0];
                     const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
                     const CurrentIcon = currentShelfDef?.icon || FiLayers;
                     const currentCount = getShelfCount(currentShelfObj.id);
@@ -2399,7 +2448,7 @@ const BooksPage = ({ adminEmail }) => {
                             aria-label='Shelves'
                             className='absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-40 dark:border-slate-700 dark:bg-slate-900'
                           >
-                            {BOOK_SHELVES.map((shelf) => {
+                            {shelfFilterOptions.map((shelf) => {
                               const isSelected = activeShelf === shelf.id;
                               const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
                               const ShelfIcon = def?.icon || FiLayers;
@@ -2452,6 +2501,18 @@ const BooksPage = ({ adminEmail }) => {
                                 </button>
                               );
                             })}
+                            <div className='mt-1 border-t border-slate-200 pt-1 dark:border-slate-800'>
+                              <button
+                                type='button'
+                                onClick={() => {
+                                  setShelfMenuOpen(false);
+                                  setManageCollectionsOpen(true);
+                                }}
+                                className='flex w-full min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10'
+                              >
+                                <FiEdit2 className='size-3.5' aria-hidden='true' /> Manage collections…
+                              </button>
+                            </div>
                           </div>
                         )}
                       </div>
@@ -2540,46 +2601,55 @@ const BooksPage = ({ adminEmail }) => {
           {/* ============================================================== */}
           {!mobile && viewMode === 'shelves' && filteredBooks.length > 0 && (
             <div id='library-books' tabIndex={-1} className='space-y-8 focus:outline-none'>
-              {SHELF_DEFINITIONS.filter(
-                (def) =>
-                  (activeShelf === 'all' || activeShelf === def.id) &&
-                  (!statusFilter || filteredBooks.some((b) => b.shelf === def.id))
-              ).map((shelfDef) => {
-                const shelfBooks = filteredBooks.filter((b) => b.shelf === shelfDef.id);
-                const ShelfIcon = shelfDef.icon;
+              {collections
+                .filter(
+                  (c) =>
+                    (activeShelf === 'all' || activeShelf === c.id) &&
+                    (!statusFilter || filteredBooks.some((b) => b.shelf === c.id))
+                )
+                .map((collection) => {
+                  const shelfDef = SHELF_DEFINITIONS.find((d) => d.id === collection.id);
+                  const shelfBooks = filteredBooks.filter((b) => b.shelf === collection.id);
+                  const ShelfIcon = shelfDef?.icon || FiLayers;
 
-                return (
-                  <section key={shelfDef.id} aria-labelledby={`shelf-heading-${shelfDef.id}`} className='space-y-4'>
-                    <div className='flex items-start gap-3 border-b border-stone-200 pb-3 dark:border-stone-800'>
-                      <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'>
-                        <ShelfIcon className='size-4' aria-hidden='true' />
-                      </span>
-                      <div className='min-w-0'>
-                        <h2
-                          id={`shelf-heading-${shelfDef.id}`}
-                          className='text-base font-bold tracking-tight text-stone-900 dark:text-white'
-                        >
-                          {shelfDef.title}{' '}
-                          <span className='ml-1 text-xs font-semibold tabular-nums text-stone-600 dark:text-stone-400'>
-                            {shelfBooks.length} {shelfBooks.length === 1 ? 'book' : 'books'}
-                          </span>
-                        </h2>
-                        <p className='mt-0.5 text-xs text-stone-600 dark:text-stone-400'>{shelfDef.subtitle}</p>
+                  return (
+                    <section
+                      key={collection.id}
+                      aria-labelledby={`shelf-heading-${collection.id}`}
+                      className='space-y-4'
+                    >
+                      <div className='flex items-start gap-3 border-b border-stone-200 pb-3 dark:border-stone-800'>
+                        <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'>
+                          <ShelfIcon className='size-4' aria-hidden='true' />
+                        </span>
+                        <div className='min-w-0'>
+                          <h2
+                            id={`shelf-heading-${collection.id}`}
+                            className='text-base font-bold tracking-tight text-stone-900 dark:text-white'
+                          >
+                            {collection.label}{' '}
+                            <span className='ml-1 text-xs font-semibold tabular-nums text-stone-600 dark:text-stone-400'>
+                              {shelfBooks.length} {shelfBooks.length === 1 ? 'book' : 'books'}
+                            </span>
+                          </h2>
+                          {shelfDef?.subtitle && (
+                            <p className='mt-0.5 text-xs text-stone-600 dark:text-stone-400'>{shelfDef.subtitle}</p>
+                          )}
+                        </div>
                       </div>
-                    </div>
 
-                    {shelfBooks.length === 0 ? (
-                      <p className='py-6 text-center text-xs text-stone-600 dark:text-stone-400'>
-                        No books on this shelf yet.
-                      </p>
-                    ) : (
-                      <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-                        {shelfBooks.map((book) => renderBookCard(book, { TitleTag: 'h3' }))}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
+                      {shelfBooks.length === 0 ? (
+                        <p className='py-6 text-center text-xs text-stone-600 dark:text-stone-400'>
+                          No books on this shelf yet.
+                        </p>
+                      ) : (
+                        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
+                          {shelfBooks.map((book) => renderBookCard(book, { TitleTag: 'h3' }))}
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
             </div>
           )}
 
@@ -2621,6 +2691,22 @@ const BooksPage = ({ adminEmail }) => {
                     {STATUS_ORDER.map((id) => (
                       <option key={id} value={id}>
                         {STATUS_LABELS[id]}
+                      </option>
+                    ))}
+                  </select>
+                  <label htmlFor='bulk-shelf' className='ml-2 text-stone-700 dark:text-stone-300'>
+                    Move to
+                  </label>
+                  <select
+                    id='bulk-shelf'
+                    value=''
+                    onChange={(e) => e.target.value && handleBulkShelf(e.target.value)}
+                    className='h-9 rounded-lg border border-stone-300 bg-white px-2 text-xs text-stone-900 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
+                  >
+                    <option value=''>Choose…</option>
+                    {collections.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
                       </option>
                     ))}
                   </select>
@@ -2745,7 +2831,9 @@ const BooksPage = ({ adminEmail }) => {
                               </div>
                             </div>
                           </td>
-                          <td className='p-3 text-stone-700 dark:text-stone-300'>{shelfLabelOf(book.shelf)}</td>
+                          <td className='p-3 text-stone-700 dark:text-stone-300'>
+                            {shelfLabelOf(book.shelf, collections)}
+                          </td>
                           <td className='p-3 text-stone-700 dark:text-stone-300'>{format.label}</td>
                           <td className='p-3 text-right tabular-nums text-stone-600 dark:text-stone-400'>
                             {pages || '—'}
@@ -2788,6 +2876,17 @@ const BooksPage = ({ adminEmail }) => {
             }}
             existingBooks={books}
           />
+
+          {manageCollectionsOpen && (
+            <ManageCollectionsModal
+              collections={collections}
+              onChange={() => {
+                refreshCollections();
+                refreshBooks();
+              }}
+              onClose={() => setManageCollectionsOpen(false)}
+            />
+          )}
 
           {/* ============================================================== */}
           {/* STUDIO EDITORIAL MODAL (MATCHED TO REFERENCE IMAGE)            */}

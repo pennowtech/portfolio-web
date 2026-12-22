@@ -27,7 +27,7 @@ const issueMarkdownComponents = {
 
 export const MarkdownPreview = ({ children, compact = false }) => (
   <div
-    className={`issueboard-markdown-preview prose prose-sm max-w-none break-words font-normal [font-family:inherit] dark:prose-invert prose-code:font-mono prose-pre:border-0 prose-pre:bg-transparent prose-pre:p-0 prose-pre:font-mono prose-pre:shadow-none ${compact ? '[&>p]:m-0' : ''}`}
+    className={`issueboard-markdown-preview prose prose-sm min-w-0 max-w-none break-words overflow-x-auto font-normal [font-family:inherit] dark:prose-invert prose-code:font-mono prose-pre:border-0 prose-pre:bg-transparent prose-pre:p-0 prose-pre:font-mono prose-pre:shadow-none ${compact ? '[&>p]:m-0' : ''}`}
   >
     <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]} components={issueMarkdownComponents}>
       {children || '*Nothing to preview yet.*'}
@@ -86,7 +86,11 @@ const MarkdownEditor = ({
   placeholder,
   minHeight = 'min-h-32',
   ariaLabel = 'Markdown editor',
-  studio = false
+  studio = false,
+  readOnly = false,
+  autoFocus = false,
+  onSave,
+  saveHint = 'save the description'
 }) => {
   const [tab, setTab] = useState('write');
   const [showLineNumbers, setShowLineNumbers] = useState(false);
@@ -109,21 +113,22 @@ const MarkdownEditor = ({
   const height = editorHeight[minHeight] || '128px';
 
   return (
-    <div className='issueboard-markdown editor overflow-hidden rounded-xl border border-slate-300 bg-white [font-family:inherit] dark:border-slate-700 dark:bg-slate-950'>
-      <div className='flex flex-wrap items-center border-b border-slate-200 bg-slate-50 px-1 dark:border-slate-800 dark:bg-slate-900'>
+    <div className='issueboard-markdown editor min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white [font-family:inherit] dark:border-slate-700 dark:bg-slate-950'>
+      <div className='flex min-w-0 flex-wrap items-center border-b border-slate-200 bg-slate-50 px-1 dark:border-slate-800 dark:bg-slate-900'>
         <div className='flex shrink-0 border-r border-slate-200 dark:border-slate-800 pr-1 mr-1'>
           {['write', 'preview'].map((item) => (
             <button
               key={item}
               type='button'
               onClick={() => setTab(item)}
-              className={`border-b-2 px-3 py-2 text-xs font-semibold capitalize ${tab === item ? 'border-emerald-600 text-slate-900 dark:text-white' : 'border-transparent text-slate-500'}`}
+              aria-pressed={tab === item}
+              className={`min-h-11 border-b-2 px-3 py-2 text-sm font-semibold capitalize ${tab === item ? 'border-emerald-600 text-slate-900 dark:text-white' : 'border-transparent text-slate-500'}`}
             >
               {item}
             </button>
           ))}
         </div>
-        {tab === 'write' && (
+        {tab === 'write' && !readOnly && (
           <MarkdownToolbar
             getEditorView={() => editorViewRef.current}
             markdown={value || ''}
@@ -131,19 +136,34 @@ const MarkdownEditor = ({
             showLineNumbers={showLineNumbers}
             onToggleLineNumbers={() => setShowLineNumbers((current) => !current)}
             studio={studio}
+            issue={!studio}
           />
         )}
       </div>
-      {tab === 'write' ? (
+      <div
+        hidden={tab !== 'write'}
+        className='min-w-0'
+        onKeyDown={(event) => {
+          if (onSave && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            onSave();
+          }
+        }}
+      >
         <>
           {helpOpen && (
             <p className='border-b border-slate-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-slate-800 dark:bg-emerald-950 dark:text-emerald-100 font-sans'>
               Type <code className='rounded bg-emerald-200 dark:bg-emerald-900 px-1 font-mono font-bold'>/</code> in the
-              editor for block commands (headings, lists, code, quotes, tables, notes, dividers, embeds).
+              editor for block commands (headings, lists, code, quotes, tables, notes, dividers, embeds).{' '}
+              {onSave && `Press Ctrl/⌘+S to ${saveHint}.`} Use Bold and Italic from the toolbar or Ctrl/⌘+B and
+              Ctrl/⌘+I.
             </p>
           )}
           <CodeMirror
             value={value}
+            autoFocus={autoFocus}
+            editable={!readOnly}
+            readOnly={readOnly}
             placeholder={placeholder}
             minHeight={height}
             extensions={extensions}
@@ -155,8 +175,9 @@ const MarkdownEditor = ({
             onChange={(nextValue) => onChange(nextValue)}
           />
         </>
-      ) : (
-        <div className={`${minHeight} p-3`}>
+      </div>
+      {tab === 'preview' && (
+        <div className={`${minHeight} min-w-0 overflow-x-auto p-3`}>
           <MarkdownPreview>{value}</MarkdownPreview>
         </div>
       )}
