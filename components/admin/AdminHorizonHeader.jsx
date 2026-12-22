@@ -68,17 +68,17 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
   }, []);
 
   return (
-    <header className='relative z-30 flex h-13 shrink-0 items-center justify-between border-b border-slate-200 bg-white/95 px-4 text-slate-800 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-900/90 dark:text-slate-200'>
+    <header className='relative z-30 flex h-13 shrink-0 items-center justify-between border-b border-[#dfd7c8] bg-[#fcf8ef]/95 px-4 text-[#302821] backdrop-blur-xl dark:border-[#463f37] dark:bg-[#21221f]/95 dark:text-[#faf3e6]'>
       {/* Left: Breadcrumbs / Title */}
       <div className='flex items-center gap-3'>
         <Link
           href='/admin'
-          className='flex items-center gap-2 text-xs font-bold tracking-tight text-slate-800 hover:text-emerald-600 dark:text-slate-200 dark:hover:text-emerald-400 transition'
+          className='flex items-center gap-2 text-xs font-bold tracking-tight text-[#302821] transition hover:text-[#145b43] dark:text-[#faf3e6] dark:hover:text-[#88dbb6]'
         >
-          <span className='rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[11px] text-emerald-700 border border-emerald-500/30 dark:bg-emerald-500/20 dark:text-emerald-400'>
+          <span className='rounded-md border border-[#145b43]/30 bg-[#145b43]/12 px-1.5 py-0.5 font-mono text-[11px] text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'>
             ADMIN
           </span>
-          <span className='hidden sm:inline text-slate-700 font-semibold dark:text-slate-300'>SinghBuildsTech</span>
+          <span className='hidden font-semibold text-[#635648] dark:text-[#c9bbaa] sm:inline'>SinghBuildsTech</span>
         </Link>
         {APP_VERSION && (
           <span
@@ -90,10 +90,10 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
         )}
       </div>
 
-      {/* Center Stage: Segmented Panoramic Glass Tabs (Artefact 4) */}
+      {/* Center Stage: Segmented Panoramic Tabs */}
       <nav
         aria-label='Studio Navigation'
-        className='hidden md:flex items-center rounded-xl border border-slate-200 bg-slate-100/90 p-1 shadow-inner backdrop-blur-md dark:border-slate-700/60 dark:bg-slate-950/60'
+        className='hidden items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] p-1 md:flex dark:border-[#463f37] dark:bg-[#191a18]'
       >
         {TABS.map((tab) => {
           const Icon = tab.icon;
@@ -105,18 +105,17 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
               href={tab.href}
               className={`relative flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
                 isActive
-                  ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-800 dark:text-white dark:shadow-emerald-500/10'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:text-slate-200 dark:hover:bg-slate-900/60'
+                  ? 'bg-[#fcf8ef] text-[#302821] shadow-sm dark:bg-[#2a2b27] dark:text-[#faf3e6]'
+                  : 'text-[#635648] hover:bg-[#dfd7c8]/40 hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:bg-[#2a2b27]/60 dark:hover:text-[#faf3e6]'
               }`}
             >
               <Icon
-                className={`size-3.5 ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`}
+                className={`size-3.5 ${isActive ? 'text-[#145b43] dark:text-[#88dbb6]' : 'text-[#635648] dark:text-[#c9bbaa]'}`}
               />
               <span>{tab.label}</span>
 
-              {/* Glowing underline pill indicator */}
               {isActive && (
-                <span className='absolute inset-x-3 -bottom-1 h-0.5 rounded-full bg-emerald-500 shadow-[0_0_8px_rgba(52,211,153,0.9)] dark:bg-emerald-400' />
+                <span className='absolute inset-x-3 -bottom-1 h-0.5 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' />
               )}
             </Link>
           );
@@ -131,11 +130,11 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           onClick={onOpenCommandPalette}
           aria-label='Search admin'
           aria-keyshortcuts={isMac ? 'Meta+K' : 'Control+K'}
-          className='flex min-h-9 items-center gap-2 rounded-lg border border-slate-300 bg-white px-2.5 text-sm text-slate-600 transition-colors hover:border-slate-400 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:text-white'
+          className='flex min-h-9 items-center gap-2 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 text-sm text-[#635648] transition-colors hover:border-[#8d422b]/40 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] pointer-coarse:min-h-11 pointer-coarse:min-w-11 pointer-coarse:justify-center dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] dark:hover:border-[#f2b799]/40 dark:hover:text-[#faf3e6]'
         >
           <FiSearch aria-hidden='true' className='size-4' />
           <span className='hidden lg:inline'>Search</span>
-          <kbd className='hidden rounded border border-slate-300 bg-slate-50 px-1 font-sans text-[11px] font-medium text-slate-600 pointer-fine:inline dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300'>
+          <kbd className='hidden rounded border border-[#dfd7c8] bg-[#fcf8ef] px-1 font-sans text-[11px] font-medium text-[#635648] pointer-fine:inline dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
             {isMac ? '⌘K' : 'Ctrl K'}
           </kbd>
         </button>
@@ -145,7 +144,7 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           <button
             type='button'
             onClick={() => setQuickAddOpen((prev) => !prev)}
-            className='inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-md shadow-emerald-600/20 transition hover:bg-emerald-500 active:scale-95'
+            className='inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#145b43] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#104a36] active:scale-95'
           >
             <FiPlus className='size-3.5 stroke-[2.5]' />
             <span className='hidden sm:inline'>Quick Add</span>
@@ -153,8 +152,8 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           </button>
 
           {quickAddOpen && (
-            <div className='absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl backdrop-blur-xl dark:border-slate-700 dark:bg-slate-900'>
-              <div className='px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+            <div className='absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'>
+              <div className='px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
                 Create New
               </div>
               <button
@@ -163,14 +162,14 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('article');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-700 dark:text-slate-200 dark:hover:bg-emerald-500/15 dark:hover:text-emerald-300'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#145b43]/10 hover:text-[#145b43] dark:text-[#faf3e6] dark:hover:bg-[#88dbb6]/15 dark:hover:text-[#88dbb6]'
               >
-                <span className='grid size-6 place-items-center rounded-md bg-emerald-100 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-400 dark:border-emerald-800/50'>
+                <span className='grid size-6 place-items-center rounded-md border border-[#145b43]/25 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'>
                   <FiEdit3 className='size-3' />
                 </span>
                 <div>
                   <div className='leading-tight'>Write Article</div>
-                  <div className='text-[11px] font-normal text-slate-500 dark:text-slate-400'>Markdown authoring</div>
+                  <div className='text-[11px] font-normal text-[#635648] dark:text-[#c9bbaa]'>Markdown authoring</div>
                 </div>
               </button>
 
@@ -180,14 +179,14 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('issue');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-cyan-50 hover:text-cyan-700 dark:text-slate-200 dark:hover:bg-cyan-500/15 dark:hover:text-cyan-300'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
               >
-                <span className='grid size-6 place-items-center rounded-md bg-cyan-100 text-cyan-700 border border-cyan-200 dark:bg-cyan-950/60 dark:text-cyan-400 dark:border-cyan-800/50'>
+                <span className='grid size-6 place-items-center rounded-md border border-[#d38b30]/35 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/30 dark:bg-[#f2b799]/15 dark:text-[#f2b799]'>
                   <FiTrello className='size-3' />
                 </span>
                 <div>
                   <div className='leading-tight'>Create Issue</div>
-                  <div className='text-[10px] font-normal text-slate-500 dark:text-slate-400'>Task, bug, or story</div>
+                  <div className='text-[11px] font-normal text-[#635648] dark:text-[#c9bbaa]'>Task, bug, or story</div>
                 </div>
               </button>
 
@@ -197,15 +196,15 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('book');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-slate-700 transition hover:bg-amber-50 hover:text-amber-700 dark:text-slate-200 dark:hover:bg-amber-500/15 dark:hover:text-amber-300'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
               >
-                <span className='grid size-6 place-items-center rounded-md bg-amber-100 text-amber-700 border border-amber-200 dark:bg-amber-950/60 dark:text-amber-400 dark:border-amber-800/50'>
+                <span className='grid size-6 place-items-center rounded-md border border-[#d38b30]/35 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/30 dark:bg-[#f2b799]/15 dark:text-[#f2b799]'>
                   <FiBookOpen className='size-3' />
                 </span>
                 <div>
                   <div className='leading-tight'>Add Book Record</div>
-                  <div className='text-[10px] font-normal text-slate-500 dark:text-slate-400'>
-                    Library catalog & reading log
+                  <div className='text-[11px] font-normal text-[#635648] dark:text-[#c9bbaa]'>
+                    Library catalog &amp; reading log
                   </div>
                 </div>
               </button>
@@ -218,7 +217,7 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           <button
             type='button'
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-            className='flex size-8 items-center justify-center rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:text-amber-500 transition dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-400 dark:hover:text-amber-400'
+            className='flex size-8 items-center justify-center rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] text-[#635648] transition hover:text-[#8d422b] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] dark:hover:text-[#f2b799]'
             title='Toggle theme'
             aria-label='Toggle theme'
           >
@@ -230,14 +229,14 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
         <div className='flex items-center gap-1.5 pl-1'>
           <div
             title={adminEmail || 'Admin'}
-            className='grid size-7 place-items-center rounded-full bg-gradient-to-tr from-emerald-600 to-teal-700 text-[11px] font-bold text-white shadow-sm'
+            className='grid size-7 place-items-center rounded-full bg-[#145b43] text-[11px] font-bold text-white'
           >
             {(adminEmail || 'A').charAt(0).toUpperCase()}
           </div>
           <button
             type='button'
             onClick={() => signOut({ callbackUrl: '/admin/login' })}
-            className='flex size-7 items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition dark:text-slate-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400'
+            className='flex size-7 items-center justify-center rounded-lg text-[#635648] transition hover:bg-[#8d422b]/12 hover:text-[#8d422b] dark:text-[#c9bbaa] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
             title='Sign Out'
             aria-label='Sign Out'
           >

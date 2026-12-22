@@ -23,7 +23,7 @@ export const getServerSideProps = async ({ req, res }) => {
   try {
     const session = await getServerSession(req, res, authOptions);
     if (isAdminSession(session)) {
-      return { redirect: { destination: '/admin/articles/new', permanent: false } };
+      return { redirect: { destination: '/admin', permanent: false } };
     }
   } catch (error) {
     console.error('Failed to get session on /admin/login:', error);
