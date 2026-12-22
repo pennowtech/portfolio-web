@@ -7,8 +7,8 @@ import { useChats } from './chatStore';
 // are how they find out without having to keep the history menu open, the
 // same job the architecture doc's "toast when a background chat finishes or
 // needs approval" does.
-export const AiToasts = ({ openChatId, onOpenChat }) => {
-  const chats = useChats();
+export const AiToasts = ({ openChatId, onOpenChat, scope = 'books' }) => {
+  const chats = useChats(scope);
   const prevStatuses = useRef({});
   const [toasts, setToasts] = useState([]);
 

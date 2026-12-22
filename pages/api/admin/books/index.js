@@ -7,7 +7,7 @@ const bookSchema = z
     title: z.string().trim().min(1).max(300),
     author: z.string().trim().min(1).max(300),
     shelf: z.string().trim().min(1).max(80).optional(),
-    status: z.enum(['wishlist', 'queued', 'reading', 'completed', 'reference']).optional(),
+    status: z.enum(['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference']).optional(),
     currentPage: z.coerce.number().int().min(0).optional(),
     totalPages: z.coerce.number().int().positive().optional(),
     pages: z.coerce.number().int().positive().optional(),

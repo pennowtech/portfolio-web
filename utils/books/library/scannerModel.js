@@ -12,6 +12,7 @@ export const SHELF_OPTIONS = [
   { id: 'business', label: 'Product & Leadership' }
 ];
 export const STATUS_OPTIONS = [
+  { id: 'shelved', label: 'On shelf' },
   { id: 'queued', label: 'Queued' },
   { id: 'reading', label: 'Reading' },
   { id: 'completed', label: 'Completed' },
@@ -129,7 +130,7 @@ export const toRow = (file, defaults) => {
     coverUrl: '',
     rating: '',
     shelf: guessShelf(`${subjects} ${meta.title} ${meta.description}`),
-    status: 'queued'
+    status: 'shelved'
   };
   // New books default to a clean "Title_by_Author" file name instead of the original (often
   // verbose) one; the user can still change it, per-row or with another bulk rename pattern.

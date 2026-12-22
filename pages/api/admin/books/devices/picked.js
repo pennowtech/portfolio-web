@@ -9,7 +9,7 @@ import { insertBook } from '@utils/books/bookRepository';
 import { linkCatalogFile, pickedFilePath, recordPickedFiles } from '@utils/books/fileCatalogRepository';
 
 const SHELVES = ['technical', 'philosophy', 'fiction', 'business', 'wishlist'];
-const STATUSES = ['wishlist', 'queued', 'reading', 'completed', 'reference'];
+const STATUSES = ['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference'];
 // Details may come from an AI lookup: trim overlong values rather than rejecting the whole batch.
 const text = (max) =>
   z

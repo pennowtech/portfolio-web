@@ -15,7 +15,7 @@ import { readUrl, WebReadError } from './webReader';
 // Collections are user-defined (see collectionsRepository.js), so their ids can't be a static
 // enum here; call list_collections first to see the real ones. "wishlist" is never a shelf --
 // it's one of STATUSES, a book's reading status, independent of which collection it's in.
-const STATUSES = ['wishlist', 'queued', 'reading', 'completed', 'reference'];
+const STATUSES = ['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference'];
 const FORMATS = ['physical', 'ebook', 'audio'];
 
 const bookFieldsSchema = {
@@ -24,7 +24,12 @@ const bookFieldsSchema = {
     title: { type: 'string' },
     author: { type: 'string' },
     shelf: { type: 'string', description: "A collection id from list_collections, e.g. 'technical'." },
-    status: { type: 'string', enum: STATUSES },
+    status: {
+      type: 'string',
+      enum: STATUSES,
+      description:
+        'shelved = in the library, no reading plans yet (the default for books you add); queued = picked to read next; wishlist = wanted but not owned.'
+    },
     format: { type: 'string', enum: FORMATS },
     description: { type: 'string', description: 'Synopsis / overview.' },
     whyRead: { type: 'string', description: 'Why this book is worth reading / its core value.' },

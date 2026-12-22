@@ -909,9 +909,10 @@ const progressOf = (book) => {
   return Math.min(100, Math.round(((book.currentPage || 0) / pages) * 100));
 };
 
-const STATUS_ORDER = ['wishlist', 'queued', 'reading', 'completed', 'reference'];
+const STATUS_ORDER = ['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference'];
 const STATUS_HELP = {
   wishlist: 'Want to read some day; not on the reading queue yet',
+  shelved: 'In the library, no reading plans yet',
   queued: 'On the queue: one of the next books to read',
   reading: 'Currently reading',
   completed: 'Finished',
@@ -1463,6 +1464,7 @@ const BooksPage = ({ adminEmail }) => {
 
   const STATUS_LABELS = {
     wishlist: 'Wishlist',
+    shelved: 'On shelf',
     queued: 'Queued',
     reading: 'Reading',
     completed: 'Completed',
@@ -1638,6 +1640,12 @@ const BooksPage = ({ adminEmail }) => {
         return (
           <span className='h-5 inline-flex items-center gap-1 rounded-full bg-stone-100 border border-stone-400 px-2 text-[11px] font-bold leading-normal text-stone-800 dark:bg-stone-800 dark:border-stone-500/50 dark:text-stone-200'>
             <FiClock className='size-3 shrink-0' /> Queued
+          </span>
+        );
+      case 'shelved':
+        return (
+          <span className='h-5 inline-flex items-center gap-1 rounded-full border border-stone-300 bg-white px-2 text-[11px] font-bold leading-normal text-stone-700 dark:bg-transparent dark:border-stone-500/60 dark:text-stone-300'>
+            <FiBook className='size-3 shrink-0' /> On shelf
           </span>
         );
       case 'wishlist':

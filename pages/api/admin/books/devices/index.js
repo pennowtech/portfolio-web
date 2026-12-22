@@ -10,7 +10,7 @@ import { getIssueboardSupabaseAdmin } from '@utils/issueboard/supabaseAdmin';
 const addSchema = z.object({
   id: z.string().uuid(),
   shelf: z.enum(['technical', 'philosophy', 'fiction', 'business', 'wishlist']).optional(),
-  status: z.enum(['wishlist', 'queued', 'reading', 'completed', 'reference']).optional()
+  status: z.enum(['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference']).optional()
 });
 
 const FORMAT_LABELS = {
@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       title: row.title || row.name.replace(/\.[^.]+$/, ''),
       author: row.author || 'Unknown Author',
       shelf: parsed.data.shelf || 'wishlist',
-      status: parsed.data.status || 'queued',
+      status: parsed.data.status || 'shelved',
       format: 'ebook',
       isbn: row.isbn || '',
       filePath: row.path,

@@ -196,7 +196,7 @@ const DeviceBookPicker = () => {
   const [library, setLibrary] = useState(null);
   const [libraryError, setLibraryError] = useState('');
   const [shelf, setShelf] = useState('auto');
-  const [status, setStatus] = useState('queued');
+  const [status, setStatus] = useState('shelved');
   const [saving, setSaving] = useState(false);
   // Upload the picked files to Cloudflare R2 after saving, so the books open on any device.
   const [uploadToCloud, setUploadToCloud] = useState(true);

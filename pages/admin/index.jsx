@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import AdminLayout from '@components/admin/AdminLayout';
@@ -8,6 +8,8 @@ import { loadAdminOverview } from '@utils/admin/overviewData';
 import { getServerSession } from 'next-auth/next';
 import { FiAlertCircle, FiArrowRight, FiBookOpen, FiEdit3, FiPlus, FiSearch, FiTrello } from 'react-icons/fi';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
+import { toBookCard } from '@utils/admin/bookCard';
+import { lastOpenedBookId } from '@utils/books/lastOpenedBook';
 
 const FOCUS_RING =
   'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#d38b30] focus-visible:outline-offset-2';
@@ -28,6 +30,7 @@ const statusBadgeClass = (category) => {
 
 const bookStatusLabel = (status) => {
   if (status === 'wishlist') return 'Wishlist';
+  if (status === 'shelved') return 'On shelf';
   if (status === 'queued') return 'Queued';
   if (status === 'reading') return 'Reading';
   if (status === 'completed') return 'Completed';
@@ -75,7 +78,33 @@ const StackedMetricBar = ({ title, doneLabel, openLabel, doneCount, openCount, t
 
 export const AdminOverviewPage = ({ adminEmail, overview }) => {
   const router = useRouter();
-  const { articles, issues, books, generatedAt } = overview;
+  const { articles, issues, books: overviewBooks, generatedAt } = overview;
+  // Like the phone library: the ebook you opened last in this browser takes
+  // the featured slot, ready to continue, over whatever the server picked.
+  const [lastOpened, setLastOpened] = useState(null);
+  useEffect(() => {
+    const id = lastOpenedBookId();
+    if (!id || id === overviewBooks.currentlyReading?.id || !(overviewBooks.readableBookIds || []).includes(id)) return;
+    let cancelled = false;
+    fetch(`/api/admin/books/${encodeURIComponent(id)}`)
+      .then((response) => (response.ok ? response.json() : null))
+      .then((payload) => {
+        if (!cancelled && payload?.book) setLastOpened({ ...toBookCard(payload.book), recent: true });
+      })
+      .catch(() => {
+        // keep the server's pick
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [overviewBooks]);
+  const books = lastOpened
+    ? {
+        ...overviewBooks,
+        currentlyReading: lastOpened,
+        upNext: (overviewBooks.upNext || []).filter((book) => book.id !== lastOpened.id)
+      }
+    : overviewBooks;
   const [articleFilter, setArticleFilter] = useState('all');
   const [selectedProjectKey, setSelectedProjectKey] = useState(issues.defaultProjectKey || '');
 
@@ -212,8 +241,12 @@ export const AdminOverviewPage = ({ adminEmail, overview }) => {
 
                     <div className='min-w-0 flex-1'>
                       <div className='text-[11px] text-[#fff6e3]/80'>
-                        {books.currentlyReading.status === 'reading' ? 'Currently reading' : 'Featured book'} ·{' '}
-                        {books.currentlyReading.formatLabel}
+                        {books.currentlyReading.recent
+                          ? 'Recently opened'
+                          : books.currentlyReading.status === 'reading'
+                            ? 'Currently reading'
+                            : 'Featured book'}{' '}
+                        · {books.currentlyReading.formatLabel}
                       </div>
                       <h3
                         className='mt-0.5 line-clamp-2 text-base font-normal leading-snug text-[#fff6e3]'
@@ -242,10 +275,8 @@ export const AdminOverviewPage = ({ adminEmail, overview }) => {
                         className={`mt-2.5 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#fcf8ef] px-3.5 text-xs font-bold text-[#302821] transition hover:bg-white ${FOCUS_RING}`}
                       >
                         <span>
-                          {books.currentlyReading.status === 'reading' &&
-                          books.currentlyReading.readHref.startsWith('/admin/books/read')
-                            ? 'Continue reading'
-                            : 'Open book'}
+                          {/* Like the phone library: an ebook that opens in the reader picks up where you left off. */}
+                          {books.currentlyReading.canRead ? 'Continue reading' : 'Open book'}
                         </span>
                         <FiArrowRight className='size-3.5' aria-hidden='true' />
                       </Link>

@@ -1,12 +1,22 @@
 // Reading-status picker for a book record: a button showing the current state and a listbox of all
-// five states, each with its icon and a one-line meaning. Keyboard: arrows, Home/End, first letter,
+// six states, each with its icon and a one-line meaning. Keyboard: arrows, Home/End, first letter,
 // Enter/Space to choose, Escape to close. The menu is portalled so modal overflow can't clip it.
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiBookmark, FiClock, FiBookOpen, FiCheckCircle, FiArchive, FiChevronDown, FiCheck } from 'react-icons/fi';
+import {
+  FiBook,
+  FiBookmark,
+  FiClock,
+  FiBookOpen,
+  FiCheckCircle,
+  FiArchive,
+  FiChevronDown,
+  FiCheck
+} from 'react-icons/fi';
 
 export const STATUS_STYLES = {
   wishlist: { icon: FiBookmark, tone: 'text-stone-600 dark:text-stone-300' },
+  shelved: { icon: FiBook, tone: 'text-stone-600 dark:text-stone-300' },
   queued: { icon: FiClock, tone: 'text-stone-700 dark:text-stone-200' },
   reading: { icon: FiBookOpen, tone: 'text-amber-700 dark:text-amber-300' },
   completed: { icon: FiCheckCircle, tone: 'text-emerald-700 dark:text-emerald-400' },
@@ -22,7 +32,7 @@ export default function StatusDropdown({ value, options, labels, help = {}, onCh
   const [pos, setPos] = useState(null);
   const buttonRef = useRef(null);
   const listRef = useRef(null);
-  const current = STATUS_STYLES[value] || STATUS_STYLES.queued;
+  const current = STATUS_STYLES[value] || STATUS_STYLES.shelved;
   const CurrentIcon = current.icon;
 
   const computePos = useCallback(() => {

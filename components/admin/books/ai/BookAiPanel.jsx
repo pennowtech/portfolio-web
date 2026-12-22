@@ -14,7 +14,8 @@ import {
   FiAlertTriangle,
   FiCamera,
   FiCopy,
-  FiEdit3
+  FiEdit3,
+  FiFileText
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
 import { useBookAiContext } from './BookAiContext';
@@ -50,6 +51,8 @@ import { supportsVision, VISION_RECOMMENDATION } from '@utils/admin/visionSuppor
 import { ProviderMark, providerDisplayName } from '../../aiProviderMark';
 import SettingsModal from '../../SettingsModal';
 import { Elapsed, formatDuration } from '@utils/books/useElapsed';
+import DiffView from '../../DiffView';
+import { blockLabel } from '@utils/admin/articleBlocks';
 
 // Describes the provider/model a specific chat will actually use right now
 // (its own choice if set and still valid, else the global default) -- the
@@ -121,6 +124,13 @@ const SUGGESTED_PROMPTS = {
     'Which books am I currently reading?',
     'Find a quote about a theme I care about',
     'What have I rated highest?'
+  ],
+  article: [
+    'What is this article missing? Suggest sections to add.',
+    'Tighten the introduction',
+    'Add a class diagram of the main components',
+    'Add a sequence diagram of the request flow',
+    'Add a use case diagram for this system'
   ]
 };
 
@@ -129,7 +139,7 @@ const PHOTO_PROMPT =
   'look up or recall real details for each (author, year, genre, short description, key themes, target audience) ' +
   "rather than leaving fields blank or guessed; check my existing shelf first so you don't create duplicates; add " +
   'each new one to the closest-matching collection (check list_collections; ask me if none fits) with status ' +
-  '"wishlist" unless I say otherwise; then give me a short summary of what you added and what you skipped, and why.';
+  '"shelved" (On shelf) unless I say otherwise; then give me a short summary of what you added and what you skipped, and why.';
 
 const TOOL_LABELS = {
   list_collections: 'Checked your collections',
@@ -139,11 +149,71 @@ const TOOL_LABELS = {
   read_url: 'Read a web page',
   update_book: 'Updated a book',
   create_book: 'Added a book',
-  delete_book: 'Removed a book'
+  delete_book: 'Removed a book',
+  insert_blocks: 'Added to the article',
+  replace_block: 'Rewrote',
+  delete_block: 'Deleted'
+};
+
+// The same article tools, as proposals awaiting approval.
+const PENDING_LABELS = {
+  insert_blocks: 'Insert',
+  replace_block: 'Replace',
+  delete_block: 'Delete'
+};
+
+const ARTICLE_TOOLS = new Set(['insert_blocks', 'replace_block', 'delete_block']);
+const findBlock = (blocks, id) =>
+  (blocks || []).find(
+    (b) =>
+      b.id ===
+      String(id || '')
+        .trim()
+        .toUpperCase()
+  ) || null;
+
+// "after B7 “The cache…”", "B12 diagram" -- where an article edit lands.
+const describeArticleTarget = (call, blocks) => {
+  const args = call.args || {};
+  if (call.name === 'insert_blocks') {
+    const where = String(args.after || 'end').toLowerCase();
+    if (where === 'start') return 'at the start';
+    if (where === 'end') return 'at the end';
+    const block = findBlock(blocks, args.after);
+    return `after ${String(args.after).toUpperCase()}${block ? ` ${blockLabel(block)}` : ''}`;
+  }
+  const block = findBlock(blocks, args.block);
+  return `${String(args.block || '').toUpperCase()}${block ? ` ${blockLabel(block)}` : ''}`;
+};
+
+// What a proposed article edit will do: new text and diagrams drawn as the
+// reader will see them (diagram first, code a click away), a rewrite as a
+// word diff, a deletion struck through.
+const ArticleEditPreview = ({ call, blocks }) => {
+  const markdown = String(call.args?.markdown || '');
+  const block = findBlock(blocks, call.name === 'insert_blocks' ? null : call.args?.block);
+  if (call.name === 'delete_block') {
+    return block ? (
+      <p className='line-clamp-4 whitespace-pre-wrap text-[11px] text-rose-700 line-through decoration-rose-400/70 dark:text-rose-300'>
+        {block.text}
+      </p>
+    ) : null;
+  }
+  const hasDiagramOrCode = /(^|\n)\s*(```|~~~)/.test(markdown) || /(^|\n)\s*(```|~~~)/.test(block?.text || '');
+  if (call.name === 'replace_block' && block && !hasDiagramOrCode) {
+    return <DiffView before={block.text} after={markdown} />;
+  }
+  return (
+    <div className='text-[12px] text-slate-800 dark:text-slate-100'>
+      <MarkdownMessage content={markdown} />
+    </div>
+  );
 };
 
 const describeArgs = (name, args) => {
   if (!args) return '';
+  if (name === 'insert_blocks') return args.after ? `after ${args.after}` : '';
+  if (name === 'replace_block' || name === 'delete_block') return args.block || '';
   if (name === 'update_book' || name === 'get_book' || name === 'delete_book') return args.id ? `#${args.id}` : '';
   if (name === 'create_book') return args.fields?.title || '';
   if (name === 'list_books') return [args.shelf, args.status, args.query].filter(Boolean).join(' · ');
@@ -170,8 +240,10 @@ const readFileAsText = (file) =>
 const MAX_ATTACHMENTS = 4;
 
 const ToolChip = ({ call, result, chatId }) => {
+  const { scope = 'books' } = useBookAiContext();
   const [undoing, setUndoing] = useState(false);
   const [undone, setUndone] = useState(false);
+  const [undoError, setUndoError] = useState('');
   const label = TOOL_LABELS[call.name] || call.name;
   const detail = describeArgs(call.name, call.args);
   const hasError = Boolean(result?.content?.error);
@@ -181,10 +253,11 @@ const ToolChip = ({ call, result, chatId }) => {
   const handleUndo = async () => {
     setUndoing(true);
     try {
-      await undoChange({ name: call.name, args: call.args, before: change.before, after: change.after });
+      await undoChange({ name: call.name, args: call.args, before: change.before, after: change.after }, scope);
       setUndone(true);
-    } catch {
-      // surfaced via the button staying enabled; a toast-level error isn't critical for an undo attempt
+    } catch (error) {
+      if (scope !== 'books') setUndoError(error.message);
+      // books: surfaced via the button staying enabled; a toast-level error isn't critical for an undo attempt
     } finally {
       setUndoing(false);
     }
@@ -205,7 +278,8 @@ const ToolChip = ({ call, result, chatId }) => {
         {hasError ? <span className='text-rose-500'> — {result.content.error}</span> : ''}
         {skipped ? <span className='text-slate-400'> — rejected</span> : ''}
       </span>
-      {change && call.name === 'update_book' && !undone && (
+      {undoError && <span className='ml-auto shrink-0 text-amber-600 dark:text-amber-400'>{undoError}</span>}
+      {change && !undone && !undoError && (call.name === 'update_book' || (scope === 'article' && change.after)) && (
         <button
           type='button'
           onClick={handleUndo}
@@ -222,49 +296,95 @@ const ToolChip = ({ call, result, chatId }) => {
 
 const PendingApprovalCard = ({ chat }) => {
   const [busy, setBusy] = useState(false);
-  const { getReadingPosition } = useBookAiContext();
+  const { getReadingPosition, scope = 'books' } = useBookAiContext();
+  // Every proposed change starts ticked; untick one to reject just that one.
+  const [skipped, setSkipped] = useState(() => new Set());
+  const blocks = chat.snapshot?.blocks;
+  const isArticle = scope === 'article';
+  const chosen = chat.pendingCalls.filter((c) => !skipped.has(c.id)).length;
 
-  const resolve = async (resolutions) => {
+  const resolve = async (approveIds) => {
     setBusy(true);
     try {
-      await resolvePendingCalls(chat.id, resolutions, { readingPosition: getReadingPosition?.() || null });
+      await resolvePendingCalls(
+        chat.id,
+        chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: approveIds.has(c.id) })),
+        { readingPosition: getReadingPosition?.() || null }
+      );
     } finally {
       setBusy(false);
     }
   };
 
+  const toggle = (id) =>
+    setSkipped((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   return (
     <div className='rounded-xl border border-amber-300/70 bg-amber-50/80 p-3 text-xs dark:border-amber-800/60 dark:bg-amber-950/30'>
       <p className='mb-2 flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300'>
-        <FiAlertTriangle className='size-3.5' /> Wants to make these changes
+        <FiAlertTriangle className='size-3.5' />
+        {isArticle ? 'Wants to change the article' : 'Wants to make these changes'}
       </p>
       <ul className='mb-3 space-y-1.5'>
-        {chat.pendingCalls.map((call) => (
-          <li key={call.id} className='flex items-center gap-2 rounded-lg bg-white/70 px-2 py-1.5 dark:bg-slate-900/50'>
-            <span className='truncate text-slate-700 dark:text-slate-200'>
-              {TOOL_LABELS[call.name] || call.name}
-              {describeArgs(call.name, call.args) ? ` · ${describeArgs(call.name, call.args)}` : ''}
-            </span>
-          </li>
-        ))}
+        {chat.pendingCalls.map((call) => {
+          const articleEdit = ARTICLE_TOOLS.has(call.name);
+          const on = !skipped.has(call.id);
+          return (
+            <li key={call.id} className={`rounded-lg bg-white/80 dark:bg-slate-900/60 ${on ? '' : 'opacity-55'}`}>
+              <label className='flex cursor-pointer items-center gap-2 px-2 py-1.5'>
+                <input
+                  type='checkbox'
+                  checked={on}
+                  disabled={busy}
+                  onChange={() => toggle(call.id)}
+                  className='accent-amber-600'
+                />
+                <span className='min-w-0 truncate text-slate-700 dark:text-slate-200'>
+                  {articleEdit ? (
+                    <>
+                      <b>{PENDING_LABELS[call.name]}</b> {describeArticleTarget(call, blocks)}
+                    </>
+                  ) : (
+                    <>
+                      {TOOL_LABELS[call.name] || call.name}
+                      {describeArgs(call.name, call.args) ? ` · ${describeArgs(call.name, call.args)}` : ''}
+                    </>
+                  )}
+                </span>
+              </label>
+              {articleEdit && on && (
+                <div className='max-h-80 overflow-y-auto border-t border-amber-100 px-2.5 py-2 dark:border-amber-900/40'>
+                  <ArticleEditPreview call={call} blocks={blocks} />
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       <div className='flex gap-2'>
         <button
           type='button'
-          disabled={busy}
-          onClick={() =>
-            resolve(chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: true })))
-          }
+          disabled={busy || chosen === 0}
+          onClick={() => resolve(new Set(chat.pendingCalls.filter((c) => !skipped.has(c.id)).map((c) => c.id)))}
           className='flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-500 disabled:opacity-50'
         >
-          Approve all
+          {chosen === chat.pendingCalls.length
+            ? isArticle
+              ? chosen === 1
+                ? 'Apply'
+                : 'Apply all'
+              : 'Approve all'
+            : `${isArticle ? 'Apply' : 'Approve'} ${chosen} of ${chat.pendingCalls.length}`}
         </button>
         <button
           type='button'
           disabled={busy}
-          onClick={() =>
-            resolve(chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: false })))
-          }
+          onClick={() => resolve(new Set())}
           className='flex-1 rounded-lg bg-slate-200 px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-200'
         >
           Reject all
@@ -364,6 +484,10 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
   const [copied, setCopied] = useState(false);
   const { onSaveMessage } = useBookAiContext();
   const text = typeof msg.content === 'string' ? msg.content : '';
+  // An assistant turn that only made tool calls has nothing to show until
+  // their results arrive (while they wait for approval, the card below
+  // shows them instead) -- don't draw an empty bubble for it.
+  if (msg.role === 'assistant' && !text && !msg.toolCalls?.some((call) => toolResultsByCallId[call.id])) return null;
 
   const handleCopy = async () => {
     try {
@@ -457,11 +581,19 @@ export const BookAiPanel = ({
   inputPlaceholder = 'Ask, paste a link, or attach files…',
   ProviderMenu = ProviderSwitcher
 } = {}) => {
-  const { focusedBook, getReadingPosition } = useBookAiContext();
+  const { focusedBook: contextBook, getReadingPosition, scope = 'books', article } = useBookAiContext();
+  const isArticle = scope === 'article';
+  // In the article editor the chat's focus is the open article (its key
+  // takes the place of a book id), never a book.
+  const focusedBook = isArticle ? null : contextBook;
+  const focus = isArticle
+    ? { id: article?.key || null, title: article?.title?.trim() || 'Untitled article' }
+    : { id: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' };
+  const openFocus = () => openPanelForBook({ bookId: focus.id, scope, title: focus.title });
   const { isOpen, activeChatId } = usePanelState();
-  const chats = useChats();
+  const chats = useChats(scope);
   const chat = useChat(activeChatId);
-  const attention = useHasAttentionNeeded();
+  const attention = useHasAttentionNeeded(scope);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -507,22 +639,20 @@ export const BookAiPanel = ({
   // in-flight turn is silently abandoned.
   const groundedBookIdRef = useRef();
   useEffect(() => {
-    const pageBookId = focusedBook?.id || null;
+    const pageBookId = focus.id;
     if (groundedBookIdRef.current === pageBookId) return;
     groundedBookIdRef.current = pageBookId;
     if (!embedded && !isOpen) return;
     if (chat && (chat.status === 'running' || chat.status === 'needs-approval')) return;
-    if (activeChatId && (chat?.bookId || null) === pageBookId) return;
-    openPanelForBook({ bookId: pageBookId, title: focusedBook?.title || 'Bookshelf chat' });
+    if (activeChatId && (chat?.bookId || null) === pageBookId && (chat?.scope || 'books') === scope) return;
+    openFocus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusedBook?.id]);
+  }, [focus.id]);
 
-  const handleOpen = () => {
-    openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
-  };
+  const handleOpen = openFocus;
 
   const handleNewChat = () => {
-    openPanelForBook({ bookId: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' });
+    openFocus();
     setHistoryOpen(false);
   };
 
@@ -580,7 +710,7 @@ export const BookAiPanel = ({
   };
 
   if (!embedded && !isOpen) {
-    if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />;
+    if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />;
     return (
       <>
         <button
@@ -596,7 +726,7 @@ export const BookAiPanel = ({
             />
           )}
         </button>
-        <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />
+        <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />
       </>
     );
   }
@@ -713,11 +843,11 @@ export const BookAiPanel = ({
             {settingsOpen && (
               <div className='absolute right-0 top-9 z-10 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900'>
                 <p className='mb-2 font-bold text-slate-700 dark:text-slate-200'>
-                  When the assistant wants to change a book
+                  When the assistant wants to change {isArticle ? 'the article' : 'a book'}
                 </p>
                 {[
                   { id: 'ask-list', label: 'Review before applying' },
-                  { id: 'auto', label: 'Save changes right away' }
+                  { id: 'auto', label: isArticle ? 'Apply changes right away' : 'Save changes right away' }
                 ].map((opt) => (
                   <label
                     key={opt.id}
@@ -747,6 +877,15 @@ export const BookAiPanel = ({
           )}
         </div>
 
+        {isArticle && (
+          <div className='flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/40'>
+            <FiFileText className='size-3.5 shrink-0 text-slate-400' />
+            <span className='truncate text-slate-600 dark:text-slate-300'>
+              Working on <b className='text-slate-800 dark:text-slate-100'>{focus.title}</b>
+            </span>
+          </div>
+        )}
+
         {focusedBook && (
           <div className='flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/40'>
             <FiBookOpen className='size-3.5 shrink-0 text-slate-400' />
@@ -764,12 +903,19 @@ export const BookAiPanel = ({
                 <LuSparkles className='size-5 text-amber-500' />
               </div>
               <p className='text-xs text-slate-500 dark:text-slate-400'>
-                {focusedBook
-                  ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
-                  : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
+                {isArticle
+                  ? 'Ask about this article, or ask me to write a section, rework a paragraph, or draw a class, sequence or use case diagram. You review each change before it goes in.'
+                  : focusedBook
+                    ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
+                    : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
               </p>
               <div className='mt-3 flex flex-wrap justify-center gap-1.5'>
-                {(focusedBook ? SUGGESTED_PROMPTS.book(focusedBook.title) : SUGGESTED_PROMPTS.library).map((s) => (
+                {(isArticle
+                  ? SUGGESTED_PROMPTS.article
+                  : focusedBook
+                    ? SUGGESTED_PROMPTS.book(focusedBook.title)
+                    : SUGGESTED_PROMPTS.library
+                ).map((s) => (
                   <button
                     key={s}
                     type='button'
@@ -854,7 +1000,7 @@ export const BookAiPanel = ({
 
         {/* COMPOSER */}
         <form onSubmit={handleSend} className='border-t border-slate-200 p-2.5 dark:border-slate-800'>
-          {!busy && attachments.length === 0 && (
+          {!busy && attachments.length === 0 && !isArticle && (
             <button
               type='button'
               onClick={handleAddFromPhoto}
@@ -957,14 +1103,16 @@ export const BookAiPanel = ({
             )}
           </div>
           <div className='mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-slate-400'>
-            <span>{focusedBook ? focusedBook.title : 'Whole library'}</span>
+            <span className='truncate'>
+              {isArticle ? focus.title : focusedBook ? focusedBook.title : 'Whole library'}
+            </span>
             <span className='hidden items-center gap-1 sm:flex'>
               <FiCornerDownLeft className='size-2.5' /> to send
             </span>
           </div>
         </form>
       </aside>
-      <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} />
+      <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />
       <SettingsModal isOpen={fullSettingsOpen} onClose={() => setFullSettingsOpen(false)} />
     </>
   );

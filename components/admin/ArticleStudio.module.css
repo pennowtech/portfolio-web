@@ -31,6 +31,10 @@
   min-height: 100%;
   background: var(--studio-bg);
 }
+/* The AI chat docks on the right (440px, see BookAiPanel); keep the studio clear of it. */
+.withChat {
+  padding-right: 440px;
+}
 .studio button,
 .dialog button {
   cursor: pointer;

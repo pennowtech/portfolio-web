@@ -3,30 +3,7 @@ import { listProjects } from '@utils/issueboard/projectService';
 import { listIssues } from '@utils/issueboard/issueService';
 import { listSprints } from '@utils/issueboard/sprintService';
 import { listBooks } from '@utils/books/bookRepository';
-
-const SHELF_LABELS = {
-  technical: 'Tech & Architecture',
-  philosophy: 'Philosophy & Mind',
-  fiction: 'Fiction & Sci-Fi',
-  business: 'Product & Leadership',
-  wishlist: 'Wishlist & Up Next'
-};
-
-const isEbookRecord = (book) =>
-  Boolean(
-    book.cloudKey ||
-    book.filePath ||
-    /^(ebook|pdf|epub|azw|azw3|mobi|kindle|digital)$/i.test(String(book.format || '').trim())
-  );
-
-const readerHrefForBook = (book) => {
-  if (!book) return '/admin/books';
-  if (book.cloudKey) return `/admin/books/read?bookId=${encodeURIComponent(book.id)}`;
-  if (book.filePath && !String(book.filePath).startsWith('picked://')) {
-    return `/admin/books/read?path=${encodeURIComponent(book.filePath)}`;
-  }
-  return `/admin/books/${encodeURIComponent(book.id)}`;
-};
+import { SHELF_LABELS, canOpenInReader, isEbookRecord, toBookCard } from '@utils/admin/bookCard';
 
 const loadArticlesSummary = async () => {
   const { articles = [] } = await getArticleTaxonomy();
@@ -154,32 +131,6 @@ const loadIssueboardSummary = async () => {
   };
 };
 
-const toBookCard = (book) => {
-  const totalPages = Number(book.totalPages) || 0;
-  const currentPage = Number(book.currentPage) || 0;
-  const progress =
-    totalPages > 0
-      ? Math.min(100, Math.round((currentPage / totalPages) * 100))
-      : book.status === 'completed'
-        ? 100
-        : 0;
-
-  return {
-    id: book.id,
-    title: book.title,
-    author: book.author || '',
-    shelf: SHELF_LABELS[book.shelf] || book.shelf || 'Library',
-    status: book.status || 'queued',
-    formatLabel: isEbookRecord(book) ? 'eBook' : 'Paper',
-    coverUrl: book.coverUrl || '',
-    currentPage,
-    totalPages,
-    progress,
-    readHref: readerHrefForBook(book),
-    hasCloud: Boolean(book.cloudKey)
-  };
-};
-
 const loadBooksSummary = async () => {
   const books = await listBooks();
   const shelfCounts = { technical: 0, philosophy: 0, fiction: 0, business: 0, wishlist: 0 };
@@ -211,7 +162,7 @@ const loadBooksSummary = async () => {
   );
 
   const readingBook =
-    sortedByRecent.find((b) => b.status === 'reading' && (b.cloudKey || b.filePath)) ||
+    sortedByRecent.find((b) => b.status === 'reading' && canOpenInReader(b)) ||
     sortedByRecent.find((b) => b.status === 'reading') ||
     sortedByRecent[0] ||
     null;
@@ -235,6 +186,9 @@ const loadBooksSummary = async () => {
     completedCount,
     topShelves,
     currentlyReading: readingBook ? toBookCard(readingBook) : null,
+    // Books that open in the reader, so the page can feature the ebook you
+    // opened last (remembered in this browser, like the phone library).
+    readableBookIds: books.filter(canOpenInReader).map((b) => b.id),
     upNext: upNextBooks
   };
 };

@@ -28,10 +28,12 @@ import { aiConnOpts } from '@utils/admin/aiConnOpts';
 import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 
 const READING_STATUSES = [
+  { id: 'shelved', label: 'On shelf' },
   { id: 'queued', label: 'Queued' },
   { id: 'reading', label: 'Currently Reading' },
   { id: 'completed', label: 'Completed' },
-  { id: 'abandoned', label: 'Abandoned' }
+  { id: 'wishlist', label: 'Wishlist' },
+  { id: 'reference', label: 'Reference' }
 ];
 
 export const BatchImportStudio = ({
@@ -247,7 +249,7 @@ export const BatchImportStudio = ({
       title: b.title || item.title,
       author: b.author || item.author || 'Unknown Author',
       shelf: b.shelf || 'technical',
-      status: 'queued', // default status queued
+      status: 'shelved', // in the library, no reading plans yet
       rating: 5,
       totalPages,
       pages: totalPages,
@@ -404,7 +406,7 @@ export const BatchImportStudio = ({
       title: item.book?.title || item.title || '',
       author: item.book?.author || item.author || '',
       shelf: item.book?.shelf || 'technical',
-      status: item.book?.status || 'queued',
+      status: item.book?.status || 'shelved',
       genre: item.book?.genre || 'General',
       coverUrl: item.book?.coverUrl || '',
       description: item.book?.description || '',
@@ -485,7 +487,7 @@ export const BatchImportStudio = ({
           title: b.title,
           author: b.author,
           shelf: b.shelf || 'technical',
-          status: b.status || 'queued',
+          status: b.status || 'shelved',
           totalPages,
           pages: totalPages,
           currentPage: 0,
