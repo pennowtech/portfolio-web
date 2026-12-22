@@ -29,6 +29,8 @@ export default defineConfig([
     '.kilo/**',
     'playwright-report/**',
     'public/**',
+    '.gemini/skills/**',
+    '.github/skills/**',
     'Urql2.jsx',
     'index-copy.jsx',
     'login.jsx'

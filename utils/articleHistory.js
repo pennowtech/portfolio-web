@@ -67,3 +67,16 @@ export const clearAllLocalHistory = (storage, owner) => {
   });
   return removed;
 };
+
+// Unlike readLocalHistory, fail closed when a destructive confirmation cannot verify local data.
+export function countLocalVersions(storage, owner, ids) {
+  const prefix = `${PREFIX}${encodeURIComponent(owner)}:`;
+  const keys = ids
+    ? ids.map((id) => historyKey(owner, id))
+    : Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((key) => key?.startsWith(prefix));
+  return keys.reduce((total, key) => {
+    const entries = JSON.parse(storage.getItem(key) ?? '[]');
+    if (!Array.isArray(entries)) throw new Error('Invalid local version history.');
+    return total + entries.length;
+  }, 0);
+}

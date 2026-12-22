@@ -12,6 +12,8 @@ import mobileStyles from './books/MobileBookshelf.module.css';
 import BookAiPanel from './books/ai/BookAiPanel';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
+
 export const AdminLayout = ({
   children,
   title = 'Admin Command Center | SinghBuildsTech',
@@ -197,6 +199,17 @@ export const AdminLayout = ({
       {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
       {isBooksSection && !hideBookAiPanel && router.pathname !== '/admin/books/study' && (
         <BookAiPanel hideLauncher={hideBookAiLauncher || phoneLibrary} />
+      )}
+
+      {/* Released version: shown here too since hideHeader/hideContextSidebar pages (e.g. the
+          focus-mode article library and editor) hide the header and sidebar badges that also carry it. */}
+      {APP_VERSION && (
+        <span
+          title={`Released version v${APP_VERSION}`}
+          className='pointer-events-none fixed bottom-1.5 right-1.5 z-20 rounded border border-slate-200/80 bg-white/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 backdrop-blur-sm dark:border-slate-700/60 dark:bg-slate-900/70 dark:text-slate-500'
+        >
+          v{APP_VERSION}
+        </span>
       )}
     </div>
   );

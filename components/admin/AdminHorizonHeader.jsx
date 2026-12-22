@@ -16,6 +16,8 @@ import { useTheme } from 'next-themes';
 import { signOut } from 'next-auth/react';
 import { isMacPlatform } from '@utils/admin/adminSearchData';
 
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
+
 const TABS = [
   {
     id: 'articles',
@@ -78,6 +80,14 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           </span>
           <span className='hidden sm:inline text-slate-700 font-semibold dark:text-slate-300'>SinghBuildsTech</span>
         </Link>
+        {APP_VERSION && (
+          <span
+            title={`Released version v${APP_VERSION}`}
+            className='hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 md:inline dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-400'
+          >
+            v{APP_VERSION}
+          </span>
+        )}
       </div>
 
       {/* Center Stage: Segmented Panoramic Glass Tabs (Artefact 4) */}
