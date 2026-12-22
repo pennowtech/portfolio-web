@@ -23,7 +23,7 @@ const AdminLogin = () => {
         )}
         <button
           type='button'
-          onClick={() => signIn('google', { callbackUrl: '/admin/articles/new' })}
+          onClick={() => signIn('google', { callbackUrl: '/admin' })}
           className='mt-8 flex min-h-12 w-full items-center justify-center gap-3 rounded-lg border border-slate-300 bg-white px-5 py-3 font-Monda font-semibold text-slate-800 shadow-sm transition hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:hover:bg-slate-700'
         >
           <span aria-hidden='true' className='text-lg'>

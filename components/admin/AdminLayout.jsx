@@ -7,6 +7,7 @@ import AdminHorizonHeader from './AdminHorizonHeader';
 import AdminSpatialPalette from './AdminSpatialPalette';
 import QuickAddModal from './QuickAddModal';
 import BookNavigation from './books/BookNavigation';
+import AdminMobileNav from './AdminMobileNav';
 import usePhoneLayout from './books/usePhoneLayout';
 import mobileStyles from './books/MobileBookshelf.module.css';
 import BookAiPanel from './books/ai/BookAiPanel';
@@ -45,7 +46,9 @@ export const AdminLayout = ({
   // saved preference only applies to the docked desktop sidebar.
   const isCompact = usePhoneLayout();
   const phoneLibrary = isBooksSection && isCompact;
-  const showAdminNav = !focusMode && !phoneLibrary;
+  const phoneAdminHome = router.pathname === '/admin' && isCompact;
+  const pendingAdminHome = router.pathname === '/admin' && isCompact === null;
+  const showAdminNav = !focusMode && !phoneLibrary && !phoneAdminHome && !pendingAdminHome;
   const secondaryPage = phoneLibrary && router.pathname !== '/admin/books';
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -120,7 +123,7 @@ export const AdminLayout = ({
       </div>
     );
   return (
-    <div className='flex h-dvh w-screen overflow-hidden bg-slate-100 font-sans text-slate-900 antialiased selection:bg-emerald-500/30 selection:text-emerald-700 dark:bg-slate-950 dark:text-slate-100 dark:selection:text-emerald-200'>
+    <div className='flex h-dvh w-screen overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] antialiased selection:bg-[#145b43]/25 selection:text-[#145b43] dark:bg-[#191a18] dark:text-[#faf3e6] dark:selection:text-[#88dbb6]'>
       <Head>
         <title>{title}</title>
         <meta name='description' content={description} />
@@ -137,7 +140,7 @@ export const AdminLayout = ({
       )}
 
       {/* TIER 2: 230px Contextual Shelf & Sub-tree Drawer (Artefact 3) — docked on desktop */}
-      {showAdminNav && !hideContextSidebar && !isCompact && (
+      {showAdminNav && !hideContextSidebar && isCompact === false && (
         <AdminContextSidebar
           expanded={sidebarExpanded}
           onOpenQuickAdd={handleOpenQuickAdd}
@@ -167,7 +170,7 @@ export const AdminLayout = ({
       )}
 
       {/* MAIN VIEWPORT CANVAS */}
-      <div className='flex min-w-0 flex-1 flex-col overflow-hidden bg-slate-100 dark:bg-slate-950'>
+      <div className='flex min-w-0 flex-1 flex-col overflow-hidden bg-[#fcf8ef] dark:bg-[#191a18]'>
         {/* TOP: Horizon Glass Panoramic Header (Artefact 4) */}
         {showAdminNav && !hideHeader && (
           <AdminHorizonHeader
@@ -178,11 +181,16 @@ export const AdminLayout = ({
         )}
 
         {/* CONTENT CANVAS */}
-        <main className='relative flex-1 overflow-y-auto bg-slate-50/80 dark:bg-slate-950/60'>
+        <main className='relative flex-1 overflow-y-auto bg-[#fcf8ef] dark:bg-[#191a18]'>
           {secondaryPage ? (
             <div className={mobileStyles.subpage}>
               {children}
               <BookNavigation />
+            </div>
+          ) : phoneAdminHome ? (
+            <div className={mobileStyles.subpage}>
+              {children}
+              <AdminMobileNav onOpenQuickAdd={handleOpenQuickAdd} onOpenSearch={openAdminSearch} />
             </div>
           ) : (
             children

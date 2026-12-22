@@ -12,8 +12,9 @@ const NAV_ITEMS = [
     href: '/admin',
     icon: FiGrid,
     matcher: (path) => path === '/admin',
-    activeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40',
-    notchColor: 'bg-emerald-400'
+    activeColor:
+      'bg-[#145b43]/12 text-[#145b43] border border-[#145b43]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6] dark:border-[#88dbb6]/35',
+    notchColor: 'bg-[#145b43] dark:bg-[#88dbb6]'
   },
   {
     id: 'articles',
@@ -21,8 +22,9 @@ const NAV_ITEMS = [
     href: '/admin/articles',
     icon: FiEdit3,
     matcher: (path) => path.startsWith('/admin/articles'),
-    activeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40',
-    notchColor: 'bg-emerald-400'
+    activeColor:
+      'bg-[#145b43]/12 text-[#145b43] border border-[#145b43]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6] dark:border-[#88dbb6]/35',
+    notchColor: 'bg-[#145b43] dark:bg-[#88dbb6]'
   },
   {
     id: 'issues',
@@ -30,8 +32,9 @@ const NAV_ITEMS = [
     href: '/admin/issues',
     icon: FiTrello,
     matcher: (path) => path.startsWith('/admin/issues'),
-    activeColor: 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/40',
-    notchColor: 'bg-cyan-400'
+    activeColor:
+      'bg-[#d38b30]/15 text-[#8d422b] border border-[#d38b30]/40 dark:bg-[#f2b799]/15 dark:text-[#f2b799] dark:border-[#f2b799]/35',
+    notchColor: 'bg-[#8d422b] dark:bg-[#f2b799]'
   },
   {
     id: 'books',
@@ -39,8 +42,9 @@ const NAV_ITEMS = [
     href: '/admin/books',
     icon: FiBookOpen,
     matcher: (path) => path.startsWith('/admin/books'),
-    activeColor: 'bg-amber-500/15 text-amber-700 border border-amber-500/40 dark:bg-amber-500/20 dark:text-amber-400',
-    notchColor: 'bg-amber-400'
+    activeColor:
+      'bg-[#d38b30]/15 text-[#8d422b] border border-[#d38b30]/40 dark:bg-[#f2b799]/15 dark:text-[#f2b799] dark:border-[#f2b799]/35',
+    notchColor: 'bg-[#8d422b] dark:bg-[#f2b799]'
   }
 ];
 
@@ -52,28 +56,28 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
   return (
     <aside
       aria-label='Activity Rail'
-      className='relative z-30 flex h-full w-[54px] shrink-0 flex-col items-center justify-between border-r border-slate-200 bg-slate-50 text-slate-600 py-3 select-none dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400'
+      className='relative z-30 flex h-full w-[54px] shrink-0 flex-col items-center justify-between border-r border-[#dfd7c8] bg-[#f7f1e3] py-3 text-[#635648] select-none dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'
     >
       {/* Top Brand Mark */}
       <div className='flex flex-col items-center gap-4'>
         <Link
           href='/admin'
           title='SinghBuildsTech Admin Command Center'
-          className='group relative flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 text-white shadow-lg shadow-emerald-500/20 transition-all duration-200 hover:scale-105'
+          className='group relative flex size-9 items-center justify-center rounded-xl bg-[#145b43] text-white transition-transform duration-200 hover:scale-105'
         >
           <span className='font-mono text-sm font-black tracking-tight'>SB</span>
-          <span className='absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-emerald-400 ring-2 ring-white dark:ring-slate-900' />
+          <span className='absolute -bottom-0.5 -right-0.5 size-2 rounded-full bg-[#88dbb6] ring-2 ring-[#f7f1e3] dark:ring-[#21221f]' />
         </Link>
 
-        <div className='h-px w-6 bg-slate-200 dark:bg-slate-800' />
+        <div className='h-px w-6 bg-[#dfd7c8] dark:bg-[#463f37]' />
 
-        {/* Search: reachable on every admin page, including phones and the article pages without a header */}
+        {/* Search: reachable on every admin page */}
         <button
           type='button'
           onClick={openAdminSearch}
           aria-label='Search admin'
           title='Search (Ctrl K)'
-          className='flex size-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-200/70 hover:text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+          className='flex size-10 items-center justify-center rounded-xl text-[#635648] transition-colors hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
         >
           <FiSearch aria-hidden='true' className='size-5' />
         </button>
@@ -88,20 +92,19 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
               <div key={item.id} className='group relative flex items-center justify-center'>
                 <Link
                   href={item.href}
-                  className={`relative flex size-10 items-center justify-center rounded-xl transition-all duration-150 ${
+                  className={`relative flex size-10 items-center justify-center rounded-xl transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] ${
                     isActive
                       ? item.activeColor
-                      : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+                      : 'text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
                   }`}
                   aria-label={item.label}
                 >
                   <Icon className='size-5' />
-                  {/* Glowing active notch */}
                   {isActive && <span className={`absolute -left-1.5 h-5 w-1 rounded-r-full ${item.notchColor}`} />}
                 </Link>
 
                 {/* Tooltip on hover */}
-                <div className='pointer-events-none absolute left-full ml-2.5 hidden whitespace-nowrap rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100 px-2.5 py-1 text-xs font-semibold backdrop-blur-md group-hover:block z-50'>
+                <div className='pointer-events-none absolute left-full z-50 ml-2.5 hidden whitespace-nowrap rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-xs font-semibold text-[#302821] shadow-lg group-hover:block dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'>
                   {item.label}
                 </div>
               </div>
@@ -112,16 +115,15 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
 
       {/* Bottom Utilities */}
       <div className='flex flex-col items-center gap-2'>
-        {/* Toggle Context Sidebar Drawer */}
         {!hideToggle && (
           <button
             type='button'
             onClick={onToggleSidebar}
             title={sidebarExpanded ? 'Collapse Context Shelf (⌥B)' : 'Expand Context Shelf (⌥B)'}
-            className={`flex size-9 items-center justify-center rounded-lg transition ${
+            className={`flex size-9 items-center justify-center rounded-lg transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] ${
               sidebarExpanded
-                ? 'text-emerald-600 bg-emerald-50 hover:bg-emerald-100 dark:text-emerald-400 dark:bg-transparent dark:hover:bg-slate-800'
-                : 'text-slate-500 hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+                ? 'bg-[#145b43]/12 text-[#145b43] hover:bg-[#145b43]/20 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6] dark:hover:bg-[#2f302b]'
+                : 'text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             }`}
             aria-label='Toggle Context Drawer'
           >
@@ -129,25 +131,24 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
           </button>
         )}
 
-        {/* Portfolio Live Link */}
         <Link
           href='/'
           target='_blank'
           title='View Public Portfolio'
-          className='flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-800 hover:text-slate-300'
+          aria-label='View Public Portfolio'
+          className='flex size-9 items-center justify-center rounded-lg text-[#635648] transition hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
         >
           <FiExternalLink className='size-4' />
         </Link>
 
-        <div className='h-px w-6 bg-slate-200 dark:bg-slate-800' />
+        <div className='h-px w-6 bg-[#dfd7c8] dark:bg-[#463f37]' />
 
-        {/* Common Settings -- AI provider and Google Books, always available here */}
         <button
           type='button'
           onClick={() => setSettingsOpen(true)}
           title='Settings'
           aria-label='Settings'
-          className='flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-200 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+          className='flex size-9 items-center justify-center rounded-lg text-[#635648] transition hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
         >
           <FiSettings className='size-4' />
         </button>
