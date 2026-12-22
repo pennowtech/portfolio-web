@@ -54,14 +54,29 @@ export const updateComment = async (commentId, body, actor) => {
 };
 
 export const deleteComment = async (commentId, actor) => {
+  const deletedAt = new Date().toISOString();
   const { data, error } = await getIssueboardSupabaseAdmin()
     .from('issueboard_comments')
-    .update({ deleted_at: new Date().toISOString() })
+    .update({ deleted_at: deletedAt })
     .eq('id', commentId)
     .eq('author', actor)
     .is('deleted_at', null)
     .select('id')
     .maybeSingle();
   if (error) throw error;
-  return Boolean(data);
+  return data ? deletedAt : null;
+};
+
+export const restoreComment = async (commentId, actor, deletedAt) => {
+  // Match the exact deletion so a stale Undo cannot restore a later deletion.
+  const { data, error } = await getIssueboardSupabaseAdmin()
+    .from('issueboard_comments')
+    .update({ deleted_at: null })
+    .eq('id', commentId)
+    .eq('author', actor)
+    .eq('deleted_at', deletedAt)
+    .select(COMMENT_SELECT)
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toComment(data) : null;
 };

@@ -30,7 +30,7 @@ import {
 import { LuSparkles } from 'react-icons/lu';
 import { fetchBooks } from '@utils/books/bookApi';
 import { getBookCoverSrc } from '@utils/books/bookService';
-import { loadBookSettings } from '@utils/books/bookSettingsStore';
+import { loadBookSettings, saveBookSettings } from '@utils/books/bookSettingsStore';
 import { getActiveProviderCreds, loadAiConfig } from '@utils/admin/aiConfigStore';
 import {
   RENAME_PATTERNS,
@@ -886,7 +886,11 @@ const LibraryScanner = () => {
       .then((data) => {
         if (!data.ok) throw new Error(data.error?.message || 'Could not load scanner status.');
         setStatus(data);
-        setExtensions(data.formats.filter((f) => f.defaultOn).map((f) => f.ext));
+        // Your saved file-type preference (Settings), narrowed to formats this server recognises.
+        const { fileTypes } = loadBookSettings();
+        const known = new Set(data.formats.map((f) => f.ext));
+        const saved = (fileTypes || []).filter((ext) => known.has(ext));
+        setExtensions(saved.length ? saved : data.formats.filter((f) => f.defaultOn).map((f) => f.ext));
       })
       .catch((err) => setStatusError(err.message));
     fetchBooks()
@@ -1511,7 +1515,13 @@ const LibraryScanner = () => {
                   key={f.ext}
                   type='button'
                   aria-pressed={on}
-                  onClick={() => setExtensions((cur) => (on ? cur.filter((x) => x !== f.ext) : [...cur, f.ext]))}
+                  onClick={() =>
+                    setExtensions((cur) => {
+                      const next = on ? cur.filter((x) => x !== f.ext) : [...cur, f.ext];
+                      saveBookSettings({ ...loadBookSettings(), fileTypes: next });
+                      return next;
+                    })
+                  }
                   className={`rounded-full border px-2 py-0.5 text-[11px] leading-4 font-semibold leading-4 transition ${on ? 'border-amber-400 bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200' : 'border-slate-300 text-slate-500 dark:border-slate-700'}`}
                 >
                   {f.label}

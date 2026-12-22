@@ -261,7 +261,7 @@ export const importMetadataBooks = async (metadataBooks) => {
       quotes: cleanMetadataQuotes(metadata.notableQuotes || metadata.quotes),
       id: match?.id,
       currentPage: match?.currentPage ?? 0,
-      shelf: match?.shelf || 'wishlist',
+      shelf: match?.shelf || 'technical',
       status: match?.status || 'wishlist',
       rating: match?.rating ?? Number(metadata.ratings?.google?.average || 0),
       notes: match?.notes || '',

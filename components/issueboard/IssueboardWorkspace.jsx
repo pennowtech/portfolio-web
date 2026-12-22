@@ -27,7 +27,9 @@ import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminVi
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
 import MarkdownEditor from './MarkdownEditor';
-import { issueHref } from '@utils/issueboardNavigation';
+import { issueHref, workspaceHref } from '@utils/issueboardNavigation';
+import { Dialog, DialogPanel, DialogTitle, Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
+import { ACCEPTED_ATTACHMENT_MIME_TYPES } from '@utils/issueboard/attachmentTypes';
 import { useIssueboardData } from '@utils/issueboard/useIssueboardData';
 
 const validViews = ['overview', 'backlog', 'board', 'calendar', 'reports', 'projects', 'integrations', 'settings'];
@@ -35,7 +37,7 @@ const viewTitles = {
   overview: 'Overview',
   backlog: 'Backlog',
   board: 'Sprint board',
-  calendar: 'Calendar',
+  calendar: 'Due dates',
   reports: 'Reports',
   projects: 'Projects',
   integrations: 'Integrations and health',
@@ -48,6 +50,8 @@ const badgeClass = (status) => {
   if (status === 'Review') return 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100';
   return 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100';
 };
+
+const isClosedSprintState = (state) => ['completed', 'closed', 'cancelled'].includes(state);
 
 const daysRemaining = (endsAt) => Math.max(0, Math.ceil((new Date(endsAt).getTime() - Date.now()) / 86400000));
 
@@ -71,7 +75,7 @@ const capitalize = (value) => (value ? value.charAt(0).toUpperCase() + value.sli
 
 const workStateClass = (workState) => {
   if (workState === 'Blocked') {
-    return 'blocked-bg border-rose-300 dark:border-rose-700';
+    return 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30';
   }
   if (workState === 'Rejected') {
     return 'border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800';
@@ -139,7 +143,7 @@ const severityCapsulePresentation = {
 
 const SeverityCapsule = ({ priority }) => {
   const norm = capitalize(priority) || 'Medium';
-  const label = norm === 'Highest' ? 'Critical' : norm;
+  const label = norm;
   const style = severityCapsulePresentation[norm] || severityCapsulePresentation.Medium;
   return (
     <span
@@ -162,170 +166,132 @@ const AssigneeDropdown = ({
   onChange,
   compact = false,
   dropUp = true,
-  align = 'right'
+  align = 'right',
+  readOnly = false
 }) => {
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [assignmentError, setAssignmentError] = useState('');
   const [search, setSearch] = useState('');
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handleOutsideClick = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [open]);
-
-  const filteredOptions = useMemo(() => {
-    if (!search.trim()) return options;
-    const term = search.trim().toLowerCase();
-    return options.filter((name) => name.toLowerCase().includes(term));
-  }, [options, search]);
+  const filteredOptions = options.filter((name) => name.toLowerCase().includes(search.trim().toLowerCase()));
+  const assign = async (value, close) => {
+    if (busy || readOnly) return;
+    if (value === currentAssignee || (!value && !currentAssignee)) {
+      close();
+      return;
+    }
+    setBusy(true);
+    setAssignmentError('');
+    let succeeded = false;
+    try {
+      await onChange(value);
+      succeeded = true;
+    } catch (err) {
+      setAssignmentError(err.message || 'Could not change assignee. Try again.');
+    } finally {
+      setBusy(false);
+    }
+    if (succeeded)
+      requestAnimationFrame(() => {
+        setSearch('');
+        close();
+      });
+  };
+  if (readOnly)
+    return <span className='text-xs text-slate-600 dark:text-slate-400'>{currentAssignee || 'Unassigned'}</span>;
 
   return (
-    <div
-      ref={dropdownRef}
+    <Popover
       className='relative inline-block text-left'
-      onMouseDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
+      onMouseDown={(event) => event.stopPropagation()}
     >
-      <button
-        type='button'
-        onClick={(event) => {
-          event.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        disabled={busy}
-        className={`inline-flex items-center gap-1.5 rounded-lg border border-transparent transition hover:border-slate-300 hover:bg-slate-200/50 dark:hover:border-slate-700 dark:hover:bg-slate-800 ${
-          compact ? 'px-1 py-0.5 text-[10px]' : 'px-1.5 py-0.5 text-xs'
-        }`}
-        title={`Change assignee (currently ${currentAssignee || 'Unassigned'})`}
-        aria-label={`Change assignee (currently ${currentAssignee || 'Unassigned'})`}
-      >
-        {currentAssignee ? (
-          <span
-            className={`inline-flex ${
-              compact ? 'size-5 text-[8px]' : 'size-6 text-[9px]'
-            } shrink-0 items-center justify-center rounded-full bg-slate-800 font-extrabold text-white ring-1 ring-white dark:bg-emerald-700 dark:ring-slate-900`}
-          >
-            {initialsFromName(currentAssignee)}
-          </span>
-        ) : (
-          <span
-            className={`inline-flex ${
-              compact ? 'size-5 text-[9px]' : 'size-6 text-[10px]'
-            } shrink-0 items-center justify-center rounded-full border border-dashed border-slate-400 text-slate-400 dark:border-slate-600`}
-            title='Unassigned'
-          >
-            &times;
-          </span>
-        )}
-        <span className='font-medium text-slate-700 dark:text-slate-300 truncate max-w-[5.5rem]'>
-          {currentAssignee || 'Unassigned'}
-        </span>
-        <FiChevronDown className={`size-3 text-slate-400 transition duration-150 ${open ? 'rotate-180' : ''}`} />
-      </button>
-
-      {open && (
-        <div
-          role='listbox'
-          className={`absolute ${dropUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5'} ${
-            align === 'right' ? 'right-0' : 'left-0'
-          } z-50 max-h-56 w-48 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl dark:border-slate-800 dark:bg-slate-900`}
-        >
-          <div className='mb-1 px-1 pt-0.5'>
-            <input
-              type='text'
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder='Filter or type name…'
-              className='w-full rounded border border-slate-200 bg-slate-50 px-1.5 py-1 text-[10px] outline-none dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200'
-              onClick={(e) => e.stopPropagation()}
-            />
-          </div>
-          <button
+      {({ open, close }) => (
+        <>
+          <PopoverButton
+            disabled={busy}
             type='button'
-            role='option'
-            aria-selected={!currentAssignee}
-            onClick={async (event) => {
-              event.stopPropagation();
-              setOpen(false);
-              if (!currentAssignee) return;
-              setBusy(true);
-              try {
-                await onChange(null);
-              } finally {
-                setBusy(false);
-              }
-            }}
-            className={`flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
-              !currentAssignee
-                ? 'bg-slate-100 font-bold text-slate-950 dark:bg-slate-800 dark:text-white'
-                : 'text-slate-500'
-            }`}
+            aria-label={`Change assignee (currently ${currentAssignee || 'Unassigned'})`}
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-[11px]' : 'px-1.5 py-1 text-xs'}`}
           >
-            <span className='size-4 rounded-full border border-dashed border-slate-400 grid place-items-center text-[9px] text-slate-400 shrink-0'>
-              &times;
+            <span
+              aria-hidden='true'
+              className={`grid size-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold ${currentAssignee ? 'bg-slate-800 text-white dark:bg-emerald-700' : 'border border-dashed border-slate-400 text-slate-500'}`}
+            >
+              {currentAssignee ? initialsFromName(currentAssignee) : '×'}
             </span>
-            <span>Unassigned</span>
-          </button>
-          {filteredOptions.length === 0 && (
-            <div className='px-2 py-1.5 text-[10px] text-slate-400 dark:text-slate-500 italic'>No matching users</div>
-          )}
-          {filteredOptions.map((name) => (
-            <button
-              key={name}
-              type='button'
-              role='option'
-              aria-selected={currentAssignee === name}
-              onClick={async (event) => {
-                event.stopPropagation();
-                setOpen(false);
-                if (currentAssignee === name) return;
-                setBusy(true);
-                try {
-                  await onChange(name);
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className={`flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
-                currentAssignee === name
-                  ? 'bg-slate-100 font-bold text-slate-950 dark:bg-slate-800 dark:text-white'
-                  : 'text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              <span className='size-4 rounded-full bg-slate-800 text-white dark:bg-emerald-700 text-[8px] font-bold grid place-items-center shrink-0'>
-                {initialsFromName(name)}
-              </span>
-              <span className='truncate'>{name}</span>
-            </button>
-          ))}
-          {search.trim() && !options.some((n) => n.toLowerCase() === search.trim().toLowerCase()) && (
+            <span className='max-w-28 truncate font-medium text-slate-700 dark:text-slate-300'>
+              {busy ? 'Saving…' : currentAssignee || 'Unassigned'}
+            </span>
+            <FiChevronDown aria-hidden='true' className={`size-3 text-slate-500 ${open ? 'rotate-180' : ''}`} />
+          </PopoverButton>
+          <PopoverPanel
+            anchor={`${dropUp ? 'top' : 'bottom'} ${align === 'right' ? 'end' : 'start'}`}
+            focus
+            portal
+            className='z-[60] max-h-64 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-slate-700 dark:bg-slate-900'
+          >
+            {assignmentError && (
+              <p
+                role='alert'
+                className='mb-2 rounded bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+              >
+                {assignmentError}
+              </p>
+            )}
+            <input
+              type='search'
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label='Search assignees'
+              placeholder='Filter or type name…'
+              className='mb-2 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-slate-700 dark:bg-slate-950'
+            />
             <button
               type='button'
-              onClick={async (event) => {
-                event.stopPropagation();
-                setOpen(false);
-                setBusy(true);
-                try {
-                  await onChange(search.trim());
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className='flex h-7 w-full items-center gap-1.5 rounded-lg px-2 text-left text-[11px] font-semibold text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+              aria-label='Unassigned'
+              aria-pressed={!currentAssignee}
+              disabled={busy}
+              onClick={() => assign(null, close)}
+              className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
             >
-              <span>+ Assign &quot;{search.trim()}&quot;</span>
+              Unassigned
             </button>
-          )}
-        </div>
+            {filteredOptions.map((name) => (
+              <button
+                key={name}
+                type='button'
+                aria-label={name}
+                aria-pressed={currentAssignee === name}
+                disabled={busy}
+                onClick={() => assign(name, close)}
+                className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+              >
+                <span
+                  aria-hidden='true'
+                  className='grid size-6 shrink-0 place-items-center rounded-full bg-slate-800 text-[10px] font-semibold text-white dark:bg-emerald-700'
+                >
+                  {initialsFromName(name)}
+                </span>
+                <span className='min-w-0 break-words'>{name}</span>
+              </button>
+            ))}
+            {filteredOptions.length === 0 && (
+              <p className='px-2 py-1 text-xs text-slate-600 dark:text-slate-400'>No matching users</p>
+            )}
+            {search.trim() && !options.some((name) => name.toLowerCase() === search.trim().toLowerCase()) && (
+              <button
+                type='button'
+                disabled={busy}
+                onClick={() => assign(search.trim(), close)}
+                className='mt-1 w-full rounded-lg px-2 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
+              >
+                Assign “{search.trim()}”
+              </button>
+            )}
+          </PopoverPanel>
+        </>
       )}
-    </div>
+    </Popover>
   );
 };
 
@@ -433,7 +399,22 @@ const IssueLink = ({ issue, returnTo, children, className = '' }) => (
   <Link
     href={issueHref(issue.key, returnTo)}
     className={className}
-    onClick={() => sessionStorage.setItem(`issueboard-scroll:${returnTo}`, String(window.scrollY))}
+    onClick={() => {
+      const container = document.getElementById('issueboard-main');
+      const board = document.querySelector('[data-board-scroll]');
+      try {
+        sessionStorage.setItem(
+          `issueboard-scroll:${returnTo}`,
+          JSON.stringify({
+            main: container?.scrollTop || 0,
+            boardTop: board?.scrollTop || 0,
+            boardLeft: board?.scrollLeft || 0
+          })
+        );
+      } catch {
+        /* storage unavailable */
+      }
+    }}
   >
     {children}
   </Link>
@@ -451,68 +432,127 @@ const Filters = ({
   onPriorityChange,
   assignee = '',
   onAssigneeChange,
-  availableAssignees = []
-}) => (
-  <div className='mb-5 flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900'>
-    <label className='relative min-w-[15rem] flex-1'>
-      <FiSearch className='absolute left-3 top-3 text-slate-400' />
-      <span className='sr-only'>Search issues</span>
-      <input
-        value={search}
-        onChange={(event) => onSearchChange?.(event.target.value)}
-        className='w-full rounded-lg border border-slate-300 bg-transparent py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700'
-        placeholder='Search issue key, title, or description…'
-      />
-    </label>
-    <select
-      value={type}
-      onChange={(event) => onTypeChange?.(event.target.value)}
-      className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
-      aria-label='Filter by type'
-    >
-      <option value=''>All types</option>
-      {issueTypes.map((value) => (
-        <option key={value} value={value}>
-          {capitalize(value)}
-        </option>
-      ))}
-    </select>
-    <select
-      value={priority}
-      onChange={(event) => onPriorityChange?.(event.target.value)}
-      className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
-      aria-label='Filter by priority'
-    >
-      <option value=''>All priorities</option>
-      {priorities.map((value) => (
-        <option key={value} value={value}>
-          {capitalize(value)}
-        </option>
-      ))}
-    </select>
-    <select
-      value={assignee}
-      onChange={(event) => onAssigneeChange?.(event.target.value)}
-      className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
-      aria-label='Filter by assignee'
-    >
-      <option value=''>All assignees</option>
-      <option value='__unassigned__'>Unassigned</option>
-      {availableAssignees.map((value) => (
-        <option key={value} value={value}>
-          {value}
-        </option>
-      ))}
-    </select>
+  availableAssignees = [],
+  types = issueTypes
+}) => {
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const count = [type, priority, assignee].filter(Boolean).length;
+  return (
+    <div className='mb-3 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900'>
+      <label className='relative min-w-0 basis-0 flex-1 sm:basis-60'>
+        <FiSearch className='absolute left-3 top-3 text-slate-400' />
+        <span className='sr-only'>Search issues</span>
+        <input
+          type='search'
+          value={search}
+          onChange={(event) => onSearchChange?.(event.target.value)}
+          className='w-full rounded-lg border border-slate-300 bg-transparent py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700'
+          placeholder='Search issue key, title, or description…'
+        />
+      </label>
+      <button
+        type='button'
+        aria-expanded={filtersOpen}
+        aria-controls='issue-filter-options'
+        onClick={() => setFiltersOpen((open) => !open)}
+        className='flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-sm font-semibold sm:hidden dark:border-slate-700'
+      >
+        Filters{count > 0 ? ` (${count})` : ''}
+        <FiChevronDown className={filtersOpen ? 'rotate-180' : ''} />
+      </button>
+      <div
+        id='issue-filter-options'
+        className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap gap-2 sm:contents`}
+      >
+        <select
+          value={type}
+          onChange={(event) => onTypeChange?.(event.target.value)}
+          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          aria-label='Filter by type'
+        >
+          <option value=''>All types</option>
+          {types.map((value) => (
+            <option key={value} value={value}>
+              {capitalize(value)}
+            </option>
+          ))}
+        </select>
+        <select
+          value={priority}
+          onChange={(event) => onPriorityChange?.(event.target.value)}
+          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          aria-label='Filter by priority'
+        >
+          <option value=''>All priorities</option>
+          {priorities.map((value) => (
+            <option key={value} value={value}>
+              {capitalize(value)}
+            </option>
+          ))}
+        </select>
+        <select
+          value={assignee}
+          onChange={(event) => onAssigneeChange?.(event.target.value)}
+          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          aria-label='Filter by assignee'
+        >
+          <option value=''>All assignees</option>
+          <option value='__unassigned__'>Unassigned</option>
+          {availableAssignees.map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
+        {(search || type || priority || assignee) && (
+          <button
+            type='button'
+            className='rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
+            onClick={() => {
+              onSearchChange('');
+              onTypeChange('');
+              onPriorityChange('');
+              onAssigneeChange('');
+            }}
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const WorkspaceLoading = () => (
+  <div role='status' className='space-y-4 py-4'>
+    <p className='text-sm text-slate-600 dark:text-slate-300'>Loading project issues and sprints…</p>
+    <div
+      aria-hidden='true'
+      className='h-16 animate-pulse rounded-xl bg-slate-200 motion-reduce:animate-none dark:bg-slate-800'
+    />
+    <div
+      aria-hidden='true'
+      className='h-52 animate-pulse rounded-xl bg-slate-200 motion-reduce:animate-none dark:bg-slate-800'
+    />
   </div>
 );
 
-const DatastoreUnavailableNotice = ({ error }) => (
-  <div className='rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'>
+const DatastoreUnavailableNotice = ({ error, onRetry }) => (
+  <div
+    role='alert'
+    className='rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
+  >
     <strong className='block'>Issue management is temporarily unavailable</strong>
     <p className='mt-1 text-xs leading-5'>
-      {error || 'The database or storage could not be reached.'} Nothing was lost — try again shortly.
+      {error || 'The database or storage could not be reached.'} Retry to refresh the workspace.
     </p>
+    <button
+      type='button'
+      onClick={onRetry}
+      className='mt-3 rounded-lg border border-current px-3 py-2 text-sm font-semibold'
+    >
+      Retry
+    </button>
   </div>
 );
 
@@ -526,90 +566,204 @@ const NoProjectsNotice = () => (
   </div>
 );
 
+const isDone = (issue) => issue.status?.category === 'done';
+const assigneeMatches = (issue, assignee) =>
+  !assignee ||
+  (assignee === '__unassigned__'
+    ? !issue.assignee
+    : (issue.assignee || '').split(',').some((name) => name.trim() === assignee));
+
 const Overview = ({ returnTo, data }) => {
-  const { status, project, issues, error, loadedAt } = data;
-  if (status === 'loading') return null;
-  if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} />;
-  if (status === 'no-projects') return <NoProjectsNotice />;
-
-  const openIssues = issues.filter((issue) => issue.status?.category !== 'done');
-  const unassigned = openIssues.filter((issue) => !issue.assignee);
-  const dueSoon = openIssues.filter((issue) => {
-    if (!issue.dueAt) return false;
-    const daysUntilDue = (new Date(issue.dueAt).getTime() - loadedAt) / 86_400_000;
-    return daysUntilDue <= 3;
-  });
-  const attention = [...openIssues]
-    .sort((a, b) => a.priority.localeCompare(b.priority))
-    .slice(0, 4)
-    .map(toDisplayIssue);
-
+  const router = useRouter();
+  const { project, issues, sprints, loadedAt, partialErrors = [] } = data;
+  const now = loadedAt;
+  const openIssues = issues.filter((issue) => !issue.archivedAt && !isDone(issue));
+  const overdue = (issue) => issue.dueAt && new Date(issue.dueAt).getTime() < now;
+  const dueSoon = (issue) => issue.dueAt && !overdue(issue) && new Date(issue.dueAt).getTime() <= now + 3 * 86400000;
+  const blocked = (issue) => issue.workState?.toLowerCase() === 'blocked';
+  const inactive = (issue) => now - Date.parse(issue.updatedAt || issue.createdAt) >= 14 * 86400000;
+  const groups = [
+    {
+      key: 'attention',
+      label: 'Needs attention',
+      items: openIssues.filter(
+        (issue) =>
+          blocked(issue) ||
+          overdue(issue) ||
+          dueSoon(issue) ||
+          inactive(issue) ||
+          ['highest', 'high'].includes(issue.priority)
+      )
+    },
+    { key: 'overdue', label: 'Overdue', items: openIssues.filter(overdue) },
+    { key: 'due', label: 'Due in 3 days', items: openIssues.filter(dueSoon) },
+    { key: 'unassigned', label: 'Unassigned', items: openIssues.filter((issue) => !issue.assignee) },
+    { key: 'open', label: 'All open', items: openIssues }
+  ];
+  const selected = groups.find((group) => group.key === router.query.triage) || groups[0];
+  const rank = (issue) =>
+    priorities.indexOf(issue.priority) === -1 ? priorities.length : priorities.indexOf(issue.priority);
+  const rows = [...selected.items].sort(
+    (a, b) =>
+      Number(overdue(b) || false) - Number(overdue(a) || false) ||
+      Number(blocked(b)) - Number(blocked(a)) ||
+      rank(a) - rank(b) ||
+      (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) ||
+      Date.parse(a.createdAt) - Date.parse(b.createdAt)
+  );
+  const activeSprint = sprints.find((sprint) => sprint.state === 'active');
+  const sprintIssues = activeSprint
+    ? issues.filter((issue) => issue.sprintId === activeSprint.id && !issue.archivedAt)
+    : [];
+  const done = sprintIssues.filter(isDone).length;
   return (
-    <>
-      <div className='mb-6 flex flex-wrap items-end justify-between gap-3'>
+    <div className='space-y-6'>
+      <div className='flex flex-wrap items-end justify-between gap-3'>
         <div>
-          <h2 className='text-2xl font-bold tracking-tight md:text-3xl'>{project.name}</h2>
-          <p className='mt-1 text-sm text-slate-500'>Here is what is moving across {project.key} right now.</p>
+          <h2 className='text-2xl font-bold tracking-tight'>{project.name}</h2>
+          <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>Review priorities and plan your next work.</p>
         </div>
         <Link
-          href='/admin/issues?view=projects'
-          className='rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
+          href={workspaceHref('backlog', { project: project.key })}
+          className='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-white dark:border-slate-700 dark:hover:bg-slate-800'
         >
-          Manage projects
+          Open backlog →
         </Link>
       </div>
-      <div className='mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4'>
-        {[
-          ['Open issues', openIssues.length],
-          ['Total issues', issues.length],
-          ['Due soon', dueSoon.length],
-          ['Unassigned', unassigned.length]
-        ].map(([label, value]) => (
-          <article
-            key={label}
-            className='rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900'
+      <div className='grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)] items-start'>
+        <section
+          className='min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+          aria-label='Issue triage'
+        >
+          <nav
+            aria-label='Triage filters'
+            className='flex flex-wrap gap-1 border-b border-slate-200 p-2 sm:p-3 dark:border-slate-800'
           >
-            <p className='text-xs font-semibold text-slate-500'>{label}</p>
-            <strong className='my-1 block text-3xl tracking-tight'>{value}</strong>
-          </article>
-        ))}
-      </div>
-      <div className='grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(18rem,.7fr)]'>
-        <section className='overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900'>
-          <header className='border-b border-slate-200 px-5 py-4 dark:border-slate-800'>
-            <h3 className='font-bold'>Needs your attention</h3>
-            <p className='text-xs text-slate-500'>Priority, age, and due-date signals</p>
-          </header>
-          {attention.length === 0 && <p className='px-4 py-6 text-sm text-slate-500'>No open issues yet.</p>}
-          {attention.map((issue) => (
-            <IssueLink
-              key={issue.key}
-              issue={issue}
-              returnTo={returnTo}
-              className='grid grid-cols-[auto_1fr_auto] items-center gap-3 border-b border-slate-100 px-4 py-2.5 last:border-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60'
-            >
-              <CreatorAvatar creator={issue.creator} />
-              <div>
-                <div className='flex items-center gap-2'>
-                  <TypeIcon type={issue.type} />
-                  <strong className='text-sm'>{issue.title}</strong>
-                </div>
-                <IssueMeta issue={issue} />
-              </div>
-              <span
-                className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-[10px] font-bold ${badgeClass(issue.status)}`}
+            {groups.map((group) => (
+              <Link
+                key={group.key}
+                href={workspaceHref('overview', { project: project.key, triage: group.key })}
+                shallow
+                scroll={false}
+                aria-current={selected.key === group.key ? 'true' : undefined}
+                className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium sm:px-3 sm:text-sm ${selected.key === group.key ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
               >
-                {issue.status}
-              </span>
-            </IssueLink>
-          ))}
+                <span>{group.label}</span>
+                <span className='tabular-nums font-semibold'>{group.items.length}</span>
+              </Link>
+            ))}
+          </nav>
+          <header className='flex items-center justify-between gap-3 px-4 py-3'>
+            <h3 className='font-semibold'>{selected.label}</h3>
+            <span className='text-xs text-slate-600 dark:text-slate-400'>
+              {rows.length} {rows.length === 1 ? 'issue' : 'issues'}
+            </span>
+          </header>
+          {rows.length === 0 && (
+            <p className='border-t border-slate-100 p-6 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400'>
+              No issues match this queue. Select another filter or create an issue.
+            </p>
+          )}
+          {rows.map((raw) => {
+            const issue = toDisplayIssue(raw);
+            return (
+              <IssueLink
+                key={issue.key}
+                issue={issue}
+                returnTo={returnTo}
+                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-100 px-4 py-3 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60'
+              >
+                <div className='min-w-0'>
+                  <div className='flex items-start gap-2'>
+                    <TypeIcon type={issue.type} />
+                    <strong className='break-words text-sm'>{issue.title}</strong>
+                  </div>
+                  <div className='mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400'>
+                    <span>{issue.key}</span>
+                    <span>{issue.assignee || 'Unassigned'}</span>
+                    <SeverityCapsule priority={issue.priority} />
+                    {blocked(raw) && <span className='font-semibold text-rose-700 dark:text-rose-300'>Blocked</span>}
+                    {inactive(raw) && (
+                      <span>
+                        No updates in {Math.floor((now - Date.parse(raw.updatedAt || raw.createdAt)) / 86400000)} days
+                      </span>
+                    )}
+                    {issue.due && (
+                      <span className={overdue(raw) ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}>
+                        {overdue(raw) ? 'Overdue' : 'Due'} {issue.due}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <span className={`rounded px-2 py-1 text-xs font-medium ${badgeClass(issue.status)}`}>
+                  {issue.status}
+                </span>
+              </IssueLink>
+            );
+          })}
         </section>
-        <aside className='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900'>
-          <h3 className='font-bold'>Active sprint</h3>
-          <p className='mt-1 text-xs text-slate-500'>Sprint planning has not started for {project.key} yet.</p>
+        <aside className='space-y-4'>
+          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900'>
+            <h3 className='font-semibold'>Active sprint</h3>
+            {partialErrors.includes('sprints') ? (
+              <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>Sprint information is unavailable.</p>
+            ) : activeSprint ? (
+              <>
+                <h4 className='mt-4 text-lg font-bold break-words'>{activeSprint.name}</h4>
+                <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>
+                  {formatSprintDates(activeSprint.startsAt, activeSprint.endsAt)}
+                </p>
+                {activeSprint.goal && <p className='mt-3 text-sm break-words'>{activeSprint.goal}</p>}
+                <div className='mt-5 flex justify-between text-sm'>
+                  <span>Completed</span>
+                  <strong className='tabular-nums'>
+                    {done} / {sprintIssues.length} (
+                    {sprintIssues.length ? Math.round((done / sprintIssues.length) * 100) : 0}%)
+                  </strong>
+                </div>
+                <div
+                  role='progressbar'
+                  aria-label='Sprint completion'
+                  aria-valuemin={0}
+                  aria-valuemax={sprintIssues.length || 1}
+                  aria-valuenow={done}
+                  className='mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700'
+                >
+                  <div
+                    className='h-full rounded-full bg-emerald-600'
+                    style={{ width: `${sprintIssues.length ? (done / sprintIssues.length) * 100 : 0}%` }}
+                  />
+                </div>
+                <Link
+                  href={workspaceHref('board', { project: project.key, sprintId: activeSprint.id })}
+                  className='button mt-4 inline-flex text-sm'
+                >
+                  Open sprint board
+                </Link>
+              </>
+            ) : (
+              <>
+                <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>
+                  No active sprint. Plan or start one from the backlog.
+                </p>
+                <Link
+                  href={workspaceHref('backlog', { project: project.key })}
+                  className='mt-4 inline-flex text-sm font-semibold text-emerald-700 dark:text-emerald-300'
+                >
+                  Plan a sprint →
+                </Link>
+              </>
+            )}
+          </section>
+          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900'>
+            <h3 className='font-semibold'>Keyboard shortcuts</h3>
+            <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>
+              Use Ctrl / ⌘ K to search and navigate across the admin workspace.
+            </p>
+          </section>
         </aside>
       </div>
-    </>
+    </div>
   );
 };
 
@@ -804,7 +958,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
 
   const activeSprints = sprints.filter((s) => s.state === 'active');
   const plannedSprints = sprints.filter((s) => s.state === 'planned');
-  const closedSprints = sprints.filter((s) => s.state === 'closed');
+  const closedSprints = sprints.filter((s) => isClosedSprintState(s.state));
 
   const currentSprint =
     sprints.find((s) => s.id === currentSprintId) || activeSprints[0] || plannedSprints[0] || sprints[0];
@@ -833,7 +987,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
         <span className='flex items-center gap-1.5'>
           {currentSprint?.state === 'active' && <span className='size-2 rounded-full bg-emerald-500 animate-pulse' />}
           {currentSprint?.state === 'planned' && <span className='size-2 rounded-full bg-amber-500' />}
-          {currentSprint?.state === 'closed' && <span className='size-2 rounded-full bg-purple-500' />}
+          {isClosedSprintState(currentSprint?.state) && <span className='size-2 rounded-full bg-purple-500' />}
           <span className='font-bold text-slate-900 dark:text-slate-100 max-w-[9rem] truncate'>
             {currentSprint?.name || 'Select Sprint'}
           </span>
@@ -849,7 +1003,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
             Planned
           </span>
         )}
-        {currentSprint?.state === 'closed' && (
+        {isClosedSprintState(currentSprint?.state) && (
           <span className='hidden sm:inline-block rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800'>
             Archived
           </span>
@@ -1169,6 +1323,18 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
 
       {/* Footer quick action */}
       <div className='flex items-center justify-between gap-2'>
+        {isActive && onComplete && (
+          <button
+            type='button'
+            onClick={(event) => {
+              event.stopPropagation();
+              onComplete(sprint);
+            }}
+            className='rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold dark:border-slate-700'
+          >
+            Complete sprint
+          </button>
+        )}
         {isPlanned && onStart && (
           <button
             type='button'
@@ -1186,8 +1352,8 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
       {starting && onStart && (
         <div className='mt-2 pt-2 border-t border-slate-100 dark:border-slate-800' onClick={(e) => e.stopPropagation()}>
           <StartSprintForm
-            onStart={(input) => {
-              onStart(input);
+            onStart={async (input) => {
+              await onStart(input);
               setStarting(false);
             }}
             onClose={() => setStarting(false)}
@@ -1208,7 +1374,7 @@ const BacklogSprintSidebar = ({
 }) => {
   const activeSprints = sprints.filter((s) => s.state === 'active');
   const plannedSprints = sprints.filter((s) => s.state === 'planned');
-  const closedSprints = sprints.filter((s) => s.state === 'closed');
+  const closedSprints = sprints.filter((s) => isClosedSprintState(s.state));
   const [showPast, setShowPast] = useState(false);
 
   return (
@@ -1305,7 +1471,7 @@ const BacklogSprintSidebar = ({
   );
 };
 
-const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = false }) => {
+const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = false, movePending = false }) => {
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
   const sprintLabel = currentSprint?.name || 'Backlog';
 
@@ -1320,12 +1486,13 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
     >
       <div className='flex items-center gap-2.5 min-w-0 flex-1'>
         <TypeIcon type={issue.type} />
-        <Link
-          href={issueHref(issue.key, returnTo)}
+        <IssueLink
+          issue={issue}
+          returnTo={returnTo}
           className='w-20 shrink-0 font-mono font-bold text-slate-600 hover:underline dark:text-slate-400'
         >
           {issue.key}
-        </Link>
+        </IssueLink>
         <span className='truncate font-medium text-slate-800 dark:text-slate-200' title={issue.title}>
           {issue.title}
         </span>
@@ -1340,9 +1507,10 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
               : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
           }`}
         >
-          {sprintLabel}
+          {movePending ? 'Moving…' : sprintLabel}
         </span>
         <select
+          disabled={movePending}
           value={issue.sprintId || ''}
           onChange={(e) => onMoveSprint(issue, e.target.value || null)}
           aria-label={`Move ${issue.key} to sprint`}
@@ -1373,6 +1541,7 @@ const BacklogEpicTree = ({
   sprints,
   returnTo,
   onMoveSprint,
+  pendingSprintKeys = new Set(),
   onCreateIssue,
   onUpdateIssue,
   onCreateIssueModal
@@ -1648,12 +1817,13 @@ const BacklogEpicTree = ({
                       Edit {epic.key}
                     </span>
                   </div>
-                  <Link
-                    href={issueHref(epic.key, returnTo)}
+                  <IssueLink
+                    issue={epic}
+                    returnTo={returnTo}
                     className='text-[11px] text-purple-600 hover:underline dark:text-purple-400'
                   >
                     Open full details →
-                  </Link>
+                  </IssueLink>
                 </div>
                 <div className='space-y-1.5'>
                   <input
@@ -1712,6 +1882,8 @@ const BacklogEpicTree = ({
                     onClick={() => toggleEpic(epic.id)}
                     className='text-purple-600 dark:text-purple-400 text-xs font-bold hover:scale-110 transition shrink-0'
                     title={isCollapsed ? 'Expand Epic' : 'Collapse Epic'}
+                    aria-expanded={!isCollapsed}
+                    aria-label={isCollapsed ? `Expand ${epic.key}` : `Collapse ${epic.key}`}
                   >
                     {isCollapsed ? '▶' : '▼'}
                   </button>
@@ -1720,12 +1892,13 @@ const BacklogEpicTree = ({
                   </span>
                   <div className='min-w-0 flex flex-col justify-center leading-tight'>
                     <div className='flex items-center gap-2 truncate leading-snug'>
-                      <Link
-                        href={issueHref(epic.key, returnTo)}
+                      <IssueLink
+                        issue={epic}
+                        returnTo={returnTo}
                         className='font-mono text-xs font-bold text-purple-700 hover:underline dark:text-purple-400 shrink-0'
                       >
                         {epic.key}
-                      </Link>
+                      </IssueLink>
                       <span className='truncate text-xs font-bold text-slate-900 dark:text-slate-100'>
                         {epic.title}
                       </span>
@@ -1760,7 +1933,7 @@ const BacklogEpicTree = ({
                     </div>
                     <div className='h-1.5 w-full bg-slate-100 rounded-full overflow-hidden dark:bg-slate-800'>
                       <div
-                        className='h-full bg-gradient-to-r from-purple-500 to-indigo-500 transition-all duration-300'
+                        className='h-full bg-purple-500 transition-all duration-300'
                         style={{ width: `${percent}%` }}
                       />
                     </div>
@@ -1834,6 +2007,7 @@ const BacklogEpicTree = ({
                         sprints={sprints}
                         returnTo={returnTo}
                         onMoveSprint={onMoveSprint}
+                        movePending={pendingSprintKeys.has(child.key)}
                         isChild
                       />
                     ))}
@@ -1854,7 +2028,7 @@ const BacklogEpicTree = ({
                 📦
               </span>
               <h3 className='text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider'>
-                General Backlog Reservoir ({unassignedIssues.length} issues)
+                General Backlog ({unassignedIssues.length} issues)
               </h3>
             </div>
             <button
@@ -1874,6 +2048,7 @@ const BacklogEpicTree = ({
                 sprints={sprints}
                 returnTo={returnTo}
                 onMoveSprint={onMoveSprint}
+                movePending={pendingSprintKeys.has(issue.key)}
               />
             ))}
           </div>
@@ -1889,19 +2064,28 @@ const BacklogHighDensity = ({
   returnTo,
   availableAssignees = [],
   onMoveSprint,
+  pendingSprintKeys = new Set(),
   onBatchMoveSprint,
   onBatchAssign,
   onCreateIssue
 }) => {
   const [selectedKeys, setSelectedKeys] = useState(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchResult, setBatchResult] = useState(null);
 
-  // Guarantee no epics are ever shown in Backlog Linear Terminal
+  // Guarantee no epics are ever shown in Backlog table
   const terminalIssues = useMemo(() => {
     return issues.filter((iss) => iss.issueType !== 'epic' && iss.type?.toLowerCase() !== 'epic');
   }, [issues]);
 
-  const allSelected = terminalIssues.length > 0 && selectedKeys.size === terminalIssues.length;
+  const visibleKeys = new Set(terminalIssues.map((issue) => issue.key));
+  const visibleSelection = new Set([...selectedKeys].filter((key) => visibleKeys.has(key)));
+  const allSelected = terminalIssues.length > 0 && terminalIssues.every((issue) => visibleSelection.has(issue.key));
+  useEffect(() => {
+    setSelectedKeys(
+      (previous) => new Set([...previous].filter((key) => terminalIssues.some((issue) => issue.key === key)))
+    );
+  }, [terminalIssues]);
 
   const toggleSelectAll = () => {
     if (allSelected) {
@@ -1920,44 +2104,69 @@ const BacklogHighDensity = ({
     });
   };
 
-  const handleExecuteBatchMove = async (targetSprintId) => {
-    if (batchBusy || selectedKeys.size === 0) return;
+  const executeBatch = async (operation, target, keys = [...visibleSelection]) => {
+    if (batchBusy || keys.length === 0) return;
     setBatchBusy(true);
     try {
-      await onBatchMoveSprint(Array.from(selectedKeys), targetSprintId || null);
-      setSelectedKeys(new Set());
+      const failures = await (operation === 'move' ? onBatchMoveSprint(keys, target) : onBatchAssign(keys, target));
+      setSelectedKeys(new Set(failures.map((entry) => entry.key)));
+      setBatchResult({ operation, target, failures, succeeded: keys.length - failures.length });
     } finally {
       setBatchBusy(false);
     }
   };
-
-  const handleExecuteBatchAssign = async (targetAssignee) => {
-    if (batchBusy || selectedKeys.size === 0) return;
-    setBatchBusy(true);
-    try {
-      await onBatchAssign(Array.from(selectedKeys), targetAssignee || null);
-      setSelectedKeys(new Set());
-    } finally {
-      setBatchBusy(false);
-    }
-  };
+  const handleExecuteBatchMove = (target) => executeBatch('move', target || null);
+  const handleExecuteBatchAssign = (target) => executeBatch('assign', target || null);
 
   const totalPoints = terminalIssues.reduce((acc, i) => acc + (Number(i.estimate ?? i.storyPoints) || 0), 0);
 
   return (
     <div className='space-y-3'>
       {/* Batch Actions Toolbar when 1+ selected */}
-      {selectedKeys.size > 0 && (
+      {batchResult && (
+        <div
+          role='status'
+          className='rounded-lg border border-slate-200 bg-white p-3 text-sm dark:border-slate-800 dark:bg-slate-900'
+        >
+          <p>
+            {batchResult.succeeded} updated
+            {batchResult.failures.length ? `, ${batchResult.failures.length} failed` : ' successfully'}.
+          </p>
+          {batchResult.failures.map((entry) => (
+            <p key={entry.key} className='mt-1 text-rose-700 dark:text-rose-300'>
+              {entry.key}: {entry.message}
+            </p>
+          ))}
+          {batchResult.failures.length > 0 && (
+            <button
+              type='button'
+              disabled={batchBusy}
+              onClick={() =>
+                executeBatch(
+                  batchResult.operation,
+                  batchResult.target,
+                  batchResult.failures.map((entry) => entry.key)
+                )
+              }
+              className='mt-2 font-semibold text-emerald-700 underline dark:text-emerald-300'
+            >
+              Retry failed issues
+            </button>
+          )}
+        </div>
+      )}
+      {visibleSelection.size > 0 && (
         <div className='flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-teal-500/40 bg-teal-50/80 p-3 shadow-md dark:border-teal-500/40 dark:bg-teal-950/60'>
           <div className='flex items-center gap-2 text-xs font-semibold text-teal-900 dark:text-teal-200'>
             <span className='size-2 rounded-full bg-teal-500 animate-pulse' />
-            <span>{selectedKeys.size} issues selected</span>
+            <span>{visibleSelection.size} issues selected</span>
           </div>
 
           <div className='flex flex-wrap items-center gap-2'>
             {/* Batch Move to Sprint */}
             <select
               disabled={batchBusy}
+              aria-label='Batch move to sprint'
               defaultValue=''
               onChange={(e) => {
                 if (e.target.value !== '') {
@@ -1970,10 +2179,10 @@ const BacklogHighDensity = ({
               <option value='' disabled>
                 Move to Sprint…
               </option>
-              <option value='__backlog__'>📦 Backlog Pool</option>
+              <option value='__backlog__'>Backlog</option>
               {sprints.map((sp) => (
                 <option key={sp.id} value={sp.id}>
-                  🏁 {sp.name}
+                  {sp.name}
                 </option>
               ))}
             </select>
@@ -1981,6 +2190,7 @@ const BacklogHighDensity = ({
             {/* Batch Assign */}
             <select
               disabled={batchBusy}
+              aria-label='Batch assign issues'
               defaultValue=''
               onChange={(e) => {
                 if (e.target.value !== '') {
@@ -2022,6 +2232,7 @@ const BacklogHighDensity = ({
                 <input
                   type='checkbox'
                   checked={allSelected}
+                  disabled={batchBusy}
                   onChange={toggleSelectAll}
                   aria-label='Select all backlog issues'
                   className='issueboard-checkbox'
@@ -2040,12 +2251,12 @@ const BacklogHighDensity = ({
             {terminalIssues.length === 0 && (
               <tr>
                 <td colSpan={8} className='p-6 text-center text-slate-400 font-sans italic'>
-                  No issues in this view.
+                  No issues match this view. Clear filters or create an issue.
                 </td>
               </tr>
             )}
             {terminalIssues.map((issue) => {
-              const isSelected = selectedKeys.has(issue.key);
+              const isSelected = visibleSelection.has(issue.key);
               return (
                 <tr
                   key={issue.key}
@@ -2059,24 +2270,26 @@ const BacklogHighDensity = ({
                     <input
                       type='checkbox'
                       checked={isSelected}
+                      disabled={batchBusy}
                       onChange={() => toggleSelectOne(issue.key)}
                       aria-label={`Select ${issue.key}`}
                       className='issueboard-checkbox'
                     />
                   </td>
                   <td className='p-2.5 font-bold text-emerald-600 dark:text-emerald-400'>
-                    <Link href={issueHref(issue.key, returnTo)} className='hover:underline'>
+                    <IssueLink issue={issue} returnTo={returnTo} className='hover:underline'>
                       {issue.key}
-                    </Link>
+                    </IssueLink>
                   </td>
                   <td className='p-2.5 font-sans font-semibold text-slate-800 dark:text-slate-200'>
                     <div className='flex items-center gap-2'>
-                      <Link
-                        href={issueHref(issue.key, returnTo)}
+                      <IssueLink
+                        issue={issue}
+                        returnTo={returnTo}
                         className='hover:text-emerald-600 truncate block max-w-md'
                       >
                         {issue.title}
-                      </Link>
+                      </IssueLink>
                       <WorkStateBadge workState={issue.workState} />
                     </div>
                   </td>
@@ -2092,14 +2305,15 @@ const BacklogHighDensity = ({
                   <td className='p-2.5 font-sans'>
                     <select
                       value={issue.sprintId || ''}
+                      disabled={batchBusy || pendingSprintKeys.has(issue.key)}
                       onChange={(e) => onMoveSprint(issue, e.target.value || null)}
                       aria-label={`Move ${issue.key} sprint`}
                       className='w-full rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 py-1 text-[11px] font-medium text-slate-700 min-w-[7.5rem] dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
                     >
-                      <option value=''>📦 Backlog</option>
+                      <option value=''>Backlog</option>
                       {sprints.map((sp) => (
                         <option key={sp.id} value={sp.id}>
-                          🏁 {sp.name}
+                          {sp.name}
                         </option>
                       ))}
                     </select>
@@ -2119,7 +2333,7 @@ const BacklogHighDensity = ({
         {/* Footer Summary */}
         <div className='flex items-center justify-between border-t border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400'>
           <span>
-            Showing {issues.length} issue{issues.length === 1 ? '' : 's'}
+            Showing {terminalIssues.length} issue{terminalIssues.length === 1 ? '' : 's'}
           </span>
           <span className='font-mono font-bold text-slate-700 dark:text-slate-300'>
             {totalPoints} Total Story Points
@@ -2128,6 +2342,39 @@ const BacklogHighDensity = ({
       </div>
     </div>
   );
+};
+
+const useWorkspaceFilters = (returnTo) => {
+  const key = `issueboard-filters:${returnTo}`;
+  const [filters, setFilters] = useState({ search: '', type: '', priority: '', assignee: '' });
+  useEffect(() => {
+    try {
+      setFilters(JSON.parse(sessionStorage.getItem(key)) || { search: '', type: '', priority: '', assignee: '' });
+    } catch {
+      setFilters({ search: '', type: '', priority: '', assignee: '' });
+    }
+  }, [key]);
+  const change = (field) => (value) => {
+    setFilters((previous) => {
+      const next = { ...previous, [field]: value };
+      try {
+        sessionStorage.setItem(key, JSON.stringify(next));
+      } catch {
+        /* storage unavailable */
+      }
+      return next;
+    });
+  };
+  return [
+    filters.search,
+    change('search'),
+    filters.type,
+    change('type'),
+    filters.priority,
+    change('priority'),
+    filters.assignee,
+    change('assignee')
+  ];
 };
 
 const Backlog = ({
@@ -2139,6 +2386,7 @@ const Backlog = ({
   onCreateIssue,
   onCreateIssueModal,
   onOpenSprintBoard,
+  onCompleteSprintRequest,
   showSprintSidebar = true
 }) => {
   const {
@@ -2152,17 +2400,26 @@ const Backlog = ({
     updateIssue,
     updateIssueAssignee,
     createSprint,
-    startSprint,
-    completeSprint
+    startSprint
   } = data;
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [
+    search,
+    setSearch,
+    typeFilter,
+    setTypeFilter,
+    priorityFilter,
+    setPriorityFilter,
+    assigneeFilter,
+    setAssigneeFilter
+  ] = useWorkspaceFilters(returnTo);
   const [moveError, setMoveError] = useState(null);
+  const [moveNotice, setMoveNotice] = useState('');
+  const [pendingSprintKeys, setPendingSprintKeys] = useState(new Set());
+  const pendingSprintRef = useRef(new Set());
+  const effectiveTypeFilter = backlogLayout === 'high-density' && typeFilter === 'epic' ? '' : typeFilter;
 
-  if (status === 'loading') return null;
-  if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} />;
+  if (status === 'loading') return <WorkspaceLoading />;
+  if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} onRetry={data.reload} />;
   if (status === 'no-projects') return <NoProjectsNotice />;
 
   const availableAssignees = [
@@ -2174,10 +2431,9 @@ const Backlog = ({
   const filteredIssues = issues.filter((issue) => {
     if (issue.archivedAt) return false;
     if (issue.issueType === 'subtask' || issue.type?.toLowerCase() === 'subtask') return false;
-    if (typeFilter && issue.type !== typeFilter) return false;
+    if (effectiveTypeFilter && issue.type !== effectiveTypeFilter) return false;
     if (priorityFilter && issue.priority !== priorityFilter) return false;
-    if (assigneeFilter === '__unassigned__' && issue.assignee) return false;
-    if (assigneeFilter && assigneeFilter !== '__unassigned__' && issue.assignee !== assigneeFilter) return false;
+    if (!assigneeMatches(issue, assigneeFilter)) return false;
     if (
       normalizedSearch &&
       !issue.key.toLowerCase().includes(normalizedSearch) &&
@@ -2187,7 +2443,7 @@ const Backlog = ({
       return false;
     return true;
   });
-  const filtersActive = Boolean(search || typeFilter || priorityFilter || assigneeFilter);
+  const filtersActive = Boolean(search || effectiveTypeFilter || priorityFilter || assigneeFilter);
   const byRank = (a, b) => a.rank.localeCompare(b.rank);
   const toRows = (list) => [...list].sort(byRank).map(toDisplayIssue);
 
@@ -2200,67 +2456,51 @@ const Backlog = ({
     (i) => !i.sprintId && i.issueType !== 'epic' && i.type?.toLowerCase() !== 'epic'
   ).length;
 
+  const moveToSprint = async (issue, sprintId) => {
+    if (pendingSprintRef.current.has(issue.key)) throw new Error('This issue is already being moved.');
+    pendingSprintRef.current.add(issue.key);
+    setPendingSprintKeys(new Set(pendingSprintRef.current));
+    try {
+      const current = issues.find((entry) => entry.key === issue.key) || issue;
+      const moved = current.sprintId === sprintId ? current : await moveIssueSprint(current, sprintId);
+      if (sprintId && moved.status?.category === 'backlog') {
+        const todo =
+          statuses.find((entry) => entry.category === 'todo') || statuses.find((entry) => entry.category !== 'backlog');
+        if (todo) await moveIssueStatus(moved, todo.id);
+      }
+    } finally {
+      pendingSprintRef.current.delete(issue.key);
+      setPendingSprintKeys(new Set(pendingSprintRef.current));
+    }
+  };
   const handleMoveSprint = async (issue, sprintId) => {
     setMoveError(null);
+    setMoveNotice(`Moving ${issue.key}…`);
     try {
-      await moveIssueSprint(issue, sprintId);
-      if (
-        sprintId &&
-        moveIssueStatus &&
-        (issue.status?.toLowerCase?.() === 'backlog' || issue.status?.category === 'backlog')
-      ) {
-        const todoStatus =
-          (statuses || []).find((s) => s.category === 'todo' || s.name.toLowerCase() === 'to do') ||
-          (statuses || []).find((s) => s.category !== 'backlog');
-        if (todoStatus) {
-          await moveIssueStatus(issue, todoStatus.id);
-        }
-      }
-    } catch (moveErr) {
-      setMoveError(moveErr.message);
-    }
-  };
-
-  const handleBatchMoveSprint = async (issueKeys, targetSprintId) => {
-    setMoveError(null);
-    try {
-      for (const key of issueKeys) {
-        const target = issues.find((iss) => iss.key === key);
-        if (target) {
-          await moveIssueSprint(target, targetSprintId);
-          if (
-            targetSprintId &&
-            moveIssueStatus &&
-            (target.status?.name?.toLowerCase() === 'backlog' || target.status?.category === 'backlog')
-          ) {
-            const todoStatus =
-              (statuses || []).find((s) => s.category === 'todo' || s.name.toLowerCase() === 'to do') ||
-              (statuses || []).find((s) => s.category !== 'backlog');
-            if (todoStatus) {
-              await moveIssueStatus(target, todoStatus.id);
-            }
-          }
-        }
-      }
+      await moveToSprint(issue, sprintId);
+      setMoveNotice(
+        `${issue.key} moved to ${sprintId ? sprints.find((sprint) => sprint.id === sprintId)?.name || 'the selected sprint' : 'Backlog'}.`
+      );
     } catch (err) {
-      setMoveError(err.message || 'Could not move some issues.');
+      setMoveNotice('');
+      setMoveError(`${issue.key}: ${err.message}. Check its sprint and status before retrying.`);
     }
   };
-
-  const handleBatchAssign = async (issueKeys, targetAssignee) => {
-    if (!updateIssueAssignee) return;
-    setMoveError(null);
-    try {
-      for (const key of issueKeys) {
-        const target = issues.find((iss) => iss.key === key);
-        if (target) {
-          await updateIssueAssignee(target, targetAssignee);
-        }
+  const executeBatch = async (keys, update) => {
+    const failures = [];
+    for (const key of keys) {
+      try {
+        const issue = issues.find((entry) => entry.key === key);
+        if (!issue) throw new Error('Issue is no longer available.');
+        await update(issue);
+      } catch (err) {
+        failures.push({ key, message: err.message || 'Update failed.' });
       }
-    } catch (err) {
-      setMoveError(err.message || 'Could not assign some issues.');
     }
+    return failures;
   };
+  const handleBatchMoveSprint = (keys, sprintId) => executeBatch(keys, (issue) => moveToSprint(issue, sprintId));
+  const handleBatchAssign = (keys, assignee) => executeBatch(keys, (issue) => updateIssueAssignee(issue, assignee));
 
   return (
     <>
@@ -2269,23 +2509,36 @@ const Backlog = ({
         <Filters
           search={search}
           onSearchChange={setSearch}
-          type={typeFilter}
+          type={effectiveTypeFilter}
           onTypeChange={setTypeFilter}
           priority={priorityFilter}
           onPriorityChange={setPriorityFilter}
           assignee={assigneeFilter}
           onAssigneeChange={setAssigneeFilter}
           availableAssignees={availableAssignees}
+          types={issueTypes.filter(
+            (type) => type !== 'subtask' && (backlogLayout !== 'high-density' || type !== 'epic')
+          )}
         />
       </div>
 
+      {moveNotice && (
+        <p role='status' className='mb-3 text-sm text-emerald-700 dark:text-emerald-300'>
+          {moveNotice}
+        </p>
+      )}
       {moveError && (
-        <p className='mb-3 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'>
+        <p
+          role='alert'
+          className='mb-3 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+        >
           {moveError}
         </p>
       )}
 
-      {creatingSprint && <NewSprintForm onCreate={createSprint} onClose={() => setCreatingSprint(false)} />}
+      {creatingSprint && !data.partialErrors?.includes('sprints') && (
+        <NewSprintForm onCreate={createSprint} onClose={() => setCreatingSprint(false)} />
+      )}
 
       <div className='flex flex-col lg:flex-row items-start gap-4'>
         {/* Main Left Column: Backlog Epics or Linear Terminal */}
@@ -2295,7 +2548,7 @@ const Backlog = ({
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                 <div className='flex items-center gap-2'>
                   <span className='size-2.5 rounded-full bg-teal-500' />
-                  <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog Linear Terminal</h3>
+                  <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog table</h3>
                   <span className='text-xs text-slate-500 font-mono'>
                     ({nonEpicBacklogIssues.length} {filtersActive ? `of ${totalNonEpicCount} issues` : 'issues'})
                   </span>
@@ -2307,6 +2560,7 @@ const Backlog = ({
                 returnTo={returnTo}
                 availableAssignees={availableAssignees}
                 onMoveSprint={handleMoveSprint}
+                pendingSprintKeys={pendingSprintKeys}
                 onBatchMoveSprint={handleBatchMoveSprint}
                 onBatchAssign={handleBatchAssign}
                 onCreateIssue={onCreateIssue}
@@ -2317,7 +2571,7 @@ const Backlog = ({
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                 <div className='flex items-center gap-2'>
                   <span className='size-2.5 rounded-full bg-purple-500' />
-                  <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog Epics & Milestones</h3>
+                  <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog epic tree</h3>
                   <span className='text-xs text-slate-500 font-mono'>
                     ({backlogIssues.length}{' '}
                     {filtersActive ? `of ${issues.filter((i) => !i.sprintId).length} issues` : 'issues'})
@@ -2331,6 +2585,7 @@ const Backlog = ({
                 sprints={openSprints}
                 returnTo={returnTo}
                 onMoveSprint={handleMoveSprint}
+                pendingSprintKeys={pendingSprintKeys}
                 onCreateIssue={data.createIssue}
                 onUpdateIssue={updateIssue}
                 onCreateIssueModal={onCreateIssueModal}
@@ -2340,24 +2595,41 @@ const Backlog = ({
         </div>
 
         {/* Right Column: Compact Sprint Cards Sidebar */}
-        {showSprintSidebar && (
-          <BacklogSprintSidebar
-            sprints={sprints}
-            issues={filteredIssues}
-            onOpenBoard={onOpenSprintBoard}
-            onCreateSprint={() => setCreatingSprint(true)}
-            onStartSprint={startSprint}
-            onCompleteSprint={completeSprint}
-          />
-        )}
+        {showSprintSidebar &&
+          (data.partialErrors?.includes('sprints') ? (
+            <aside className='w-full lg:w-80'>
+              <DatastoreUnavailableNotice error='Sprint data is unavailable.' onRetry={data.reload} />
+            </aside>
+          ) : (
+            <BacklogSprintSidebar
+              sprints={sprints}
+              issues={issues}
+              onOpenBoard={onOpenSprintBoard}
+              onCreateSprint={() => setCreatingSprint(true)}
+              onStartSprint={startSprint}
+              onCompleteSprint={onCompleteSprintRequest}
+            />
+          ))}
       </div>
     </>
   );
 };
 
-const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssigneeChange }) => {
+const BoardCard = ({
+  issue,
+  returnTo,
+  onDragStart,
+  assigneeOptions = [],
+  onAssigneeChange,
+  readOnly = false,
+  statuses = [],
+  movePending = false,
+  onMove
+}) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [checklistItems, setChecklistItems] = useState(null);
+  const [checklistError, setChecklistError] = useState('');
+  const [checklistBusy, setChecklistBusy] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -2366,11 +2638,14 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
     })
       .then((response) => response.json())
       .then((payload) => {
-        if (cancelled || !payload?.ok) return;
+        if (cancelled) return;
+        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
         const items = payload.checklists.flatMap((checklist) => checklist.items);
         if (items.length > 0) setChecklistItems(items);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
+      });
     return () => {
       cancelled = true;
     };
@@ -2382,6 +2657,9 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
 
   const toggleChecklistItem = async (event, item) => {
     event.stopPropagation();
+    if (readOnly || checklistBusy) return;
+    setChecklistBusy(true);
+    setChecklistError('');
     const newIsComplete = !item.isComplete;
     setChecklistItems((prev) =>
       (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
@@ -2393,22 +2671,21 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
         body: JSON.stringify({ isComplete: newIsComplete })
       });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) {
-        setChecklistItems((prev) =>
-          (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-        );
-      }
-    } catch {
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
+    } catch (err) {
       setChecklistItems((prev) =>
         (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
       );
+      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
+    } finally {
+      setChecklistBusy(false);
     }
   };
 
   return (
     <article
-      draggable
-      onDragStart={onDragStart}
+      draggable={!readOnly && !movePending}
+      onDragStart={readOnly || movePending ? undefined : onDragStart}
       className='mb-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-emerald-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-950'
     >
       <IssueLink issue={issue} returnTo={returnTo}>
@@ -2424,6 +2701,11 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
         </h3>
       </IssueLink>
 
+      {checklistError && (
+        <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
+          {checklistError}
+        </p>
+      )}
       {checklistTotal > 0 && (
         <div className='my-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80'>
           <button
@@ -2454,6 +2736,8 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
                     <input
                       type='checkbox'
                       checked={Boolean(item.isComplete)}
+                      disabled={readOnly || checklistBusy}
+                      aria-label={item.body}
                       onChange={(e) => toggleChecklistItem(e, item)}
                       onClick={(e) => e.stopPropagation()}
                       className='size-3 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer'
@@ -2469,6 +2753,24 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
         </div>
       )}
 
+      {!readOnly && statuses.length > 0 && (
+        <label className='mt-2 block text-xs text-slate-600 dark:text-slate-400'>
+          {movePending ? 'Moving…' : 'Move to'}
+          <select
+            disabled={movePending}
+            aria-label={`Move ${issue.key} to status`}
+            value={issue.statusId || ''}
+            onChange={(event) => onMove(event.target.value)}
+            className='mt-1 w-full rounded-md border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-900'
+          >
+            {statuses.map((status) => (
+              <option key={status.id} value={status.id}>
+                {status.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <div className='flex items-center justify-between text-[10px] text-slate-500 pt-1'>
         {typeof issue.estimate === 'number' ? (
           <span className='font-mono font-semibold'>{issue.estimate} pts</span>
@@ -2477,6 +2779,7 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
         )}
         <AssigneeDropdown
           currentAssignee={issue.assignee}
+          readOnly={readOnly}
           options={assigneeOptions}
           onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
           compact
@@ -2487,11 +2790,20 @@ const BoardCard = ({ issue, returnTo, onDragStart, assigneeOptions = [], onAssig
   );
 };
 
-const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [], onAssigneeChange }) => {
+const ParentIssueCard = ({
+  issue,
+  returnTo,
+  onStateChange,
+  assigneeOptions = [],
+  onAssigneeChange,
+  readOnly = false
+}) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [stateMenuOpen, setStateMenuOpen] = useState(false);
   const [stateBusy, setStateBusy] = useState(false);
   const [checklistItems, setChecklistItems] = useState(null);
+  const [checklistError, setChecklistError] = useState('');
+  const [checklistBusy, setChecklistBusy] = useState(false);
   const stateMenuRef = useRef(null);
   const workState = issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
 
@@ -2513,10 +2825,13 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
     })
       .then((response) => response.json())
       .then((payload) => {
-        if (cancelled || !payload?.ok) return;
+        if (cancelled) return;
+        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
         setChecklistItems(payload.checklists.flatMap((checklist) => checklist.items));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
+      });
     return () => {
       cancelled = true;
     };
@@ -2528,6 +2843,9 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
 
   const toggleChecklistItem = async (event, item) => {
     event.stopPropagation();
+    if (readOnly || checklistBusy) return;
+    setChecklistBusy(true);
+    setChecklistError('');
     const newIsComplete = !item.isComplete;
     setChecklistItems((prev) =>
       (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
@@ -2539,15 +2857,14 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
         body: JSON.stringify({ isComplete: newIsComplete })
       });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) {
-        setChecklistItems((prev) =>
-          (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-        );
-      }
-    } catch {
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
+    } catch (err) {
       setChecklistItems((prev) =>
         (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
       );
+      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
+    } finally {
+      setChecklistBusy(false);
     }
   };
 
@@ -2572,7 +2889,7 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
         <button
           type='button'
           onClick={() => setStateMenuOpen((open) => !open)}
-          disabled={stateBusy}
+          disabled={stateBusy || readOnly}
           aria-label={`State for ${issue.key}`}
           aria-haspopup='listbox'
           aria-expanded={stateMenuOpen}
@@ -2587,7 +2904,7 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
             aria-hidden='true'
           />
         </button>
-        {stateMenuOpen && (
+        {stateMenuOpen && !readOnly && (
           <div
             role='listbox'
             aria-label={`Choose state for ${issue.key}`}
@@ -2626,6 +2943,11 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
         )}
       </div>
 
+      {checklistError && (
+        <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
+          {checklistError}
+        </p>
+      )}
       {checklistTotal > 0 && (
         <div className='mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/60'>
           <button
@@ -2659,6 +2981,8 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
                     <input
                       type='checkbox'
                       checked={Boolean(item.isComplete)}
+                      disabled={readOnly || checklistBusy}
+                      aria-label={item.body}
                       onChange={(e) => toggleChecklistItem(e, item)}
                       onClick={(e) => e.stopPropagation()}
                       className='size-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer'
@@ -2677,6 +3001,7 @@ const ParentIssueCard = ({ issue, returnTo, onStateChange, assigneeOptions = [],
       <div className='mt-3 flex items-center justify-between text-[10px] text-slate-500 pt-2 border-t border-slate-200/60 dark:border-slate-800/60'>
         <AssigneeDropdown
           currentAssignee={issue.assignee}
+          readOnly={readOnly}
           options={assigneeOptions}
           onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
           dropUp
@@ -2718,10 +3043,15 @@ const StoryPod = ({
   quickCreateBusy,
   assigneeOptions = [],
   onAssigneeChange,
-  onStateChange
+  onStateChange,
+  readOnly = false,
+  availableStatuses = sprintStatuses,
+  pendingMoves = new Set()
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [checklistItems, setChecklistItems] = useState(null);
+  const [checklistError, setChecklistError] = useState('');
+  const [checklistBusy, setChecklistBusy] = useState(false);
   const [stateMenuOpen, setStateMenuOpen] = useState(false);
   const stateMenuRef = useRef(null);
 
@@ -2746,11 +3076,14 @@ const StoryPod = ({
     })
       .then((response) => response.json())
       .then((payload) => {
-        if (cancelled || !payload?.ok) return;
+        if (cancelled) return;
+        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
         const items = payload.checklists.flatMap((checklist) => checklist.items);
         setChecklistItems(items);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
+      });
     return () => {
       cancelled = true;
     };
@@ -2761,6 +3094,9 @@ const StoryPod = ({
 
   const toggleChecklistItem = async (event, item) => {
     event.stopPropagation();
+    if (readOnly || checklistBusy) return;
+    setChecklistBusy(true);
+    setChecklistError('');
     const newIsComplete = !item.isComplete;
     setChecklistItems((prev) =>
       (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
@@ -2772,15 +3108,14 @@ const StoryPod = ({
         body: JSON.stringify({ isComplete: newIsComplete })
       });
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) {
-        setChecklistItems((prev) =>
-          (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-        );
-      }
-    } catch {
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
+    } catch (err) {
       setChecklistItems((prev) =>
         (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
       );
+      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
+    } finally {
+      setChecklistBusy(false);
     }
   };
 
@@ -2788,16 +3123,16 @@ const StoryPod = ({
     <section
       className={`rounded-2xl border transition-all duration-200 shadow-sm overflow-hidden ${
         isBlocked
-          ? 'blocked-bg border-rose-400/60 shadow-rose-950/20'
+          ? 'border-rose-300 bg-white dark:border-rose-800 dark:bg-slate-900'
           : 'border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900/60'
       }`}
     >
       {/* Pod Header Bar with distinctly darker / accent background */}
       <header
-        className={`flex flex-wrap items-center justify-between gap-3 p-3.5 border-b border-l-4 transition-colors ${
+        className={`flex flex-wrap items-center justify-between gap-3 p-3.5 border-b transition-colors ${
           isBlocked
-            ? 'border-rose-300/80 border-l-rose-500 bg-rose-100/90 text-rose-950 dark:border-rose-800/60 dark:border-l-rose-500 dark:bg-rose-950/70 dark:text-rose-100'
-            : 'border-slate-300/80 border-l-emerald-600 bg-slate-200/90 text-slate-900 dark:border-slate-800 dark:border-l-emerald-500 dark:bg-slate-900/95 dark:text-slate-100'
+            ? 'border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
+            : 'border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
         }`}
       >
         <div className='flex items-center gap-3 min-w-0'>
@@ -2805,7 +3140,9 @@ const StoryPod = ({
             type='button'
             onClick={onToggleCollapse}
             className='size-7 rounded-lg border border-slate-400/60 bg-white/90 text-xs font-bold text-slate-800 shadow-sm hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 grid place-items-center transition shrink-0'
-            title={isCollapsed ? 'Expand Story Pod' : 'Collapse Story Pod'}
+            title={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
           >
             {isCollapsed ? '+' : '−'}
           </button>
@@ -2826,6 +3163,7 @@ const StoryPod = ({
               <span className='text-[11px] font-semibold text-slate-500'>Assignee:</span>
               <AssigneeDropdown
                 currentAssignee={issue.assignee}
+                readOnly={readOnly}
                 options={assigneeOptions}
                 onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
                 compact
@@ -2834,7 +3172,14 @@ const StoryPod = ({
               {typeof issue.storyPoints === 'number' && (
                 <span className='font-mono font-medium'>· {issue.storyPoints} pts</span>
               )}
-              <span className='font-medium'>· {parentSubtasks.length} subtasks</span>
+              <span className='font-medium'>
+                · {parentSubtasks.length} {parentSubtasks.length === 1 ? 'subtask' : 'subtasks'}
+              </span>
+              {checklistError && (
+                <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
+                  {checklistError}
+                </p>
+              )}
               {checklistTotal > 0 && (
                 <button
                   type='button'
@@ -2861,6 +3206,9 @@ const StoryPod = ({
             <button
               type='button'
               onClick={() => setStateMenuOpen((open) => !open)}
+              disabled={readOnly}
+              aria-expanded={stateMenuOpen}
+              aria-label={`State for ${issue.key}`}
               className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[10px] font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 ${
                 stateCapsulePresentation[workState] || stateCapsulePresentation.Active
               }`}
@@ -2871,7 +3219,7 @@ const StoryPod = ({
                 className={`ml-0.5 size-2.5 transition duration-150 ${stateMenuOpen ? 'rotate-180' : ''}`}
               />
             </button>
-            {stateMenuOpen && (
+            {stateMenuOpen && !readOnly && (
               <div
                 role='listbox'
                 className='absolute right-0 top-6 z-30 w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-900'
@@ -2904,6 +3252,11 @@ const StoryPod = ({
       </header>
 
       {/* Expandable Parent Task Checklist with interactive check/uncheck */}
+      {checklistError && (
+        <p role='alert' className='p-2 text-xs text-rose-700 dark:text-rose-300'>
+          {checklistError}
+        </p>
+      )}
       {checklistOpen && checklistItems && checklistItems.length > 0 && (
         <div className='border-b border-slate-300/80 bg-slate-100/90 dark:border-slate-800 dark:bg-slate-900/90 px-4 py-2.5'>
           <div className='flex items-center justify-between mb-1.5'>
@@ -2921,6 +3274,8 @@ const StoryPod = ({
                 <input
                   type='checkbox'
                   checked={Boolean(item.isComplete)}
+                  disabled={readOnly || checklistBusy}
+                  aria-label={item.body}
                   onChange={(e) => toggleChecklistItem(e, item)}
                   onClick={(e) => e.stopPropagation()}
                   className='size-3.5 rounded border-slate-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0'
@@ -2957,8 +3312,11 @@ const StoryPod = ({
                 <div
                   key={columnStatus.id}
                   className='rounded-xl border border-slate-200/80 bg-white/80 p-3 dark:border-slate-800/80 dark:bg-slate-900/50 min-h-36'
-                  onDragOver={(event) => event.preventDefault()}
+                  onDragOver={(event) => {
+                    if (!readOnly) event.preventDefault();
+                  }}
                   onDrop={() => {
+                    if (readOnly) return;
                     const subtask = parentSubtasks.find((entry) => entry.key === dragIssueKey);
                     if (subtask) onMoveSubtask(subtask, columnStatus.id);
                     setDragIssueKey(null);
@@ -2977,12 +3335,17 @@ const StoryPod = ({
                       issue={toDisplayIssue(subtask)}
                       returnTo={returnTo}
                       onDragStart={() => setDragIssueKey(subtask.key)}
+                      readOnly={readOnly}
+                      movePending={pendingMoves.has(subtask.key)}
+                      statuses={availableStatuses}
+                      onMove={(statusId) => onMoveSubtask(subtask, statusId)}
                       assigneeOptions={assigneeOptions}
                       onAssigneeChange={onAssigneeChange}
                     />
                   ))}
 
-                  {columnStatus.id === sprintStatuses[0]?.id &&
+                  {!readOnly &&
+                    columnStatus.id === availableStatuses[0]?.id &&
                     (quickCreateParent === issue.key ? (
                       <form
                         className='rounded-xl border border-dashed border-slate-400 bg-white p-2 dark:bg-slate-900 mt-2'
@@ -3045,44 +3408,36 @@ const Board = ({
 }) => {
   const { status, issues, statuses, sprints, error, project, createIssue, moveIssueSprint } = data;
   const [moveError, setMoveError] = useState(null);
+  const [moveNotice, setMoveNotice] = useState('');
+  const [pendingMoves, setPendingMoves] = useState(new Set());
+  const movingKeys = useRef(new Set());
   const [dragIssueKey, setDragIssueKey] = useState(null);
   const [quickCreateParent, setQuickCreateParent] = useState(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickCreateBusy, setQuickCreateBusy] = useState(false);
-  const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [priorityFilter, setPriorityFilter] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [
+    search,
+    setSearch,
+    typeFilter,
+    setTypeFilter,
+    priorityFilter,
+    setPriorityFilter,
+    assigneeFilter,
+    setAssigneeFilter
+  ] = useWorkspaceFilters(returnTo);
   const [collapsedPods, setCollapsedPods] = useState({});
-  const [projectUsers, setProjectUsers] = useState(data.projectUsers || []);
-
-  const defaultTeamMembers = useMemo(() => ['Sukhdeep Singh', 'Alex Rivera', 'Sarah Chen', 'Marcus Brody'], []);
-
+  const [narrow, setNarrow] = useState(false);
+  const [mobileStatus, setMobileStatus] = useState('');
   useEffect(() => {
-    if (data.projectUsers?.length) {
-      setProjectUsers(data.projectUsers);
-    }
-  }, [data.projectUsers]);
-
-  useEffect(() => {
-    // The data hook already loads project users with the board; only fetch when it came back empty.
-    if (!project?.key || data.projectUsers?.length) return;
-    let cancelled = false;
-    fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`)
-      .then((res) => res.json())
-      .then((payload) => {
-        if (cancelled || !payload?.ok) return;
-        setProjectUsers(payload.users || []);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [project?.key, data.projectUsers?.length]);
-
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const assigneeOptions = useMemo(() => {
     const names = new Set();
-    const sourceUsers = [...(data.projectUsers || []), ...(projectUsers || [])];
+    const sourceUsers = data.projectUsers || [];
     sourceUsers.forEach((u) => {
       if (u.name) names.add(u.name);
       else if (u.email) names.add(u.email);
@@ -3095,24 +3450,35 @@ const Board = ({
         });
       }
     });
-    if (names.size === 0) {
-      defaultTeamMembers.forEach((m) => names.add(m));
-    }
     return Array.from(names).sort();
-  }, [data.projectUsers, projectUsers, issues, defaultTeamMembers]);
+  }, [data.projectUsers, issues]);
 
   const togglePod = (key) => {
     setCollapsedPods((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  if (status === 'loading') return null;
-  if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} />;
+  if (status === 'loading') return <WorkspaceLoading />;
+  if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} onRetry={data.reload} />;
   if (status === 'no-projects') return <NoProjectsNotice />;
-  if (statuses.length === 0)
-    return <p className='px-4 py-6 text-sm text-slate-500'>This project has no workflow statuses configured.</p>;
-
+  if (data.partialErrors?.includes('workflow statuses') || data.partialErrors?.includes('sprints'))
+    return (
+      <DatastoreUnavailableNotice error='The sprint board needs its workflow and sprint data.' onRetry={data.reload} />
+    );
   // Filter out "Backlog" category and status named Backlog from sprint board
   const sprintStatuses = statuses.filter((st) => st.category !== 'backlog' && st.name.toLowerCase() !== 'backlog');
+  if (sprintStatuses.length === 0)
+    return (
+      <p className='text-sm text-slate-600 dark:text-slate-300'>
+        Add a working status in{' '}
+        <Link href={workspaceHref('settings', { project: project.key })} className='font-semibold underline'>
+          Workspace settings
+        </Link>{' '}
+        to use the sprint board.
+      </p>
+    );
+  const visibleStatuses = narrow
+    ? [sprintStatuses.find((entry) => entry.id === mobileStatus) || sprintStatuses[0]].filter(Boolean)
+    : sprintStatuses;
 
   const availableAssignees = [
     ...new Set(
@@ -3124,8 +3490,7 @@ const Board = ({
   const matchesFilters = (issue) => {
     if (typeFilter && issue.type !== typeFilter) return false;
     if (priorityFilter && issue.priority !== priorityFilter) return false;
-    if (assigneeFilter === '__unassigned__' && issue.assignee) return false;
-    if (assigneeFilter && assigneeFilter !== '__unassigned__' && issue.assignee !== assigneeFilter) return false;
+    if (!assigneeMatches(issue, assigneeFilter)) return false;
     if (
       normalizedSearch &&
       !issue.key.toLowerCase().includes(normalizedSearch) &&
@@ -3139,7 +3504,7 @@ const Board = ({
   const activeSprint = sprints.find((sprint) => sprint.state === 'active');
   const targetSprint =
     selectedSprint || activeSprint || sprints.find((s) => s.state === 'planned') || sprints[0] || null;
-  const isClosedSprint = targetSprint?.state === 'closed';
+  const isClosedSprint = isClosedSprintState(targetSprint?.state);
   const isPlannedSprint = targetSprint?.state === 'planned';
 
   // With no sprint there is nothing to show: the backlog is not a sprint. (Previously a missing sprint matched
@@ -3147,30 +3512,55 @@ const Board = ({
   const activeIssues = targetSprint
     ? issues.filter((issue) => !issue.archivedAt && issue.sprintId === targetSprint.id)
     : [];
-  const allParentIssues = activeIssues.filter((issue) => !issue.parentIssueId);
+  const activeIds = new Set(activeIssues.map((issue) => issue.id));
+  const allParentIssues = activeIssues.filter((issue) => !issue.parentIssueId || !activeIds.has(issue.parentIssueId));
   const subtasksByParent = {};
-  issues
-    .filter((issue) => issue.parentIssueId && !issue.archivedAt)
+  activeIssues
+    .filter((issue) => issue.parentIssueId && activeIds.has(issue.parentIssueId))
     .forEach((subtask) => {
       (subtasksByParent[subtask.parentIssueId] ||= []).push(subtask);
     });
+  const clearBoardFilters = () => {
+    setSearch('');
+    setTypeFilter('');
+    setPriorityFilter('');
+    setAssigneeFilter('');
+  };
   const parentIssues = filtersActive
     ? allParentIssues.filter(
         (issue) => matchesFilters(issue) || (subtasksByParent[issue.id] || []).some(matchesFilters)
       )
     : allParentIssues;
 
+  const updateWorkState = async (issue, workState) => {
+    if (isClosedSprint) return;
+    setMoveError(null);
+    try {
+      await setIssueWorkState(issue, workState);
+    } catch (err) {
+      setMoveError(err.message || 'Could not change work state.');
+    }
+  };
   const move = async (issue, statusId) => {
-    if (statusId === issue.status?.id) return;
+    if (statusId === issue.status?.id || movingKeys.current.has(issue.key)) return;
     if (isClosedSprint) {
       setMoveError('Completed sprints are read-only historical archives. Issues cannot be moved.');
       return;
     }
+    movingKeys.current.add(issue.key);
+    setPendingMoves(new Set(movingKeys.current));
     setMoveError(null);
+    setMoveNotice('');
     try {
       await moveIssueStatus(issue, statusId);
+      setMoveNotice(
+        `${issue.key} moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
+      );
     } catch (moveErr) {
-      setMoveError(moveErr.message);
+      setMoveError(`${issue.key}: ${moveErr.message || 'Status update failed.'}`);
+    } finally {
+      movingKeys.current.delete(issue.key);
+      setPendingMoves(new Set(movingKeys.current));
     }
   };
 
@@ -3190,11 +3580,20 @@ const Board = ({
         issueType: 'subtask',
         title,
         priority: 'medium',
-        parentIssueId: parentIssue.id
+        parentIssueId: parentIssue.id,
+        statusId: sprintStatuses[0]?.id
       });
       setQuickTitle('');
       setQuickCreateParent(null);
-      if (targetSprint && !isClosedSprint) await moveIssueSprint(subtask, targetSprint.id);
+      if (targetSprint && !isClosedSprint) {
+        try {
+          await moveIssueSprint(subtask, targetSprint.id);
+        } catch (err) {
+          setMoveError(
+            `${subtask.key} was created, but sprint assignment failed: ${err.message}. Open the issue to finish assigning it.`
+          );
+        }
+      }
     } catch (createErr) {
       setMoveError(createErr.message);
     } finally {
@@ -3204,8 +3603,8 @@ const Board = ({
 
   return (
     <div className='flex flex-1 flex-col min-h-0 h-full overflow-hidden'>
-      <div className='shrink-0 mb-3'>
-        {/* Untouched Filters Row: search row + priority + type + Assignee */}
+      <div className='shrink-0 mb-1'>
+        {/* Filters row: search row + priority + type + Assignee */}
         <Filters
           search={search}
           onSearchChange={setSearch}
@@ -3218,8 +3617,16 @@ const Board = ({
           availableAssignees={availableAssignees}
         />
 
+        {moveNotice && (
+          <p role='status' className='mb-2 text-sm text-emerald-700 dark:text-emerald-300'>
+            {moveNotice}
+          </p>
+        )}
         {moveError && (
-          <p className='my-2 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'>
+          <p
+            role='alert'
+            className='my-2 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+          >
             {moveError}
           </p>
         )}
@@ -3234,7 +3641,7 @@ const Board = ({
               <div>
                 <strong className='font-bold text-slate-900 dark:text-slate-100'>{targetSprint.name}</strong>
                 <span className='ml-2 text-[11px] text-slate-600 dark:text-slate-400'>
-                  Completed on{' '}
+                  Archived on{' '}
                   {targetSprint.endsAt ? new Date(targetSprint.endsAt).toLocaleDateString() : 'earlier date'} •{' '}
                   {activeIssues.length} issues • Read-only archive
                 </span>
@@ -3278,12 +3685,36 @@ const Board = ({
         )}
       </div>
 
+      {!isClosedSprint && (
+        <p className='mb-2 shrink-0 text-xs text-slate-600 dark:text-slate-400'>
+          {narrow
+            ? 'Use Move to on each card to change its status.'
+            : 'Drag issues or use Move to on each card to change status.'}
+        </p>
+      )}
+      {narrow && (
+        <label className='mb-3 block shrink-0 text-sm font-semibold'>
+          Show status
+          <select
+            value={visibleStatuses[0]?.id || ''}
+            onChange={(event) => setMobileStatus(event.target.value)}
+            className={`${issueFormControl} mt-1`}
+          >
+            {sprintStatuses.map((status) => (
+              <option key={status.id} value={status.id}>
+                {status.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {/* ========================================================================= */}
       {/* LAYOUT 1: TREE-RAIL SWIMLANE MATRIX                                      */}
       {/* ========================================================================= */}
-      {boardLayout === 'swimlane' && (
+      {boardLayout === 'swimlane' && !narrow && (
         <div
           onScroll={handleBoardScroll}
+          data-board-scroll
           className='flex-1 min-h-0 sprint-board-scroll rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm'
         >
           <div style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
@@ -3291,8 +3722,8 @@ const Board = ({
               className='sticky top-0 z-20 grid bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xs'
               style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
             >
-              <header className='flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
-                <strong className='issueboard-swimlane-title text-xs tracking-wider'>Parent issue</strong>
+              <header className='sticky left-0 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
+                <strong className='text-sm font-semibold'>Parent issue</strong>
                 <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
                   {parentIssues.length}
                 </span>
@@ -3302,12 +3733,15 @@ const Board = ({
                   key={columnStatus.id}
                   className='flex items-center justify-between border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'
                 >
-                  <strong className='issueboard-swimlane-title text-xs tracking-wider'>{columnStatus.name}</strong>
+                  <strong className='text-sm font-semibold'>{columnStatus.name}</strong>
                   <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
                     {
                       parentIssues
                         .flatMap((parent) => subtasksByParent[parent.id] || [])
-                        .filter((subtask) => subtask.status?.id === columnStatus.id).length
+                        .filter(
+                          (subtask) =>
+                            subtask.status?.id === columnStatus.id && (!filtersActive || matchesFilters(subtask))
+                        ).length
                     }
                   </span>
                 </header>
@@ -3316,36 +3750,48 @@ const Board = ({
 
             {parentIssues.length === 0 ? (
               <p className='p-8 text-center text-sm text-slate-500'>
-                {filtersActive
-                  ? 'No parent issues match these filters.'
-                  : targetSprint
-                    ? 'No parent issues in this sprint.'
-                    : 'No sprint is running. Create and start a sprint from the Backlog to see its work here.'}
+                {filtersActive ? (
+                  <>
+                    No matching issues.{' '}
+                    <button type='button' onClick={clearBoardFilters} className='font-semibold underline'>
+                      Clear filters
+                    </button>
+                  </>
+                ) : targetSprint ? (
+                  <>
+                    No issues in this sprint.{' '}
+                    {!isClosedSprint && (
+                      <Link
+                        href={workspaceHref('backlog', { project: project.key })}
+                        className='font-semibold underline'
+                      >
+                        Plan work in backlog
+                      </Link>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    No sprint is running.{' '}
+                    <Link href={workspaceHref('backlog', { project: project.key })} className='font-semibold underline'>
+                      Create a sprint
+                    </Link>
+                  </>
+                )}
               </p>
             ) : (
               parentIssues.map((issue) => {
-                const isBlocked = issue.workState === 'Blocked';
                 return (
                   <section
                     key={issue.key}
-                    className={`grid border-t transition-colors duration-150 ${
-                      isBlocked
-                        ? 'blocked-bg border-rose-400/40 dark:border-rose-800/60'
-                        : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950'
-                    }`}
+                    className='grid border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950'
                     style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
                   >
-                    <div
-                      className={`border-r p-3 transition-colors ${
-                        isBlocked
-                          ? 'border-rose-300/40 bg-rose-50/40 dark:border-rose-800/40 dark:bg-rose-950/20'
-                          : 'border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-900/60'
-                      }`}
-                    >
+                    <div className='sticky left-0 z-10 border-r border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900'>
                       <ParentIssueCard
                         issue={toDisplayIssue(issue)}
                         returnTo={returnTo}
-                        onStateChange={(workState) => setIssueWorkState(issue, workState)}
+                        readOnly={isClosedSprint}
+                        onStateChange={(workState) => updateWorkState(issue, workState)}
                         assigneeOptions={assigneeOptions}
                         onAssigneeChange={(issueToUpdate, newAssignee) =>
                           data.updateIssueAssignee(issueToUpdate, newAssignee)
@@ -3361,8 +3807,11 @@ const Board = ({
                         <div
                           key={columnStatus.id}
                           className='min-h-44 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800'
-                          onDragOver={(event) => event.preventDefault()}
+                          onDragOver={(event) => {
+                            if (!isClosedSprint) event.preventDefault();
+                          }}
                           onDrop={() => {
+                            if (isClosedSprint) return;
                             const subtask = (subtasksByParent[issue.id] || []).find(
                               (entry) => entry.key === dragIssueKey
                             );
@@ -3376,13 +3825,18 @@ const Board = ({
                               issue={toDisplayIssue(subtask)}
                               returnTo={returnTo}
                               onDragStart={() => setDragIssueKey(subtask.key)}
+                              readOnly={isClosedSprint}
+                              movePending={pendingMoves.has(subtask.key)}
+                              statuses={sprintStatuses}
+                              onMove={(statusId) => move(subtask, statusId)}
                               assigneeOptions={assigneeOptions}
                               onAssigneeChange={(issueToUpdate, newAssignee) =>
                                 data.updateIssueAssignee(issueToUpdate, newAssignee)
                               }
                             />
                           ))}
-                          {columnStatus.id === sprintStatuses[0]?.id &&
+                          {!isClosedSprint &&
+                            columnStatus.id === sprintStatuses[0]?.id &&
                             (quickCreateParent === issue.key ? (
                               <form
                                 className='rounded-xl border border-dashed border-slate-400 bg-white p-2 dark:bg-slate-900 mt-2'
@@ -3440,15 +3894,38 @@ const Board = ({
       {/* ========================================================================= */}
       {/* LAYOUT 3: STORY POD ACCORDIONS                                           */}
       {/* ========================================================================= */}
-      {boardLayout === 'accordion' && (
-        <div onScroll={handleBoardScroll} className='flex-1 min-h-0 sprint-board-scroll space-y-4 pr-1.5'>
+      {(boardLayout === 'accordion' || narrow) && (
+        <div
+          onScroll={handleBoardScroll}
+          data-board-scroll
+          className='flex-1 min-h-0 sprint-board-scroll space-y-4 pr-1.5'
+        >
           {parentIssues.length === 0 ? (
             <p className='rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900'>
-              {filtersActive
-                ? 'No parent issues match these filters.'
-                : targetSprint
-                  ? 'No parent issues in this sprint.'
-                  : 'No sprint is running. Create and start a sprint from the Backlog to see its work here.'}
+              {filtersActive ? (
+                <>
+                  No matching issues.{' '}
+                  <button type='button' onClick={clearBoardFilters} className='font-semibold underline'>
+                    Clear filters
+                  </button>
+                </>
+              ) : targetSprint ? (
+                <>
+                  No issues in this sprint.{' '}
+                  {!isClosedSprint && (
+                    <Link href={workspaceHref('backlog', { project: project.key })} className='font-semibold underline'>
+                      Plan work in backlog
+                    </Link>
+                  )}
+                </>
+              ) : (
+                <>
+                  No sprint is running.{' '}
+                  <Link href={workspaceHref('backlog', { project: project.key })} className='font-semibold underline'>
+                    Create a sprint
+                  </Link>
+                </>
+              )}
             </p>
           ) : (
             parentIssues.map((issue) => (
@@ -3459,7 +3936,10 @@ const Board = ({
                 isCollapsed={Boolean(collapsedPods[issue.key])}
                 onToggleCollapse={() => togglePod(issue.key)}
                 parentSubtasks={subtasksByParent[issue.id] || []}
-                sprintStatuses={sprintStatuses}
+                sprintStatuses={visibleStatuses}
+                availableStatuses={sprintStatuses}
+                readOnly={isClosedSprint}
+                pendingMoves={pendingMoves}
                 filtersActive={filtersActive}
                 matchesFilters={matchesFilters}
                 dragIssueKey={dragIssueKey}
@@ -3473,7 +3953,7 @@ const Board = ({
                 quickCreateBusy={quickCreateBusy}
                 assigneeOptions={assigneeOptions}
                 onAssigneeChange={(issueToUpdate, newAssignee) => data.updateIssueAssignee(issueToUpdate, newAssignee)}
-                onStateChange={(issueToUpdate, workState) => setIssueWorkState(issueToUpdate, workState)}
+                onStateChange={(issueToUpdate, workState) => updateWorkState(issueToUpdate, workState)}
               />
             ))
           )}
@@ -3483,18 +3963,47 @@ const Board = ({
   );
 };
 
-const PlaceholderView = ({ view }) => (
-  <section className='rounded-2xl border border-slate-200 bg-white p-7 shadow-sm dark:border-slate-800 dark:bg-slate-900'>
-    <span className='rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800'>
-      LAYOUT FOUNDATION
-    </span>
-    <h2 className='mt-4 text-2xl font-bold'>{viewTitles[view]}</h2>
-    <p className='mt-2 max-w-xl text-sm leading-6 text-slate-500'>
-      This route is wired into the authenticated issueboard shell. Its approved detailed composition is available in the
-      clickable prototype and will be implemented in the next UI slice.
-    </p>
-  </section>
-);
+const CalendarView = ({ data, returnTo }) => {
+  if (data.status === 'loading') return <WorkspaceLoading />;
+  if (data.status === 'unavailable') return <DatastoreUnavailableNotice error={data.error} onRetry={data.reload} />;
+  if (data.status === 'no-projects') return <NoProjectsNotice />;
+  const dated = data.issues
+    .filter((issue) => issue.dueAt && !issue.archivedAt && !isDone(issue))
+    .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+  return (
+    <section className='max-w-3xl rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'>
+      <header className='p-4'>
+        <h2 className='font-semibold'>Upcoming and overdue work</h2>
+        <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>Open issues ordered by due date.</p>
+      </header>
+      {dated.length === 0 && (
+        <p className='border-t border-slate-200 p-4 text-sm dark:border-slate-800'>
+          No open issues have a due date. Set a due date in an issue to see it here.
+        </p>
+      )}
+      {dated.map((issue) => (
+        <IssueLink
+          key={issue.key}
+          issue={issue}
+          returnTo={returnTo}
+          className='flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 p-4 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800'
+        >
+          <span>
+            <span className='mr-2 text-xs text-slate-600 dark:text-slate-400'>{issue.key}</span>
+            <strong className='text-sm'>{issue.title}</strong>
+          </span>
+          <time
+            dateTime={issue.dueAt}
+            className={`text-sm ${Date.parse(issue.dueAt) < data.loadedAt ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}`}
+          >
+            {Date.parse(issue.dueAt) < data.loadedAt ? 'Overdue · ' : 'Due · '}
+            {new Date(issue.dueAt).toLocaleDateString()}
+          </time>
+        </IssueLink>
+      ))}
+    </section>
+  );
+};
 
 const formatBytes = (bytes) => {
   if (!bytes || bytes <= 0) return '0 B';
@@ -3503,9 +4012,23 @@ const formatBytes = (bytes) => {
   return `${(bytes / Math.pow(1024, i)).toFixed(i > 0 ? 1 : 0)} ${units[i]}`;
 };
 
+const issueFormControl =
+  'w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base font-normal text-slate-900 focus-visible:outline-2 focus-visible:outline-emerald-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 sm:text-sm';
+
+const issueRequest = async (url, method, body) => {
+  const response = await fetch(url, {
+    method,
+    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload?.ok)
+    throw new Error(payload?.error?.message || 'The request could not be completed. Try again.');
+  return payload;
+};
+
 const CreateIssueModal = ({
   project,
-  currentView = 'overview',
+  currentView,
   activeSprint,
   sprints = [],
   issues = [],
@@ -3513,729 +4036,723 @@ const CreateIssueModal = ({
   moveIssueSprint,
   onCreate,
   onClose,
+  onCreated,
   initialIssueType = 'task',
   initialParentId = '',
   initialSprintId = ''
 }) => {
   const router = useRouter();
-  const defaultSprintId = useMemo(() => {
-    if (initialSprintId) return initialSprintId;
-    if (initialIssueType === 'epic') return '';
-    if (currentView === 'board' && activeSprint) {
-      return activeSprint.id;
-    }
-    return '';
-  }, [currentView, activeSprint, initialSprintId, initialIssueType]);
-
-  const [description, setDescription] = useState('');
+  const writableSprints = sprints.filter((sprint) => ['active', 'planned'].includes(sprint.state));
+  const defaultSprintId = writableSprints.some((sprint) => sprint.id === initialSprintId)
+    ? initialSprintId
+    : currentView === 'board' && activeSprint
+      ? activeSprint.id
+      : '';
   const [title, setTitle] = useState('');
   const [issueType, setIssueType] = useState(initialIssueType);
   const [priority, setPriority] = useState(initialIssueType === 'epic' ? 'high' : 'medium');
+  const [description, setDescription] = useState('');
   const [targetSprintId, setTargetSprintId] = useState(defaultSprintId);
   const [storyPoints, setStoryPoints] = useState('');
   const [assignee, setAssignee] = useState('');
   const [parentIssueId, setParentIssueId] = useState(initialParentId);
   const [checklist, setChecklist] = useState([]);
   const [newChecklistItem, setNewChecklistItem] = useState('');
-  const [stagedFiles, setStagedFiles] = useState([]);
-  const [attachmentError, setAttachmentError] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [detailsOpen, setDetailsOpen] = useState(Boolean(initialParentId));
   const [createAnother, setCreateAnother] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState(null);
-  const [successNotice, setSuccessNotice] = useState(null);
+  const [error, setError] = useState('');
+  const [fileError, setFileError] = useState('');
+  const [created, setCreated] = useState(null);
+  const [failedOperations, setFailedOperations] = useState([]);
+  const [skippedOperations, setSkippedOperations] = useState(0);
+  const [confirmation, setConfirmation] = useState('');
+  const [discard, setDiscard] = useState(false);
+  const titleRef = useRef(null);
+  const busyRef = useRef(false);
+  // Retain completed steps so a retry never creates the issue a second time.
+  const progress = useRef({ sprint: false, checklistId: null, items: new Map(), files: new Map() });
+  const locked = Boolean(created) || submitting;
+  const names = [
+    ...new Set(
+      [
+        ...projectUsers.map((user) => user.name || user.email),
+        ...issues.flatMap((issue) => (issue.assignee || '').split(',').map((name) => name.trim()))
+      ].filter(Boolean)
+    )
+  ].sort();
+  const dirty = Boolean(
+    title ||
+    description ||
+    checklist.length ||
+    newChecklistItem ||
+    files.length ||
+    assignee ||
+    storyPoints ||
+    priority !== (initialIssueType === 'epic' ? 'high' : 'medium') ||
+    issueType !== initialIssueType ||
+    targetSprintId !== defaultSprintId ||
+    parentIssueId !== initialParentId
+  );
 
-  const checklistInputRef = useRef(null);
-  const fileInputRef = useRef(null);
+  const requestClose = () => {
+    if (busyRef.current) return;
+    if (dirty || created) setDiscard(true);
+    else onClose();
+  };
 
-  useEffect(() => {
-    if (defaultSprintId && !targetSprintId) {
-      setTargetSprintId(defaultSprintId);
+  const stageFiles = (selected) => {
+    setFileError('');
+    const accepted = [];
+    const errors = [];
+    for (const file of selected) {
+      const limit = file.type.startsWith('image/') ? 5 : 10;
+      if (
+        !ACCEPTED_ATTACHMENT_MIME_TYPES.includes(file.type) ||
+        !file.size ||
+        file.size > limit * 1024 * 1024 ||
+        file.name.length > 200
+      ) {
+        errors.push(`${file.name}: unsupported file or exceeds the ${limit} MB limit.`);
+      } else accepted.push({ id: crypto.randomUUID(), file });
     }
-  }, [defaultSprintId, targetSprintId]);
+    setFiles((previous) => [...previous, ...accepted]);
+    setFileError(errors.join(' '));
+  };
 
-  const candidateIssues = useMemo(() => {
-    return (issues || []).filter((iss) => iss.issueType !== 'subtask' && !iss.archivedAt);
-  }, [issues]);
-
-  const linkedIssue = useMemo(() => {
-    return candidateIssues.find((iss) => iss.id === parentIssueId);
-  }, [candidateIssues, parentIssueId]);
-
-  const assigneeOptions = useMemo(() => {
-    const names = new Set();
-    (projectUsers || []).forEach((u) => {
-      if (u.name) names.add(u.name);
-      else if (u.email) names.add(u.email);
-    });
-    (issues || []).forEach((iss) => {
-      if (iss.assignee) {
-        iss.assignee.split(',').forEach((s) => {
-          const trimmed = s.trim();
-          if (trimmed) names.add(trimmed);
-        });
-      }
-    });
-    if (names.size === 0) {
-      ['Sukhdeep Singh', 'Alex Rivera', 'Sarah Chen', 'Marcus Brody'].forEach((m) => names.add(m));
-    }
-    return Array.from(names).sort();
-  }, [projectUsers, issues]);
-
-  const handleAddChecklistItem = () => {
-    const trimmed = newChecklistItem.trim();
-    if (!trimmed) return;
-    setChecklist((prev) => [...prev, { id: `${Date.now()}-${Math.random()}`, body: trimmed, isComplete: false }]);
+  const addChecklistItem = () => {
+    if (!newChecklistItem.trim()) return;
+    setChecklist((previous) => [
+      ...previous,
+      { id: crypto.randomUUID(), body: newChecklistItem.trim(), isComplete: false }
+    ]);
     setNewChecklistItem('');
-    checklistInputRef.current?.focus();
   };
 
-  const processFiles = (files) => {
-    setAttachmentError(null);
-    const newStaged = [];
-    for (const file of files) {
-      const isImg = Boolean(file.type?.startsWith('image/'));
-      const maxBytes = isImg ? 5 * 1024 * 1024 : 10 * 1024 * 1024;
-      if (file.size > maxBytes) {
-        setAttachmentError(
-          isImg ? `"${file.name}" exceeds the 5 MB image limit.` : `"${file.name}" exceeds the 10 MB file limit.`
-        );
-        continue;
-      }
-      newStaged.push({
-        id: `${Date.now()}-${Math.random()}`,
-        file,
-        name: file.name,
-        size: file.size,
-        isImg
-      });
-    }
-    if (newStaged.length > 0) {
-      setStagedFiles((prev) => [...prev, ...newStaged]);
-    }
-  };
-
-  const handleFileSelect = (e) => {
-    if (e.target.files && e.target.files.length > 0) {
-      processFiles(Array.from(e.target.files));
-      e.target.value = '';
-    }
-  };
-
-  const handleDrop = (e) => {
-    e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      processFiles(Array.from(e.dataTransfer.files));
-    }
+  const skipOperation = (operation) => {
+    if (busyRef.current) return;
+    if (operation.kind === 'sprint') setTargetSprintId('');
+    if (operation.kind === 'checklist') setChecklist([]);
+    if (operation.kind === 'item') setChecklist((previous) => previous.filter((item) => item.id !== operation.id));
+    if (operation.kind === 'file') setFiles((previous) => previous.filter((entry) => entry.id !== operation.id));
+    setFailedOperations((previous) => previous.filter((entry) => entry.id !== operation.id));
+    setSkippedOperations((count) => count + 1);
   };
 
   const submit = async (event, openAfter = false) => {
-    if (event) event.preventDefault();
-    if (submitting) return;
-    if (!title.trim()) {
-      setError('Title is required.');
+    event?.preventDefault();
+    if (busyRef.current) return;
+    if (title.trim().length < 3) {
+      setError('Enter a title with at least 3 characters.');
+      titleRef.current?.focus();
       return;
     }
-    setError(null);
+    if (
+      description.trim().length > 20000 ||
+      (storyPoints !== '' &&
+        (!Number.isFinite(Number(storyPoints)) || Number(storyPoints) < 0 || Number(storyPoints) > 999))
+    ) {
+      setError('Description must be at most 20,000 characters and story points must be between 0 and 999.');
+      setDetailsOpen(true);
+      return;
+    }
+    if (issueType === 'subtask' && !parentIssueId) {
+      setError('Choose a parent issue for this subtask.');
+      setDetailsOpen(true);
+      return;
+    }
+    if (newChecklistItem.trim()) {
+      setError('Add the unfinished checklist item before creating the issue.');
+      setDetailsOpen(true);
+      return;
+    }
+    busyRef.current = true;
     setSubmitting(true);
+    setError('');
+    setFailedOperations([]);
+    setDiscard(false);
+    let issue = created;
+    const pending = progress.current;
+    const failures = [];
     try {
-      const created = await onCreate({
-        projectKey: project.key,
-        issueType,
-        title: title.trim(),
-        description,
-        priority,
-        storyPoints: issueType !== 'epic' && storyPoints !== '' ? Number(storyPoints) : undefined,
-        assignee: assignee || undefined,
-        parentIssueId: issueType !== 'epic' && parentIssueId ? parentIssueId : undefined
-      });
-
-      if (issueType !== 'epic' && targetSprintId && moveIssueSprint && created) {
+      if (!issue) {
+        issue = await onCreate({
+          projectKey: project.key,
+          issueType,
+          title: title.trim(),
+          description,
+          priority,
+          assignee: assignee || undefined,
+          storyPoints: issueType !== 'epic' && storyPoints !== '' ? Number(storyPoints) : undefined,
+          parentIssueId: issueType !== 'epic' && parentIssueId ? parentIssueId : undefined
+        });
+        setCreated(issue);
+      }
+      const base = `/api/issueboard/issues/${encodeURIComponent(issue.key)}`;
+      if (!pending.sprint && targetSprintId && issueType !== 'epic') {
         try {
-          await moveIssueSprint(created, targetSprintId);
-        } catch (sprintErr) {
-          console.error('Failed to assign sprint:', sprintErr);
+          await moveIssueSprint(issue, targetSprintId);
+          pending.sprint = true;
+        } catch (err) {
+          failures.push({ id: 'sprint', kind: 'sprint', label: 'Sprint assignment', message: err.message });
         }
       }
-
-      if (checklist.length > 0 && created?.key) {
+      if (checklist.length) {
         try {
-          const clRes = await fetch(`/api/issueboard/issues/${encodeURIComponent(created.key)}/checklists`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: 'Checklist' })
-          }).then((r) => r.json());
-
-          if (clRes?.ok && clRes?.checklist?.id) {
-            for (const it of checklist) {
-              if (it.body?.trim()) {
-                await fetch(`/api/issueboard/checklists/${clRes.checklist.id}/items`, {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ body: it.body.trim(), isComplete: it.isComplete })
+          if (!pending.checklistId) {
+            const result = await issueRequest(`${base}/checklists`, 'POST', { title: 'Checklist' });
+            pending.checklistId = result.checklist.id;
+          }
+          for (const item of checklist) {
+            try {
+              let saved = pending.items.get(item.id);
+              if (!saved) {
+                const result = await issueRequest(`/api/issueboard/checklists/${pending.checklistId}/items`, 'POST', {
+                  body: item.body
                 });
+                saved = { id: result.item.id, done: !item.isComplete };
+                pending.items.set(item.id, saved);
               }
-            }
-          }
-        } catch (clErr) {
-          console.error('Failed to save checklist:', clErr);
-        }
-      }
-
-      if (stagedFiles.length > 0 && created?.key) {
-        for (const sf of stagedFiles) {
-          try {
-            const file = sf.file;
-            const mime = file.type || 'application/octet-stream';
-            const authRes = await fetch(`/api/issueboard/issues/${encodeURIComponent(created.key)}/attachments`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                originalFilename: file.name,
-                mimeType: mime,
-                byteSize: file.size
-              })
-            }).then((r) => r.json());
-
-            if (authRes?.ok && authRes?.signedUrl && authRes?.attachmentId) {
-              await fetch(authRes.signedUrl, {
-                method: 'PUT',
-                headers: { 'Content-Type': mime },
-                body: file
-              });
-              await fetch(`/api/issueboard/issues/${encodeURIComponent(created.key)}/attachments`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ attachmentId: authRes.attachmentId })
+              if (!saved.done) {
+                await issueRequest(`/api/issueboard/checklist-items/${saved.id}`, 'PATCH', { isComplete: true });
+                saved.done = true;
+              }
+            } catch (err) {
+              failures.push({
+                id: item.id,
+                kind: 'item',
+                label: `Checklist item “${item.body}”`,
+                message: err.message
               });
             }
-          } catch (fileErr) {
-            console.error('Failed to upload file:', fileErr);
           }
+        } catch (err) {
+          failures.push({ id: 'checklist', kind: 'checklist', label: 'Checklist', message: err.message });
         }
       }
-
-      if (openAfter && created?.key) {
-        onClose();
-        router.push(issueHref(created.key));
+      for (const entry of files) {
+        try {
+          let saved = pending.files.get(entry.id);
+          if (saved?.done) continue;
+          if (!saved || !saved.uploaded) {
+            const auth = await issueRequest(`${base}/attachments`, 'POST', {
+              originalFilename: entry.file.name,
+              mimeType: entry.file.type,
+              byteSize: entry.file.size
+            });
+            saved = { id: auth.attachmentId, uploaded: false, done: false };
+            pending.files.set(entry.id, saved);
+            const upload = await fetch(auth.signedUrl, {
+              method: 'PUT',
+              headers: { 'Content-Type': entry.file.type },
+              body: entry.file
+            });
+            if (!upload.ok) throw new Error('Upload did not complete.');
+            saved.uploaded = true;
+          }
+          await issueRequest(`${base}/attachments/${saved.id}/finalize`, 'POST');
+          saved.done = true;
+        } catch (err) {
+          failures.push({ id: entry.id, kind: 'file', label: `Attachment “${entry.file.name}”`, message: err.message });
+        }
+      }
+      if (failures.length) {
+        setFailedOperations(failures);
+        setError(`Issue ${issue.key} was created. Some details could not be saved. Retry or skip individual steps.`);
+        setDetailsOpen(true);
         return;
       }
-
+      const resultMessage = skippedOperations
+        ? `${issue.key} created. ${skippedOperations} detail step${skippedOperations === 1 ? '' : 's'} skipped.`
+        : `${issue.key} created successfully.`;
+      onCreated?.(issue, resultMessage);
+      if (openAfter) {
+        onClose();
+        router.push(issueHref(issue.key, router.asPath));
+        return;
+      }
       if (createAnother) {
+        setConfirmation(resultMessage);
+        setSkippedOperations(0);
+        setCreated(null);
         setTitle('');
         setDescription('');
         setChecklist([]);
-        setNewChecklistItem('');
-        setStagedFiles([]);
+        setFiles([]);
         setStoryPoints('');
-        setSuccessNotice(`Issue ${created?.key || ''} created successfully! You can draft another.`);
-        setTimeout(() => setSuccessNotice(null), 4000);
-      } else {
-        onClose();
-      }
-    } catch (submitError) {
-      setError(submitError.message || 'Could not create the issue.');
+        setDetailsOpen(false);
+        progress.current = { sprint: false, checklistId: null, items: new Map(), files: new Map() };
+        requestAnimationFrame(() => titleRef.current?.focus());
+      } else onClose();
+    } catch (err) {
+      setError(err.message || 'Could not create the issue.');
     } finally {
+      busyRef.current = false;
       setSubmitting(false);
     }
   };
 
   return (
-    <div
-      className='fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 sm:items-center sm:p-4 backdrop-blur-xs'
-      role='dialog'
-      aria-modal='true'
-      aria-labelledby='create-issue-title'
-    >
-      <button
-        type='button'
-        aria-label='Close create issue dialog'
-        className='absolute inset-0 h-full w-full'
-        onClick={onClose}
-      />
-      <div className='relative flex flex-col w-full max-w-5xl h-[92vh] sm:h-[88vh] rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 overflow-hidden'>
-        {/* Header */}
-        <header className='flex items-center justify-between border-b border-slate-200 px-5 py-3.5 dark:border-slate-800 shrink-0 bg-slate-50/70 dark:bg-slate-950/50'>
-          <div className='flex items-center gap-2.5'>
-            <span
-              className={`size-6 rounded-lg grid place-items-center text-xs font-bold ${
-                issueType === 'epic'
-                  ? 'bg-purple-600/20 border border-purple-500/30 text-purple-600 dark:text-purple-400'
-                  : 'bg-emerald-600/20 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-              }`}
-            >
-              {issueType === 'epic' ? '👑' : '⚡'}
-            </span>
+    <Dialog open onClose={requestClose} initialFocus={titleRef} className='fixed inset-0 z-50'>
+      <div className='fixed inset-0 bg-slate-950/60' aria-hidden='true' />
+      <div className='fixed inset-0 flex items-end justify-center p-0 sm:items-center sm:p-5'>
+        <DialogPanel className='flex max-h-[95dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900 sm:rounded-2xl'>
+          <header className='flex items-center justify-between gap-4 border-b border-slate-200 px-5 py-4 dark:border-slate-800'>
             <div>
-              <h2 id='create-issue-title' className='text-sm font-bold text-slate-900 dark:text-slate-100'>
-                {issueType === 'epic' ? 'Create Epic' : 'Create Issue'}
-              </h2>
+              <DialogTitle className='text-lg font-bold'>
+                {created ? `Finish ${created.key}` : 'Create issue'}
+              </DialogTitle>
+              <p className='mt-1 text-xs text-slate-600 dark:text-slate-400'>{project.name}</p>
             </div>
-          </div>
-          <button
-            type='button'
-            onClick={onClose}
-            className='grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition'
-          >
-            <FiX />
-          </button>
-        </header>
-
-        {/* Success Notice if "Create Another" was triggered */}
-        {successNotice && (
-          <div className='bg-emerald-50 border-b border-emerald-200 px-5 py-2 text-xs font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:border-emerald-800 dark:text-emerald-200 flex items-center justify-between'>
-            <span>✓ {successNotice}</span>
             <button
               type='button'
-              onClick={() => setSuccessNotice(null)}
-              className='text-emerald-600 hover:text-emerald-800 text-xs font-bold'
+              onClick={requestClose}
+              disabled={submitting}
+              aria-label='Close create issue dialog'
+              className='grid size-10 place-items-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800'
             >
-              ✕
+              <FiX />
             </button>
-          </div>
-        )}
-
-        {/* 2-Column Split Body */}
-        <div className='grid flex-1 grid-cols-1 overflow-hidden lg:grid-cols-12 min-h-0'>
-          {/* Left Column (7 cols): Document Canvas & Subtasks */}
-          <div className='flex flex-col space-y-4 overflow-y-auto p-5 md:p-6 lg:col-span-7 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 custom-scrollbar'>
-            {/* Title */}
-            <div>
-              <input
-                required
-                minLength={3}
-                maxLength={200}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder='What needs to be done?'
-                className='w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base font-bold text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder-slate-500 shadow-2xs'
-              />
-            </div>
-
-            {/* Description with authentic MarkdownEditor & formatting bar */}
-            <div>
-              <MarkdownEditor
-                value={description}
-                onChange={setDescription}
-                placeholder='Describe the issue, acceptance criteria, or technical spec…'
-                ariaLabel='New issue description'
-                minHeight='min-h-48'
-              />
-            </div>
-
-            {/* Checklist Section — matching IssueDetail.jsx */}
-            <section className='rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90'>
-              <div className='mb-2.5 flex items-center justify-between'>
-                <div className='flex items-center gap-2'>
-                  <span className='text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
-                    Checklist
-                  </span>
-                  {checklist.length > 0 && (
-                    <span className='font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400'>
-                      {checklist.filter((item) => item.isComplete).length} of {checklist.length} done (
-                      {checklist.length
-                        ? Math.round((checklist.filter((item) => item.isComplete).length / checklist.length) * 100)
-                        : 0}
-                      %)
-                    </span>
-                  )}
-                </div>
-                <button
-                  type='button'
-                  onClick={() => checklistInputRef.current?.focus()}
-                  className='rounded-lg px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60'
-                >
-                  + Add item
-                </button>
-              </div>
-
-              {checklist.length > 0 && (
-                <div className='mb-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800'>
-                  <div
-                    className='h-full rounded-full bg-emerald-500 transition-all duration-300'
-                    style={{
-                      width: `${(checklist.filter((item) => item.isComplete).length / checklist.length) * 100}%`
-                    }}
-                  />
-                </div>
-              )}
-
-              {checklist.length > 0 && (
-                <div className='space-y-1 divide-y divide-slate-100 dark:divide-slate-800/60 mb-3'>
-                  {checklist.map((item) => (
-                    <div key={item.id} className='group relative py-1 text-sm leading-5'>
-                      <div className='flex min-h-8 items-center gap-2 rounded-lg px-1 transition hover:bg-slate-50 dark:hover:bg-slate-800/30'>
-                        <input
-                          type='checkbox'
-                          checked={item.isComplete}
-                          onChange={(event) => {
-                            const checked = event.target.checked;
-                            setChecklist((prev) =>
-                              prev.map((it) => (it.id === item.id ? { ...it, isComplete: checked } : it))
-                            );
-                          }}
-                          className='issueboard-checkbox'
-                        />
-                        <div className='min-w-0 flex-1'>
-                          <span
-                            className={
-                              item.isComplete
-                                ? 'text-xs text-slate-400 line-through dark:text-slate-500'
-                                : 'text-xs text-slate-800 dark:text-slate-200'
-                            }
-                          >
-                            {item.body}
-                          </span>
+          </header>
+          <form onSubmit={submit} className='flex min-h-0 flex-col'>
+            {(confirmation || error || discard || failedOperations.length > 0) && (
+              <div className='shrink-0 max-h-[35dvh] overflow-y-auto space-y-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800'>
+                {confirmation && (
+                  <p
+                    role='status'
+                    className='rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                  >
+                    {confirmation}
+                  </p>
+                )}
+                {error && (
+                  <p
+                    role='alert'
+                    className='rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200'
+                  >
+                    {created && !failedOperations.length && skippedOperations
+                      ? `${created.key} is saved. Finish to close or open the issue.`
+                      : error}
+                  </p>
+                )}
+                {failedOperations.length > 0 && (
+                  <ul className='space-y-2'>
+                    {failedOperations.map((operation) => (
+                      <li
+                        key={operation.id}
+                        className='flex items-start gap-2 rounded-lg border border-slate-200 p-2 text-sm dark:border-slate-700'
+                      >
+                        <div className='min-w-0 flex-1 break-words'>
+                          <strong>{operation.label}</strong>
+                          <p className='text-slate-600 dark:text-slate-400'>{operation.message}</p>
                         </div>
                         <button
                           type='button'
-                          onClick={() => setChecklist((prev) => prev.filter((it) => it.id !== item.id))}
-                          className='text-slate-400 hover:text-rose-500 text-xs px-1'
-                          title='Remove checklist item'
+                          onClick={() => skipOperation(operation)}
+                          disabled={submitting}
+                          aria-label={`Skip ${operation.label}`}
+                          className='shrink-0 rounded border border-slate-300 px-2 py-1 font-semibold dark:border-slate-700'
                         >
-                          ✕
+                          Skip
                         </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Always visible Checklist Item Input Form */}
-              <div className='flex gap-2'>
-                <input
-                  ref={checklistInputRef}
-                  value={newChecklistItem}
-                  onChange={(event) => setNewChecklistItem(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      handleAddChecklistItem();
-                    }
-                  }}
-                  placeholder='New checklist item (e.g. Write integration test)…'
-                  aria-label='New checklist item'
-                  className='min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-emerald-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
-                />
-                <button
-                  type='button'
-                  disabled={!newChecklistItem.trim()}
-                  onClick={handleAddChecklistItem}
-                  className='button text-xs disabled:opacity-60'
-                >
-                  Add
-                </button>
-              </div>
-            </section>
-
-            {/* Attachments Card with Buttons and Clickable Dropzone */}
-            <section className='rounded-xl border border-slate-200 bg-white p-4 shadow-2xs dark:border-slate-800 dark:bg-slate-900/90'>
-              <div className='mb-2.5 flex items-center justify-between'>
-                <div>
-                  <div className='flex items-center gap-2'>
-                    <span className='text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
-                      Attachments
-                    </span>
-                    {stagedFiles.length > 0 && (
-                      <span className='font-mono text-xs font-semibold text-emerald-600 dark:text-emerald-400'>
-                        {stagedFiles.length} file{stagedFiles.length === 1 ? '' : 's'}
-                      </span>
-                    )}
-                  </div>
-                  <p className='mt-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500'>
-                    Images max 5 MB • Documents & files max 10 MB
-                  </p>
-                </div>
-                <button
-                  type='button'
-                  onClick={() => fileInputRef.current?.click()}
-                  className='rounded-lg px-2.5 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/60 border border-emerald-300/60 dark:border-emerald-700/60'
-                >
-                  + Upload file
-                </button>
-              </div>
-
-              <input ref={fileInputRef} type='file' multiple className='hidden' onChange={handleFileSelect} />
-
-              {attachmentError && (
-                <p className='mb-2 text-xs font-semibold text-rose-600 dark:text-rose-300'>{attachmentError}</p>
-              )}
-
-              {/* Staged Files List */}
-              {stagedFiles.length > 0 && (
-                <div className='mb-3 space-y-1.5'>
-                  {stagedFiles.map((sf) => (
-                    <div
-                      key={sf.id}
-                      className='flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs dark:border-slate-800 dark:bg-slate-950'
-                    >
-                      <div className='flex items-center gap-2 truncate'>
-                        <span className='text-base'>{sf.isImg ? '📷' : '📄'}</span>
-                        <span className='truncate font-medium text-slate-800 dark:text-slate-200'>{sf.name}</span>
-                        <span className='font-mono text-[10px] text-slate-400'>({formatBytes(sf.size)})</span>
-                      </div>
-                      <button
-                        type='button'
-                        onClick={() => setStagedFiles((prev) => prev.filter((f) => f.id !== sf.id))}
-                        className='text-slate-400 hover:text-rose-500 text-xs px-1'
-                        title='Remove file'
-                      >
-                        ✕
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {discard && (
+                  <div
+                    role='alert'
+                    className='rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+                  >
+                    <p>
+                      {created
+                        ? `${created.key} is saved. Close and discard remaining unsaved details?`
+                        : 'Discard this unsaved issue?'}
+                    </p>
+                    <div className='mt-2 flex gap-3'>
+                      <button type='button' onClick={() => setDiscard(false)} className='font-semibold underline'>
+                        Keep editing
+                      </button>
+                      <button type='button' onClick={onClose} className='font-semibold underline'>
+                        Discard
                       </button>
                     </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Clickable & Draggable Dropzone Area */}
-              <div
-                role='button'
-                tabIndex={0}
-                onClick={() => fileInputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={handleDrop}
-                className='cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/50 p-4 text-center transition hover:border-emerald-500 hover:bg-emerald-50/20 dark:border-slate-800 dark:bg-slate-950/40 dark:hover:border-emerald-500/60 dark:hover:bg-emerald-950/10'
-              >
-                <div className='flex flex-col items-center justify-center gap-1'>
-                  <span className='text-lg'>📎</span>
-                  <p className='text-xs font-semibold text-slate-700 dark:text-slate-300'>
-                    Click or drag files here to upload
-                  </p>
-                  <p className='text-[10px] text-slate-400 dark:text-slate-500'>
-                    Supports images, text, pdf, logs, and binary archives
-                  </p>
-                </div>
+                  </div>
+                )}
               </div>
-            </section>
-          </div>
-
-          {/* Right Column (5 cols): Modular Card-Deck (Scrollable) */}
-          <div className='flex flex-col justify-between space-y-4 overflow-y-auto p-4 md:p-5 bg-slate-50/60 dark:bg-slate-950/60 lg:col-span-5 custom-scrollbar'>
-            <div className='space-y-3.5'>
-              {/* Card A: Workflow & Target */}
-              <div className='rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900 space-y-3'>
-                <div className='grid grid-cols-2 gap-2.5'>
-                  {/* Task Type Dropdown */}
-                  <div>
-                    <label className='block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1'>
-                      TASK TYPE
-                    </label>
+            )}
+            <div className='overflow-y-auto space-y-4 p-5'>
+              <fieldset disabled={locked} className='space-y-4 disabled:opacity-70'>
+                <label className='block text-sm font-semibold'>
+                  Title <span className='text-rose-600'>*</span>
+                  <input
+                    ref={titleRef}
+                    required
+                    minLength={3}
+                    maxLength={200}
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                    placeholder='What needs to be done?'
+                    className={`${issueFormControl} mt-1`}
+                  />
+                </label>
+                <div className='grid grid-cols-2 gap-3'>
+                  <label className='text-sm font-semibold'>
+                    Type
                     <select
                       value={issueType}
                       onChange={(event) => setIssueType(event.target.value)}
-                      className='w-full rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 focus:outline-none focus:border-emerald-500'
+                      className={`${issueFormControl} mt-1`}
                     >
-                      {['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research'].map((type) => (
-                        <option key={type} value={type}>
-                          {capitalize(type)}
-                        </option>
-                      ))}
+                      {issueTypes
+                        .filter((type) => type !== 'subtask' || initialIssueType === 'subtask' || parentIssueId)
+                        .map((type) => (
+                          <option key={type} value={type}>
+                            {capitalize(type)}
+                          </option>
+                        ))}
                     </select>
-                  </div>
-
-                  {/* Priority Dropdown */}
-                  <div>
-                    <label className='block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1'>
-                      PRIORITY
-                    </label>
+                  </label>
+                  <label className='text-sm font-semibold'>
+                    Priority
                     <select
                       value={priority}
                       onChange={(event) => setPriority(event.target.value)}
-                      className='w-full rounded-lg border border-slate-300 bg-white p-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 focus:outline-none focus:border-emerald-500'
+                      className={`${issueFormControl} mt-1`}
                     >
-                      {['highest', 'high', 'medium', 'low', 'lowest'].map((level) => (
-                        <option key={level} value={level}>
-                          {capitalize(level)}
+                      {priorities.map((value) => (
+                        <option key={value} value={value}>
+                          {capitalize(value)}
                         </option>
                       ))}
                     </select>
-                  </div>
+                  </label>
                 </div>
-
-                {/* Target Sprint Dropdown (Context-Aware Default, Hidden for Epics) */}
                 {issueType !== 'epic' && (
-                  <div>
-                    <div className='flex items-center justify-between mb-1'>
-                      <label className='block text-[11px] font-bold text-slate-600 dark:text-slate-400'>
-                        TARGET SPRINT
-                      </label>
-                      <span className='text-[10px] text-emerald-600 dark:text-emerald-400 font-mono'>
-                        {currentView === 'board' ? 'Default: Board' : 'Default: Backlog'}
-                      </span>
-                    </div>
+                  <label className='block text-sm font-semibold'>
+                    Sprint
                     <select
                       value={targetSprintId}
                       onChange={(event) => setTargetSprintId(event.target.value)}
-                      className='w-full rounded-lg border border-slate-300 bg-white py-2 pl-2.5 pr-8 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 focus:outline-none focus:border-emerald-500'
+                      className={`${issueFormControl} mt-1`}
                     >
-                      <option value=''>📦 Backlog Reservoir</option>
-                      {sprints.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          🏁 {sp.name} {sp.state === 'active' ? '(Active)' : ''}
+                      <option value=''>Backlog</option>
+                      {writableSprints.map((sprint) => (
+                        <option key={sprint.id} value={sprint.id}>
+                          {sprint.name}
+                          {sprint.state === 'active' ? ' (Active)' : ''}
                         </option>
                       ))}
                     </select>
-                  </div>
+                  </label>
                 )}
-
-                {/* Story Points Text Box (Hidden for Epics) */}
-                {issueType !== 'epic' && (
+              </fieldset>
+              <button
+                type='button'
+                aria-expanded={detailsOpen}
+                aria-controls='issue-create-details'
+                onClick={() => setDetailsOpen((open) => !open)}
+                className='flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-3 text-sm font-semibold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800'
+              >
+                <span>
+                  Additional details <span className='ml-1 font-normal text-slate-500'>Optional</span>
+                </span>
+                <FiChevronDown className={detailsOpen ? 'rotate-180' : ''} />
+              </button>
+              {detailsOpen && (
+                <fieldset id='issue-create-details' disabled={locked} className='space-y-4 disabled:opacity-70'>
                   <div>
-                    <label className='block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1'>
-                      STORY POINTS
-                    </label>
-                    <input
-                      type='number'
-                      min='0'
-                      max='999'
-                      value={storyPoints}
-                      onChange={(e) => setStoryPoints(e.target.value)}
-                      placeholder='e.g. 5'
-                      className='w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-xs font-bold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 shadow-2xs focus:outline-none focus:border-emerald-500'
+                    <p className='mb-1 text-sm font-semibold'>Description</p>
+                    <MarkdownEditor
+                      studio
+                      value={description}
+                      onChange={(value) => {
+                        if (!locked) setDescription(value);
+                      }}
+                      ariaLabel='Issue description'
+                      minHeight='min-h-32'
+                      placeholder='Add context or acceptance criteria…'
                     />
                   </div>
-                )}
-
-                {/* Epic Context Notice */}
-                {issueType === 'epic' && (
-                  <div className='rounded-xl border border-purple-200 bg-purple-50/70 p-3 dark:border-purple-900/50 dark:bg-purple-950/30 text-xs text-purple-900 dark:text-purple-200 space-y-1'>
-                    <div className='flex items-center gap-1.5 font-bold text-purple-700 dark:text-purple-300'>
-                      <span>👑</span>
-                      <span>Macro Initiative</span>
-                    </div>
-                    <p className='text-[11px] text-purple-700/90 dark:text-purple-300/90 leading-relaxed'>
-                      Epics live across the roadmap rather than a single sprint. Story points and completion metrics
-                      automatically roll up from child tasks.
-                    </p>
+                  <div className='grid gap-3 sm:grid-cols-2'>
+                    <label className='text-sm font-semibold'>
+                      Assignee
+                      <select
+                        value={assignee}
+                        onChange={(event) => setAssignee(event.target.value)}
+                        className={`${issueFormControl} mt-1`}
+                      >
+                        <option value=''>Unassigned</option>
+                        {names.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {issueType !== 'epic' && (
+                      <label className='text-sm font-semibold'>
+                        Story points
+                        <input
+                          type='number'
+                          step='any'
+                          min='0'
+                          max='999'
+                          value={storyPoints}
+                          onChange={(event) => setStoryPoints(event.target.value)}
+                          className={`${issueFormControl} mt-1`}
+                          placeholder='Estimate'
+                        />
+                      </label>
+                    )}
                   </div>
-                )}
-
-                {/* Assignee Dropdown */}
-                <div>
-                  <label className='block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1'>
-                    ASSIGNEE
-                  </label>
-                  <select
-                    value={assignee}
-                    onChange={(e) => setAssignee(e.target.value)}
-                    className='w-full rounded-lg border border-slate-300 bg-white py-2 pl-2.5 pr-8 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 focus:outline-none focus:border-emerald-500'
-                  >
-                    <option value=''>Unassigned</option>
-                    {assigneeOptions.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Card B: Relations & Linked Issues (Hidden for root Epics) */}
-              {issueType !== 'epic' && (
-                <div className='rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-slate-900 space-y-2.5'>
-                  <span className='block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
-                    Linked Issue
-                  </span>
-
-                  {parentIssueId ? (
-                    <div className='flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs dark:border-slate-800 dark:bg-slate-950'>
-                      <div className='flex items-center gap-2 truncate'>
-                        <span className='rounded bg-purple-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-purple-700 dark:bg-purple-950/80 dark:text-purple-300'>
-                          {linkedIssue?.key}
-                        </span>
-                        <span className='truncate text-slate-700 dark:text-slate-300 font-medium'>
-                          {linkedIssue?.title}
-                        </span>
+                  {issueType !== 'epic' && (
+                    <label className='block text-sm font-semibold'>
+                      Parent issue
+                      <select
+                        value={parentIssueId}
+                        onChange={(event) => setParentIssueId(event.target.value)}
+                        className={`${issueFormControl} mt-1`}
+                      >
+                        <option value=''>None</option>
+                        {issues
+                          .filter((issue) => issue.type !== 'subtask' && !issue.archivedAt)
+                          .map((issue) => (
+                            <option key={issue.id} value={issue.id}>
+                              {issue.key}: {issue.title}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  )}
+                  <section className='space-y-2'>
+                    <h3 className='text-sm font-semibold'>Checklist</h3>
+                    {checklist.map((item) => (
+                      <div key={item.id} className='flex items-center gap-2 text-sm'>
+                        <input
+                          type='checkbox'
+                          aria-label={`Mark ${item.body} complete`}
+                          checked={item.isComplete}
+                          onChange={() =>
+                            setChecklist((previous) =>
+                              previous.map((entry) =>
+                                entry.id === item.id ? { ...entry, isComplete: !entry.isComplete } : entry
+                              )
+                            )
+                          }
+                        />
+                        <span className='min-w-0 flex-1 break-words'>{item.body}</span>
+                        <button
+                          type='button'
+                          aria-label={`Remove ${item.body}`}
+                          onClick={() => setChecklist((previous) => previous.filter((entry) => entry.id !== item.id))}
+                          className='p-2'
+                        >
+                          <FiX />
+                        </button>
                       </div>
+                    ))}
+                    <div className='flex gap-2'>
+                      <input
+                        aria-label='New checklist item'
+                        maxLength={1000}
+                        value={newChecklistItem}
+                        onChange={(event) => setNewChecklistItem(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            addChecklistItem();
+                          }
+                        }}
+                        className={issueFormControl}
+                        placeholder='New checklist item'
+                      />
                       <button
                         type='button'
-                        onClick={() => setParentIssueId('')}
-                        className='ml-1 text-slate-400 hover:text-rose-500 font-bold px-1'
-                        title='Unlink issue'
+                        onClick={addChecklistItem}
+                        className='rounded-lg border border-slate-300 px-3 text-sm font-semibold dark:border-slate-700'
                       >
-                        ✕
+                        Add
                       </button>
                     </div>
-                  ) : (
-                    <select
-                      value={parentIssueId}
-                      onChange={(e) => setParentIssueId(e.target.value)}
-                      className='w-full rounded-lg border border-slate-300 bg-white py-2 pl-2.5 pr-8 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200'
+                  </section>
+                  <section className='space-y-2'>
+                    <h3 className='text-sm font-semibold'>Attachments</h3>
+                    <div
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (!locked) stageFiles(Array.from(event.dataTransfer.files));
+                      }}
+                      className='rounded-lg border border-dashed border-slate-300 p-3 dark:border-slate-700'
                     >
-                      <option value=''>None · Select parent / linked issue</option>
-                      {candidateIssues.map((iss) => (
-                        <option key={iss.id} value={iss.id}>
-                          {iss.key}: {iss.title.length > 40 ? iss.title.slice(0, 40) + '…' : iss.title}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                      <input
+                        aria-label='Add attachments'
+                        type='file'
+                        multiple
+                        accept={ACCEPTED_ATTACHMENT_MIME_TYPES.join(',')}
+                        onChange={(event) => {
+                          stageFiles(Array.from(event.target.files));
+                          event.target.value = '';
+                        }}
+                        className='w-full text-sm'
+                      />
+                      <p className='mt-2 text-xs text-slate-600 dark:text-slate-400'>
+                        Drop files here or choose files. Images up to 5 MB, documents up to 10 MB.
+                      </p>
+                    </div>
+                    {fileError && (
+                      <p role='alert' className='text-sm text-rose-700 dark:text-rose-300'>
+                        {fileError}
+                      </p>
+                    )}
+                    {files.map((entry) => (
+                      <div key={entry.id} className='flex items-center gap-2 text-sm'>
+                        <span className='min-w-0 flex-1 break-words'>
+                          {entry.file.name} ({formatBytes(entry.file.size)})
+                        </span>
+                        <button
+                          type='button'
+                          aria-label={`Remove ${entry.file.name}`}
+                          onClick={() => setFiles((previous) => previous.filter((file) => file.id !== entry.id))}
+                          className='p-2'
+                        >
+                          <FiX />
+                        </button>
+                      </div>
+                    ))}
+                  </section>
+                </fieldset>
               )}
             </div>
+            <footer className='flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4 dark:border-slate-800'>
+              <label className='flex items-center gap-2 text-sm'>
+                <input
+                  type='checkbox'
+                  checked={createAnother}
+                  disabled={submitting}
+                  onChange={(event) => setCreateAnother(event.target.checked)}
+                />
+                Create another
+              </label>
+              <div className='flex flex-wrap gap-2'>
+                <button
+                  type='button'
+                  onClick={requestClose}
+                  disabled={submitting}
+                  className='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-slate-700'
+                >
+                  Cancel
+                </button>
+                <button
+                  type='button'
+                  onClick={(event) => submit(event, true)}
+                  disabled={submitting || title.trim().length < 3}
+                  className='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold disabled:opacity-50 dark:border-slate-700'
+                >
+                  Save & open
+                </button>
+                <button
+                  type='submit'
+                  disabled={submitting || title.trim().length < 3}
+                  className='button disabled:opacity-50'
+                >
+                  {submitting
+                    ? 'Saving…'
+                    : created
+                      ? failedOperations.length
+                        ? 'Retry details'
+                        : 'Finish'
+                      : 'Create issue'}
+                </button>
+              </div>
+            </footer>
+          </form>
+        </DialogPanel>
+      </div>
+    </Dialog>
+  );
+};
 
-            {error && (
-              <p
-                role='alert'
-                className='rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+const CompleteSprintDialog = ({ sprint, issues, sprints, onComplete, onClose }) => {
+  const [destination, setDestination] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const items = issues.filter((issue) => issue.sprintId === sprint.id && !issue.archivedAt);
+  const done = items.filter(isDone).length;
+  const complete = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await onComplete(sprint.id, destination || null);
+      onClose();
+    } catch (err) {
+      setError(err.message || 'Could not complete the sprint. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onClose={() => !busy && onClose()} className='fixed inset-0 z-50'>
+      <div className='fixed inset-0 bg-slate-950/60' aria-hidden='true' />
+      <div className='fixed inset-0 flex items-center justify-center p-4'>
+        <DialogPanel className='w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900'>
+          <DialogTitle className='text-lg font-bold'>Complete {sprint.name}?</DialogTitle>
+          <p className='mt-3 text-sm text-slate-600 dark:text-slate-300'>
+            {done} completed and {items.length - done} unfinished issues. Completed issues stay in the sprint archive.
+          </p>
+          {items.length > done && (
+            <label className='mt-4 block text-sm font-semibold'>
+              Move unfinished work to
+              <select
+                value={destination}
+                onChange={(event) => setDestination(event.target.value)}
+                disabled={busy}
+                className={`${issueFormControl} mt-1`}
               >
-                {error}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Footer Actions: Checkbox + 3 Buttons */}
-        <footer className='flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 dark:border-slate-800 dark:bg-slate-900 shrink-0'>
-          <label className='flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer hover:text-slate-900 dark:hover:text-slate-200'>
-            <input
-              type='checkbox'
-              checked={createAnother}
-              onChange={(e) => setCreateAnother(e.target.checked)}
-              className='rounded border-slate-300 text-emerald-600 focus:ring-0 dark:border-slate-700'
-            />
-            <span>Create another issue after submit</span>
-          </label>
-
-          <div className='flex items-center gap-2'>
+                <option value=''>Backlog</option>
+                {sprints
+                  .filter((entry) => entry.state === 'planned' && entry.id !== sprint.id)
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {error && (
+            <p
+              role='alert'
+              className='mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800 dark:bg-rose-950 dark:text-rose-200'
+            >
+              {error}
+            </p>
+          )}
+          <div className='mt-5 flex justify-end gap-2'>
             <button
               type='button'
               onClick={onClose}
-              className='rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 transition'
+              disabled={busy}
+              className='rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700'
             >
-              Dismiss
+              Cancel
             </button>
-            <button
-              type='button'
-              disabled={submitting || !title.trim()}
-              onClick={(e) => submit(e, true)}
-              className='rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 disabled:opacity-50 transition shadow-2xs'
-            >
-              Create & Open
-            </button>
-            <button
-              type='button'
-              disabled={submitting || !title.trim()}
-              onClick={(e) => submit(e, false)}
-              className='button text-xs font-bold disabled:opacity-50 shadow-md shadow-emerald-900/20'
-            >
-              {submitting ? 'Creating…' : issueType === 'epic' ? 'Create Epic' : 'Create issue'}
+            <button type='button' onClick={complete} disabled={busy} className='button disabled:opacity-50'>
+              {busy ? 'Completing…' : 'Complete sprint'}
             </button>
           </div>
-        </footer>
+        </DialogPanel>
       </div>
-    </div>
+    </Dialog>
   );
 };
 
 const IssueboardWorkspace = ({ adminEmail }) => {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
+  const [completeTarget, setCompleteTarget] = useState(null);
+  const [notice, setNotice] = useState('');
   const [createDefaults, setCreateDefaults] = useState({ issueType: 'task', parentIssueId: '', targetSprintId: '' });
   const view = validViews.includes(router.query.view) ? router.query.view : 'overview';
   const returnTo = useMemo(() => router.asPath, [router.asPath]);
@@ -4298,15 +4815,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     [boardLayout, data]
   );
 
-  const [selectedSprintId, setSelectedSprintId] = useState(
-    typeof router.query.sprintId === 'string' ? router.query.sprintId : null
-  );
-
-  useEffect(() => {
-    if (typeof router.query.sprintId === 'string') {
-      setSelectedSprintId(router.query.sprintId);
-    }
-  }, [router.query.sprintId]);
+  const selectedSprintId = typeof router.query.sprintId === 'string' ? router.query.sprintId : null;
 
   const activeSprint = useMemo(() => {
     return (data.sprints || []).find((s) => s.state === 'active');
@@ -4322,7 +4831,6 @@ const IssueboardWorkspace = ({ adminEmail }) => {
 
   const handleSelectSprint = useCallback(
     (sprintId) => {
-      setSelectedSprintId(sprintId);
       router.replace({ pathname: router.pathname, query: { ...router.query, sprintId } }, undefined, { shallow: true });
     },
     [router]
@@ -4330,7 +4838,6 @@ const IssueboardWorkspace = ({ adminEmail }) => {
 
   const handleOpenSprintOnBoard = useCallback(
     (sprintId) => {
-      setSelectedSprintId(sprintId);
       router.push({ pathname: router.pathname, query: { ...router.query, view: 'board', sprintId } }, undefined, {
         shallow: true
       });
@@ -4378,8 +4885,8 @@ const IssueboardWorkspace = ({ adminEmail }) => {
       if (currentBoardSprint.state === 'planned') {
         return `Planned • ${currentBoardSprint.startsAt ? new Date(currentBoardSprint.startsAt).toLocaleDateString() : 'Ready to start'}`;
       }
-      if (currentBoardSprint.state === 'closed') {
-        return `Completed • ${currentBoardSprint.endsAt ? new Date(currentBoardSprint.endsAt).toLocaleDateString() : 'Archived'}`;
+      if (isClosedSprintState(currentBoardSprint.state)) {
+        return `${currentBoardSprint.state === 'cancelled' ? 'Cancelled' : 'Completed'} • ${currentBoardSprint.completedAt ? new Date(currentBoardSprint.completedAt).toLocaleDateString() : 'Archived'}`;
       }
     }
     return null;
@@ -4388,7 +4895,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
   const headerActions = useMemo(() => {
     if (view === 'board') {
       return (
-        <div className='flex items-center gap-2'>
+        <div className='flex flex-wrap items-center gap-2'>
           {/* Sprint Switcher Dropdown (Option 1) */}
           <SprintSwitcherDropdown
             sprints={data.sprints || []}
@@ -4397,40 +4904,44 @@ const IssueboardWorkspace = ({ adminEmail }) => {
             onSelectSprint={handleSelectSprint}
           />
 
-          {/* Dual Layout Switcher (Clean icon buttons with tooltip) */}
-          <div className='flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
+          {/* Board layout selection */}
+          <div className='hidden md:flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
             <button
               type='button'
               onClick={() => handleSwitchLayout('swimlane')}
-              className={`flex size-8 items-center justify-center rounded-md transition ${
+              disabled={data.status !== 'ready'}
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 boardLayout === 'swimlane'
                   ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
-              title='Swimlane Matrix'
-              aria-label='Swimlane Matrix'
+              title='Swimlanes'
+              aria-label='Swimlanes'
+              aria-pressed={boardLayout === 'swimlane'}
             >
-              <FiColumns className='size-4' />
+              <FiColumns className='size-4' /> <span className='hidden xl:inline'>Swimlanes</span>
             </button>
             <button
               type='button'
               onClick={() => handleSwitchLayout('accordion')}
-              className={`flex size-8 items-center justify-center rounded-md transition ${
+              disabled={data.status !== 'ready'}
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 boardLayout === 'accordion'
                   ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
-              title='Story Pod Accordions'
-              aria-label='Story Pod Accordions'
+              title='Grouped board'
+              aria-label='Grouped board'
+              aria-pressed={boardLayout === 'accordion'}
             >
-              <FiLayers className='size-4' />
+              <FiLayers className='size-4' /> <span className='hidden xl:inline'>Grouped</span>
             </button>
           </div>
 
           {/* Inline triage error if layout switch failed */}
           {layoutError && (
-            <span className='text-[11px] text-rose-500 font-medium' title={layoutError}>
-              Layout sync failed
+            <span role='alert' className='text-xs text-rose-700 dark:text-rose-300 font-medium' title={layoutError}>
+              {layoutError}
             </span>
           )}
 
@@ -4438,12 +4949,13 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           {currentBoardSprint?.state === 'active' && (
             <button
               type='button'
-              onClick={() => data.completeSprint?.(currentBoardSprint.id)}
-              className='flex size-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400 transition shadow-2xs'
+              onClick={() => setCompleteTarget(currentBoardSprint)}
+              disabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
+              className='flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
               title='Complete Sprint'
               aria-label='Complete Sprint'
             >
-              <FiCheckCircle className='size-4' />
+              <FiCheckCircle className='size-4' /> Complete sprint
             </button>
           )}
         </div>
@@ -4452,34 +4964,36 @@ const IssueboardWorkspace = ({ adminEmail }) => {
 
     if (view === 'backlog') {
       return (
-        <div className='flex items-center gap-2'>
-          {/* Backlog Dual Layout Switcher (Artefact 2: Epic Tree vs Artefact 5: High-Density Terminal) */}
+        <div className='flex flex-wrap items-center gap-2'>
+          {/* Backlog layout selection */}
           <div className='flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
             <button
               type='button'
               onClick={() => handleSwitchBacklogLayout('epic-tree')}
-              className={`flex size-8 items-center justify-center rounded-md transition ${
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 backlogLayout === 'epic-tree'
                   ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
-              title='Nested Epic Hierarchy Tree'
-              aria-label='Nested Epic Hierarchy Tree'
+              title='Epic tree'
+              aria-label='Epic tree'
+              aria-pressed={backlogLayout === 'epic-tree'}
             >
-              <FiGitBranch className='size-4' />
+              <FiGitBranch className='size-4' /> <span className='inline'>Epic tree</span>
             </button>
             <button
               type='button'
               onClick={() => handleSwitchBacklogLayout('high-density')}
-              className={`flex size-8 items-center justify-center rounded-md transition ${
+              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 backlogLayout === 'high-density'
                   ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                   : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
-              title='High-Density Terminal'
-              aria-label='High-Density Terminal'
+              title='Table'
+              aria-label='Table'
+              aria-pressed={backlogLayout === 'high-density'}
             >
-              <FiList className='size-4' />
+              <FiList className='size-4' /> <span className='inline'>Table</span>
             </button>
           </div>
 
@@ -4487,22 +5001,24 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           <button
             type='button'
             onClick={toggleSprintSidebar}
-            className={`flex size-8 items-center justify-center rounded-lg border transition shadow-2xs ${
+            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
               showSprintSidebar
                 ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
                 : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
             }`}
             title={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
             aria-label={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
+            aria-pressed={showSprintSidebar}
           >
-            <FiSidebar className='size-4' />
+            <FiSidebar className='size-4' /> <span>{showSprintSidebar ? 'Hide sprints' : 'Show sprints'}</span>
           </button>
 
           {/* Create sprint button */}
           <button
             type='button'
             onClick={() => setCreatingSprint((prev) => !prev)}
-            className={`flex size-8 items-center justify-center rounded-lg border transition shadow-2xs ${
+            disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
+            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
               creatingSprint
                 ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
                 : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
@@ -4510,7 +5026,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
             title='Create sprint'
             aria-label='Create sprint'
           >
-            <FiCalendar className='size-4' />
+            <FiCalendar className='size-4' /> <span>Create sprint</span>
           </button>
         </div>
       );
@@ -4533,12 +5049,25 @@ const IssueboardWorkspace = ({ adminEmail }) => {
   ]);
 
   useEffect(() => {
+    if (data.status !== 'ready') return;
     const key = `issueboard-scroll:${router.asPath}`;
-    const savedPosition = Number.parseInt(sessionStorage.getItem(key) || '', 10);
-    if (!Number.isFinite(savedPosition)) return;
-    sessionStorage.removeItem(key);
-    requestAnimationFrame(() => window.scrollTo({ top: savedPosition, behavior: 'auto' }));
-  }, [router.asPath]);
+    try {
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      sessionStorage.removeItem(key);
+      requestAnimationFrame(() => {
+        document
+          .getElementById('issueboard-main')
+          ?.scrollTo({ top: typeof saved === 'number' ? saved : saved.main, behavior: 'auto' });
+        document
+          .querySelector('[data-board-scroll]')
+          ?.scrollTo({ top: saved.boardTop || 0, left: saved.boardLeft || 0, behavior: 'auto' });
+      });
+    } catch {
+      /* storage unavailable */
+    }
+  }, [router.asPath, data.status]);
   return (
     <IssueboardShell
       adminEmail={adminEmail}
@@ -4548,9 +5077,43 @@ const IssueboardWorkspace = ({ adminEmail }) => {
       title={pageTitle}
       subtitle={pageSubtitle}
       headerActions={headerActions}
-      onCreate={() => data.project && handleOpenCreateModal()}
+      onCreate={() => handleOpenCreateModal()}
+      createDisabled={
+        data.status !== 'ready' || !data.project || (view === 'board' && isClosedSprintState(currentBoardSprint?.state))
+      }
     >
-      {view === 'overview' && <Overview returnTo={returnTo} data={data} />}
+      {notice && (
+        <div
+          role='status'
+          className='mb-3 shrink-0 flex items-center justify-between rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+        >
+          <span>{notice}</span>
+          <button type='button' aria-label='Dismiss confirmation' onClick={() => setNotice('')}>
+            <FiX />
+          </button>
+        </div>
+      )}
+      {data.status === 'ready' && data.partialErrors?.length > 0 && (
+        <div
+          role='alert'
+          className='mb-3 shrink-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+        >
+          Could not load {data.partialErrors.join(', ')}. Some information may be incomplete.{' '}
+          <button type='button' onClick={data.reload} className='font-semibold underline'>
+            Retry
+          </button>
+        </div>
+      )}
+      {view === 'overview' &&
+        (data.status === 'loading' ? (
+          <WorkspaceLoading />
+        ) : data.status === 'unavailable' ? (
+          <DatastoreUnavailableNotice error={data.error} onRetry={data.reload} />
+        ) : data.status === 'no-projects' ? (
+          <NoProjectsNotice />
+        ) : (
+          <Overview returnTo={returnTo} data={data} />
+        ))}
       {view === 'backlog' && (
         <Backlog
           returnTo={returnTo}
@@ -4561,6 +5124,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           onCreateIssue={() => data.project && handleOpenCreateModal()}
           onCreateIssueModal={handleOpenCreateModal}
           onOpenSprintBoard={handleOpenSprintOnBoard}
+          onCompleteSprintRequest={setCompleteTarget}
           showSprintSidebar={showSprintSidebar}
         />
       )}
@@ -4588,19 +5152,43 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           }}
         />
       )}
-      {!['overview', 'backlog', 'board', 'reports', 'projects', 'integrations', 'settings'].includes(view) && (
-        <PlaceholderView view={view} />
+      {view === 'calendar' && <CalendarView data={data} returnTo={returnTo} />}
+      {completeTarget && (
+        <CompleteSprintDialog
+          sprint={completeTarget}
+          issues={data.issues}
+          sprints={data.sprints}
+          onClose={() => setCompleteTarget(null)}
+          onComplete={async (id, destination) => {
+            await data.completeSprint(id, destination);
+            setNotice(`Sprint ${completeTarget.name} completed.`);
+          }}
+        />
       )}
       {createOpen && data.project && (
         <CreateIssueModal
           project={data.project}
           currentView={view}
-          activeSprint={activeSprint}
+          activeSprint={
+            currentBoardSprint?.state === 'active' || currentBoardSprint?.state === 'planned'
+              ? currentBoardSprint
+              : null
+          }
           sprints={data.sprints || []}
           issues={data.issues || []}
           projectUsers={data.projectUsers || []}
-          moveIssueSprint={data.moveIssueSprint}
+          moveIssueSprint={async (issue, sprintId) => {
+            const current = data.issues.find((entry) => entry.key === issue.key) || issue;
+            const moved = current.sprintId === sprintId ? current : await data.moveIssueSprint(current, sprintId);
+            if (moved.status?.category === 'backlog') {
+              const todo =
+                data.statuses.find((entry) => entry.category === 'todo') ||
+                data.statuses.find((entry) => entry.category !== 'backlog');
+              if (todo) await data.moveIssueStatus(moved, todo.id);
+            }
+          }}
           onCreate={data.createIssue}
+          onCreated={(_, message) => setNotice(message)}
           onClose={() => setCreateOpen(false)}
           initialIssueType={createDefaults.issueType}
           initialParentId={createDefaults.parentIssueId}

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { BOOK_SHELVES } from '@utils/books/bookService';
+import { fetchCollections } from '@utils/books/collectionsApi';
 import {
   FiBookOpen,
   FiBookmark,
@@ -46,6 +47,19 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd, shelfCounts = nu
   const isArticles = currentPath.startsWith('/admin/articles');
   const isIssues = currentPath.startsWith('/admin/issues');
   const isOverview = currentPath === '/admin';
+
+  // Real, user-editable collections (fetchCollections) replace the fixed 4 once they load.
+  const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
+  useEffect(() => {
+    if (!isBooks && !isOverview) return;
+    let cancelled = false;
+    fetchCollections()
+      .then((list) => !cancelled && setCollections(list))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isBooks, isOverview]);
 
   if (!expanded) return null;
 
@@ -101,30 +115,43 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd, shelfCounts = nu
               <ShelfCount value={shelfCounts?.all} className='text-slate-600 dark:text-slate-300' />
             </Link>
 
-            {[
-              { id: 'technical', Icon: FiCpu },
-              { id: 'philosophy', Icon: FiCode },
-              { id: 'fiction', Icon: FiBookmark },
-              { id: 'business', Icon: FiCheckCircle },
-              { id: 'wishlist', Icon: FiBookmark }
-            ].map(({ id, Icon }) => (
-              <Link
-                key={id}
-                href={`/admin/books?shelf=${id}`}
-                aria-current={router.query.shelf === id ? 'page' : undefined}
-                className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
-                  router.query.shelf === id
-                    ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
-                    : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
-                }`}
-              >
-                <div className='flex min-w-0 items-center gap-2'>
-                  <Icon className='size-3.5 shrink-0 text-stone-500 dark:text-stone-400' aria-hidden='true' />
-                  <span className='truncate'>{BOOK_SHELVES.find((shelf) => shelf.id === id)?.label}</span>
-                </div>
-                <ShelfCount value={shelfCounts?.[id]} className='text-slate-700 dark:text-slate-300' />
-              </Link>
-            ))}
+            {collections.map(({ id, label }, index) => {
+              const Icon = [FiCpu, FiCode, FiBookmark, FiCheckCircle][index % 4];
+              return (
+                <Link
+                  key={id}
+                  href={`/admin/books?shelf=${id}`}
+                  aria-current={router.query.shelf === id ? 'page' : undefined}
+                  className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                    router.query.shelf === id
+                      ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
+                      : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <div className='flex min-w-0 items-center gap-2'>
+                    <Icon className='size-3.5 shrink-0 text-stone-500 dark:text-stone-400' aria-hidden='true' />
+                    <span className='truncate'>{label}</span>
+                  </div>
+                  <ShelfCount value={shelfCounts?.[id]} className='text-slate-700 dark:text-slate-300' />
+                </Link>
+              );
+            })}
+            {/* Wishlist is a reading status, not a collection, so it filters by status instead of shelf. */}
+            <Link
+              href='/admin/books?status=wishlist'
+              aria-current={router.query.status === 'wishlist' ? 'page' : undefined}
+              className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                router.query.status === 'wishlist'
+                  ? 'bg-amber-50 font-semibold text-amber-700 dark:bg-amber-500/15 dark:text-amber-400'
+                  : 'hover:bg-slate-100 text-slate-700 dark:text-slate-300 dark:hover:bg-slate-800'
+              }`}
+            >
+              <div className='flex min-w-0 items-center gap-2'>
+                <FiBookmark className='size-3.5 shrink-0 text-stone-500 dark:text-stone-400' aria-hidden='true' />
+                <span className='truncate'>Wishlist</span>
+              </div>
+              <ShelfCount value={shelfCounts?.wishlist} className='text-slate-700 dark:text-slate-300' />
+            </Link>
           </div>
         )}
 

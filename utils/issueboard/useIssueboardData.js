@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 const initialState = {
   status: 'loading',
@@ -8,7 +8,8 @@ const initialState = {
   statuses: [],
   sprints: [],
   projectUsers: [],
-  error: null
+  error: null,
+  partialErrors: []
 };
 
 const jsonFetch = async (url, init) => {
@@ -35,13 +36,18 @@ const throwFromResponse = (payload, fallbackMessage) => {
 // unavailable board as empty.
 export const useIssueboardData = (projectKey) => {
   const [state, setState] = useState(initialState);
+  const loadVersion = useRef(0);
 
   const load = useCallback(async () => {
-    setState((current) => ({ ...current, status: 'loading', error: null }));
+    const version = ++loadVersion.current;
+    const commit = (next) => {
+      if (version === loadVersion.current) setState(next);
+    };
+    setState((current) => ({ ...current, status: 'loading', error: null, partialErrors: [] }));
     try {
       const { ok: projectsOk, payload: projectsPayload } = await jsonFetch('/api/issueboard/projects');
       if (!projectsOk || !projectsPayload?.ok) {
-        setState({
+        commit({
           status: 'unavailable',
           project: null,
           projects: [],
@@ -57,7 +63,7 @@ export const useIssueboardData = (projectKey) => {
       const projects = projectsPayload.projects;
       const project = projects.find((entry) => entry.key === projectKey) || projects[0] || null;
       if (!project) {
-        setState({
+        commit({
           status: 'no-projects',
           project: null,
           projects: [],
@@ -72,12 +78,12 @@ export const useIssueboardData = (projectKey) => {
 
       const [issuesResult, statusesResult, sprintsResult, usersResult] = await Promise.all([
         jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}`),
-        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`),
-        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`),
-        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`)
+        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`).catch(() => ({ ok: false })),
+        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`).catch(() => ({ ok: false })),
+        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false }))
       ]);
       if (!issuesResult.ok || !issuesResult.payload?.ok) {
-        setState({
+        commit({
           status: 'unavailable',
           project,
           projects,
@@ -90,7 +96,7 @@ export const useIssueboardData = (projectKey) => {
         return;
       }
 
-      setState({
+      commit({
         status: 'ready',
         project,
         projects,
@@ -99,10 +105,17 @@ export const useIssueboardData = (projectKey) => {
         sprints: sprintsResult.ok && sprintsResult.payload?.ok ? sprintsResult.payload.sprints : [],
         projectUsers: usersResult.ok && usersResult.payload?.ok ? usersResult.payload.users : [],
         error: null,
+        partialErrors: [
+          ['workflow statuses', statusesResult],
+          ['sprints', sprintsResult],
+          ['project members', usersResult]
+        ]
+          .filter(([, result]) => !result.ok || !result.payload?.ok)
+          .map(([name]) => name),
         loadedAt: Date.now()
       });
     } catch {
-      setState({
+      commit({
         status: 'unavailable',
         project: null,
         projects: [],
@@ -117,6 +130,9 @@ export const useIssueboardData = (projectKey) => {
 
   useEffect(() => {
     load();
+    return () => {
+      loadVersion.current += 1;
+    };
   }, [load]);
 
   const createIssue = useCallback(

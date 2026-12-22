@@ -14,21 +14,9 @@ import {
   xmpValue,
   yearFrom
 } from './bookTextUtils';
+import { ALL_FILE_TYPES } from '@utils/books/bookFormats';
 
-export const PICKABLE_EXTENSIONS = [
-  'epub',
-  'pdf',
-  'mobi',
-  'azw',
-  'azw3',
-  'prc',
-  'fb2',
-  'kfx',
-  'djvu',
-  'cbz',
-  'cbr',
-  'txt'
-];
+export const PICKABLE_EXTENSIONS = ALL_FILE_TYPES;
 export const extensionOfName = (name) => (String(name).match(/\.([^./\\]+)$/)?.[1] || '').toLowerCase();
 
 // ─── byte helpers ────────────────────────────────────────────────────────────

@@ -6,7 +6,7 @@ const bookSchema = z
   .object({
     title: z.string().trim().min(1).max(300),
     author: z.string().trim().min(1).max(300),
-    shelf: z.enum(['technical', 'philosophy', 'fiction', 'business', 'wishlist']).optional(),
+    shelf: z.string().trim().min(1).max(80).optional(),
     status: z.enum(['wishlist', 'queued', 'reading', 'completed', 'reference']).optional(),
     currentPage: z.coerce.number().int().min(0).optional(),
     totalPages: z.coerce.number().int().positive().optional(),
@@ -30,6 +30,8 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: { message: 'Please check the book details.' } });
     return res.status(201).json({ ok: true, book: await insertBook(parsed.data) });
   } catch (error) {
+    if (error?.code === '23503' && String(error.message).includes('shelf'))
+      return res.status(400).json({ ok: false, error: { message: 'That collection doesn’t exist.' } });
     console.error('Books API failed:', error);
     // Admin-only route: a short cause (e.g. "fetch failed" when the database is paused) helps the owner act on it.
     const detail = String(error?.message || '').slice(0, 200) || undefined;

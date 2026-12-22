@@ -7,7 +7,7 @@ const updateSchema = z
   .object({
     title: z.string().trim().min(1).max(300).optional(),
     author: z.string().trim().min(1).max(300).optional(),
-    shelf: z.enum(['technical', 'philosophy', 'fiction', 'business', 'wishlist']).optional(),
+    shelf: z.string().trim().min(1).max(80).optional(),
     status: z.enum(['wishlist', 'queued', 'reading', 'completed', 'reference']).optional(),
     currentPage: z.coerce.number().int().min(0).optional(),
     totalPages: z.coerce.number().int().positive().optional(),
@@ -57,6 +57,8 @@ export default async function handler(req, res) {
       ? res.status(200).json({ ok: true, book })
       : res.status(404).json({ ok: false, error: { message: 'Book not found.' } });
   } catch (error) {
+    if (error?.code === '23503' && String(error.message).includes('shelf'))
+      return res.status(400).json({ ok: false, error: { message: 'That collection doesn’t exist.' } });
     console.error('Book API failed:', error);
     return res.status(503).json({ ok: false, error: { message: 'Book storage is temporarily unavailable.' } });
   }

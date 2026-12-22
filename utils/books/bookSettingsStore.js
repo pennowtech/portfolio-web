@@ -1,10 +1,11 @@
-// Book-shelf-specific settings (currently just an optional Google Books API
-// key) -- kept separate from utils/admin/aiConfigStore.js since it's not an
-// AI provider credential, it's a quota-lifting key for the keyless Google
-// Books lookups in utils/books/bookMetadataLookup.js.
+// Book-shelf-specific settings -- an optional Google Books API key, and which e-book file
+// types to look for when scanning a device/folder or picking from this device. Kept separate
+// from utils/admin/aiConfigStore.js since none of this is an AI provider credential.
+import { DEFAULT_FILE_TYPES } from './bookFormats';
+
 const STORAGE_KEY = 'sb_books_settings';
 
-export const DEFAULT_BOOK_SETTINGS = { googleBooksApiKey: '' };
+export const DEFAULT_BOOK_SETTINGS = { googleBooksApiKey: '', fileTypes: DEFAULT_FILE_TYPES };
 
 export const loadBookSettings = () => {
   try {

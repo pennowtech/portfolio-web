@@ -2,12 +2,14 @@
 // rows, works out which rows have pending changes, and builds the operations
 // sent to /api/admin/books/library/apply. No Node imports — safe for the client.
 
+// Static fallback only, shown until the real (addable/renameable) collections load from
+// utils/books/collectionsApi.js's fetchCollections(). No "Wishlist": that's a reading status,
+// never a collection -- see utils/books/collectionsRepository.js.
 export const SHELF_OPTIONS = [
   { id: 'technical', label: 'Tech & Architecture' },
   { id: 'philosophy', label: 'Philosophy & Mind' },
   { id: 'fiction', label: 'Fiction & Sci-Fi' },
-  { id: 'business', label: 'Product & Leadership' },
-  { id: 'wishlist', label: 'Wishlist & Up Next' }
+  { id: 'business', label: 'Product & Leadership' }
 ];
 export const STATUS_OPTIONS = [
   { id: 'queued', label: 'Queued' },
@@ -16,7 +18,12 @@ export const STATUS_OPTIONS = [
   { id: 'reference', label: 'Reference' },
   { id: 'wishlist', label: 'Wishlist' }
 ];
+// Default for newly found books: strips verbose filenames (e.g. a site watermark ahead of the
+// real title) down to "Title_by_Author", so a pattern like "OceanofPDF.com_One_Up_on_Wall_Street__
+// How_to_Use_What_You_-_Peter_Lynch.epub" becomes "One_Up_On_Wall_Street_by_Peter_Lynch.epub".
+export const DEFAULT_RENAME_PATTERN = '{title}_by_{author}';
 export const RENAME_PATTERNS = [
+  { id: DEFAULT_RENAME_PATTERN, label: 'Title_by_Author (default)' },
   { id: '{title} - {author}', label: 'Title - Author' },
   { id: '{author} - {title}', label: 'Author - Title' },
   { id: '{title}', label: 'Title' },
@@ -40,9 +47,8 @@ export const guessShelf = (text) => {
     )
   )
     return 'business';
-  if (/philosoph|psycholog|self-help|mind|spiritual|religio|histor|habit|productiv|biograph|memoir|science/.test(value))
-    return 'philosophy';
-  return 'wishlist';
+  // Everything else, including philosophy/psychology/history and any text with no clear match.
+  return 'philosophy';
 };
 
 export const formatBytes = (bytes) => {
@@ -77,9 +83,16 @@ export const joinPath = (dir, name, sep) => {
 
 /** Applies a rename pattern; "{author}/{title}" also returns a sub-folder of the chosen base folder. */
 export const applyRenamePattern = (row, pattern, sep) => {
+  // The default pattern reads as "title_by_author", so spaces inside the title/author
+  // themselves become underscores too (otherwise they'd collide visually with the separator).
+  const underscoreSpaces = pattern === DEFAULT_RENAME_PATTERN;
+  const clean = (text) => {
+    const base = cleanFileBase(text);
+    return underscoreSpaces ? base.replace(/\s+/g, '_') : base;
+  };
   const tokens = {
-    title: cleanFileBase(row.edit.title) || cleanFileBase(row.name.replace(/\.[^.]+$/, '')),
-    author: cleanFileBase(row.edit.author.split(',')[0]) || 'Unknown Author',
+    title: clean(row.edit.title) || clean(row.name.replace(/\.[^.]+$/, '')),
+    author: clean(row.edit.author.split(',')[0]) || 'Unknown Author',
     year: row.edit.publishedYear || 'n.d.',
     isbn: row.edit.isbn || ''
   };
@@ -103,25 +116,33 @@ export const toRow = (file, defaults) => {
   const meta = file.meta || {};
   const match = file.libraryMatch;
   const subjects = (meta.subjects || []).join(', ');
+  const edit = {
+    title: meta.title || '',
+    author: meta.author || '',
+    publisher: meta.publisher || '',
+    publishedYear: meta.publishedYear || '',
+    language: meta.language || 'English',
+    description: meta.description || '',
+    isbn: meta.isbn || '',
+    totalPages: meta.pages || '',
+    genre: subjects,
+    coverUrl: '',
+    rating: '',
+    shelf: guessShelf(`${subjects} ${meta.title} ${meta.description}`),
+    status: 'queued'
+  };
+  // New books default to a clean "Title_by_Author" file name instead of the original (often
+  // verbose) one; the user can still change it, per-row or with another bulk rename pattern.
+  const sep = sepFor(file.dir, '/');
+  const renamed =
+    !match && meta.title
+      ? applyRenamePattern({ edit, name: file.name, ext: file.ext }, DEFAULT_RENAME_PATTERN, sep)
+      : null;
   return {
     ...file,
-    edit: {
-      title: meta.title || '',
-      author: meta.author || '',
-      publisher: meta.publisher || '',
-      publishedYear: meta.publishedYear || '',
-      language: meta.language || 'English',
-      description: meta.description || '',
-      isbn: meta.isbn || '',
-      totalPages: meta.pages || '',
-      genre: subjects,
-      coverUrl: '',
-      rating: '',
-      shelf: guessShelf(`${subjects} ${meta.title} ${meta.description}`),
-      status: 'queued'
-    },
-    targetDir: file.dir,
-    targetName: file.name,
+    edit,
+    targetDir: renamed?.subDir ? joinPath(file.dir, renamed.subDir, sep) : file.dir,
+    targetName: renamed ? renamed.name : file.name,
     action: 'keep',
     // Nothing is saved to the library unless the user asks (Save button / row checkbox); a scan only
     // proposes updates to books already in the library when an online lookup can fill their gaps.

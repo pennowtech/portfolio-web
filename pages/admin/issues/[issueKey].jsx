@@ -12,7 +12,7 @@ const IssueDetailPage = ({ adminEmail, issueKey }) => (
       <meta name='description' content='Private SinghBuildsTech issue details.' />
       <meta name='robots' content='noindex, nofollow, noarchive' />
     </Head>
-    <IssueDetail adminEmail={adminEmail} issueKey={issueKey} />
+    <IssueDetail key={issueKey} adminEmail={adminEmail} issueKey={issueKey} />
     {/* These pages don't use AdminLayout; mount search (Ctrl/⌘ K) directly. */}
     <AdminSpatialPalette />
   </>

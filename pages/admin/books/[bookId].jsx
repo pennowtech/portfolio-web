@@ -26,7 +26,8 @@ import {
   FiX,
   FiPlus,
   FiCloud,
-  FiUploadCloud
+  FiUploadCloud,
+  FiHardDrive
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
 import { getBookCoverSrc, BOOK_SHELVES } from '@utils/books/bookService';
@@ -35,6 +36,8 @@ import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
 import { isPickedPath, pickedDeviceLabel, uploadBookFileToCloud } from '@utils/books/cloudUploadClient';
+import { DEFAULT_RENAME_PATTERN, applyRenamePattern } from '@utils/books/library/scannerModel';
+import { fetchCollections } from '@utils/books/collectionsApi';
 import StudyBookReader from '@components/admin/books/study/StudyBookReader';
 import { BookToastRegion, leaveBookFlash, useBookToast } from '@components/admin/books/BookToast';
 import CoverGenerator from '@components/admin/books/CoverGenerator';
@@ -471,6 +474,8 @@ const BookDetailPage = ({ adminEmail }) => {
   const { bookId } = router.query;
 
   const [book, setBook] = useState(null);
+  // Real, user-editable collections; BOOK_SHELVES (no "all") is just the fallback before they load.
+  const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
   const [loading, setLoading] = useState(true);
   const [currentPageInput, setCurrentPageInput] = useState('');
   const [notesInput, setNotesInput] = useState('');
@@ -491,6 +496,10 @@ const BookDetailPage = ({ adminEmail }) => {
   const [cloudRenameInput, setCloudRenameInput] = useState('');
   const [cloudMessage, setCloudMessage] = useState('');
   const cloudFileInputRef = useRef(null);
+  const [localRenameInput, setLocalRenameInput] = useState('');
+  const [localRenameBusy, setLocalRenameBusy] = useState(false);
+  const [localRenameMessage, setLocalRenameMessage] = useState('');
+  const [localRenameError, setLocalRenameError] = useState('');
 
   const flashTimerRef = useRef(null);
   const notesTimerRef = useRef(null);
@@ -502,6 +511,12 @@ const BookDetailPage = ({ adminEmail }) => {
       if (notesTimerRef.current) clearTimeout(notesTimerRef.current);
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
+  }, []);
+
+  useEffect(() => {
+    fetchCollections()
+      .then(setCollections)
+      .catch(() => {});
   }, []);
 
   // The book assistant's agent loop runs server-side, so it writes straight
@@ -542,6 +557,7 @@ const BookDetailPage = ({ adminEmail }) => {
         setCurrentPageInput(String(found.currentPage || 0));
         setNotesInput(found.notes || '');
         setCloudRenameInput(found.cloudFileName || '');
+        setLocalRenameInput(found.fileName || '');
       } catch (error) {
         if (!cancelled) setSaveError(error.message);
       } finally {
@@ -817,6 +833,54 @@ const BookDetailPage = ({ adminEmail }) => {
     }
   };
 
+  // Renames the actual file on the device running the server (requires local file access, e.g.
+  // `npm run dev` or BOOK_FILE_ACCESS=true -- the same access "Scan devices & folders" uses).
+  const handleRenameOnDevice = async (e) => {
+    e.preventDefault();
+    if (!book?.id || !book.filePath || !localRenameInput.trim() || localRenameBusy) return;
+    setLocalRenameBusy(true);
+    setLocalRenameMessage('');
+    setLocalRenameError('');
+    setSaveError('');
+    try {
+      const res = await fetch('/api/admin/books/library/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          operations: [{ key: book.id, sourcePath: book.filePath, action: 'keep', targetName: localRenameInput.trim() }]
+        })
+      });
+      const data = await res.json().catch(() => null);
+      const result = data?.results?.[0];
+      if (!res.ok || !data?.ok) throw new Error(data?.error?.message || 'Could not rename the file.');
+      if (!result?.ok) throw new Error(result?.message || 'Could not rename the file.');
+      const updated = await fetchBook(book.id);
+      setBook(updated);
+      setLocalRenameInput(updated.fileName || '');
+      setLocalRenameMessage('Renamed on device.');
+      flashSaved('Renamed on device.');
+    } catch (err) {
+      setLocalRenameError(err.message);
+    } finally {
+      setLocalRenameBusy(false);
+    }
+  };
+
+  const suggestDeviceFileName = () => {
+    if (!book) return;
+    const ext = (book.fileName || book.filePath || '').split('.').pop().toLowerCase();
+    const { name } = applyRenamePattern(
+      {
+        edit: { title: book.title, author: book.author, publishedYear: book.publishedYear, isbn: book.isbn },
+        name: book.fileName || '',
+        ext
+      },
+      DEFAULT_RENAME_PATTERN,
+      '/'
+    );
+    setLocalRenameInput(name);
+  };
+
   if (loading) {
     return (
       <AdminLayout adminEmail={adminEmail} activeNav='books'>
@@ -863,7 +927,7 @@ const BookDetailPage = ({ adminEmail }) => {
   const rawTotalPages = book.pages || book.totalPages || null;
   const totalPages = rawTotalPages || 300;
   const progressPercent = Math.min(100, Math.round(((book.currentPage || 0) / totalPages) * 100));
-  const currentShelfDef = BOOK_SHELVES.find((s) => s.id === book.shelf) || BOOK_SHELVES[1];
+  const currentShelfDef = collections.find((s) => s.id === book.shelf) || { label: book.shelf || '—' };
   const quotes = book.notableQuotes || book.quotes || [];
   const notesDirty = notesInput !== (book.notes || '');
 
@@ -1140,7 +1204,7 @@ const BookDetailPage = ({ adminEmail }) => {
                     htmlFor='book-assigned-shelf'
                     className='block text-xs text-slate-600 dark:text-neutral-400 mb-1.5'
                   >
-                    Assigned Shelf
+                    Collection
                   </label>
                   <select
                     id='book-assigned-shelf'
@@ -1148,7 +1212,7 @@ const BookDetailPage = ({ adminEmail }) => {
                     onChange={(e) => handleUpdateShelf(e.target.value)}
                     className='w-full min-h-10 rounded-xl bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 border border-slate-300 focus:border-amber-500 focus:outline-none dark:bg-neutral-950 dark:text-neutral-200 dark:border-neutral-800'
                   >
-                    {BOOK_SHELVES.filter((s) => s.id !== 'all').map((s) => (
+                    {collections.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.label}
                       </option>
@@ -1156,6 +1220,61 @@ const BookDetailPage = ({ adminEmail }) => {
                   </select>
                 </div>
               </div>
+
+              {/* File on device: rename the actual file where this book was scanned from. */}
+              {book.filePath && !isPickedPath(book.filePath) && (
+                <div className='rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-neutral-800 dark:bg-neutral-900/70 space-y-3'>
+                  <h2 className='text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-neutral-400 flex items-center gap-1.5'>
+                    <FiHardDrive className='size-3.5 text-amber-600 dark:text-amber-400' /> File on device
+                  </h2>
+                  <p
+                    className='truncate font-mono text-[11px] leading-4 text-slate-500 dark:text-neutral-400'
+                    title={book.filePath}
+                  >
+                    {book.filePath}
+                  </p>
+                  <form onSubmit={handleRenameOnDevice} className='flex gap-1.5'>
+                    <input
+                      type='text'
+                      aria-label='File name on device'
+                      value={localRenameInput}
+                      onChange={(e) => setLocalRenameInput(e.target.value)}
+                      placeholder='book-name.epub'
+                      className='min-w-0 flex-1 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
+                    />
+                    <button
+                      type='submit'
+                      disabled={localRenameBusy || !localRenameInput.trim()}
+                      className='min-h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200'
+                    >
+                      {localRenameBusy ? 'Renaming…' : 'Rename'}
+                    </button>
+                  </form>
+                  <button
+                    type='button'
+                    onClick={suggestDeviceFileName}
+                    disabled={localRenameBusy}
+                    className='text-[11px] font-semibold text-amber-700 underline disabled:opacity-50 dark:text-amber-400'
+                  >
+                    Use “Title_by_Author”
+                  </button>
+                  {localRenameMessage && (
+                    <p className='text-[11px] font-medium text-emerald-700 dark:text-emerald-400'>
+                      {localRenameMessage}
+                    </p>
+                  )}
+                  {localRenameError && (
+                    <p className='text-[11px] font-medium text-rose-700 dark:text-rose-400'>{localRenameError}</p>
+                  )}
+                  <p className='text-[11px] text-slate-500 dark:text-neutral-400'>
+                    Works when this site runs on the computer the file is on (the same access{' '}
+                    <Link href='/admin/books/scan' className='underline'>
+                      Scan devices &amp; folders
+                    </Link>{' '}
+                    uses).
+                  </p>
+                </div>
+              )}
 
               {/* Cloud Storage (R2) */}
               {book.bookKind !== 'study_book' && (

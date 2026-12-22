@@ -128,10 +128,11 @@ const PHOTO_PROMPT =
   "I'm attaching a photo of some books. Please: identify every distinct book you can see from its spine/cover; " +
   'look up or recall real details for each (author, year, genre, short description, key themes, target audience) ' +
   "rather than leaving fields blank or guessed; check my existing shelf first so you don't create duplicates; add " +
-  'each new one (ask me the shelf if it\'s not obvious, otherwise use "wishlist"); then give me a short summary ' +
-  'of what you added and what you skipped, and why.';
+  'each new one to the closest-matching collection (check list_collections; ask me if none fits) with status ' +
+  '"wishlist" unless I say otherwise; then give me a short summary of what you added and what you skipped, and why.';
 
 const TOOL_LABELS = {
+  list_collections: 'Checked your collections',
   list_books: 'Looked through the library',
   get_book: 'Opened a book',
   search_quotes: 'Searched quotes',

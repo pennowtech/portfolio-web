@@ -36,6 +36,7 @@ const MarkdownToolbar = ({
   showLineNumbers,
   onToggleLineNumbers,
   compact = false,
+  issue = false,
   excludeFloatingTools = false,
   studio = false,
   mobile = false,
@@ -377,6 +378,75 @@ const MarkdownToolbar = ({
     );
   }
 
+  if (issue) {
+    const buttonClass =
+      'grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-600 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-300 dark:hover:bg-slate-700';
+    const common = ['Toggle bold (Ctrl/⌘ B)', 'Toggle italic (Ctrl/⌘ I)', 'Toggle inline code', 'Toggle bulleted list'];
+    return (
+      <div
+        role='toolbar'
+        aria-label='Issue Markdown formatting'
+        className='flex w-full min-w-0 flex-wrap items-center gap-0.5 px-1 py-1'
+      >
+        <button type='button' className={buttonClass} title='Undo' aria-label='Undo' onClick={handleUndo}>
+          <LuUndo />
+        </button>
+        <button
+          type='button'
+          className={`${buttonClass} hidden sm:grid`}
+          title='Redo'
+          aria-label='Redo'
+          onClick={handleRedo}
+        >
+          <LuRedo />
+        </button>
+        {tools
+          .filter(({ title }) => common.includes(title))
+          .map(({ icon: Icon, title, action }) => (
+            <button key={title} type='button' className={buttonClass} title={title} aria-label={title} onClick={action}>
+              <Icon aria-hidden='true' />
+            </button>
+          ))}
+        <select
+          aria-label='More Markdown formatting'
+          defaultValue=''
+          onChange={(event) => {
+            const selected = event.target.value;
+            if (selected === 'redo') handleRedo();
+            else if (selected.startsWith('h')) setHeading(Number(selected.slice(1)));
+            else tools.find(({ title }) => title === selected)?.action();
+            event.target.value = '';
+          }}
+          className='min-h-11 max-w-full rounded-lg border border-slate-300 bg-transparent px-2 text-sm dark:border-slate-700 dark:bg-slate-900'
+        >
+          <option value='' disabled>
+            More formatting
+          </option>
+          <option value='redo'>Redo</option>
+          <option value='h2'>Heading 2</option>
+          <option value='h3'>Heading 3</option>
+          {tools
+            .filter(
+              ({ title }) =>
+                !common.includes(title) &&
+                !title.startsWith('Embed') &&
+                !title.includes('LinkedIn') &&
+                !title.includes('Twitter') &&
+                !title.includes('YouTube')
+            )
+            .map(({ title }) => (
+              <option key={title} value={title}>
+                {title}
+              </option>
+            ))}
+        </select>
+        <button type='button' className={buttonClass} aria-label='Markdown help' title='Markdown help' onClick={onHelp}>
+          <FiHelpCircle />
+        </button>
+      </div>
+    );
+  }
+
   if (compact) {
     const compactButton =
       'inline-flex size-7 items-center justify-center rounded-sm text-sm text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white';
@@ -535,7 +605,7 @@ const MarkdownToolbar = ({
 
   return (
     <div
-      className='flex flex-wrap items-center gap-1 border-b border-slate-200/90 bg-gradient-to-r from-slate-50/95 via-white/90 to-slate-50/95 px-3 py-1.5 backdrop-blur-md dark:border-slate-800 dark:from-slate-900/95 dark:via-slate-900/90 dark:to-slate-900/95'
+      className='flex flex-nowrap overflow-x-auto items-center gap-1 border-b border-slate-200/90 bg-gradient-to-r from-slate-50/95 via-white/90 to-slate-50/95 px-3 py-1.5 backdrop-blur-md dark:border-slate-800 dark:from-slate-900/95 dark:via-slate-900/90 dark:to-slate-900/95 scrollbar-none shrink-0'
       role='toolbar'
       aria-label='Markdown formatting'
     >

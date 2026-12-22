@@ -2,12 +2,13 @@
 // desktop browser): upload the file straight to Cloudflare R2 with a presigned URL, and turn an
 // embedded cover into a small data URL that can be stored with the book.
 
-const postJson = async (url, body) => {
+const postJson = async (url, body, { signal } = {}) => {
   const res = await fetch(url, {
     method: 'POST',
     mode: 'same-origin',
     headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data?.ok) {
@@ -32,19 +33,21 @@ const defaultAskDuplicate = async (duplicate, { fileName }) => {
 /**
  * Uploads one file for a book to R2 and records it on the book. Returns the updated book, or null
  * when you chose to skip because another book already has this file in the cloud.
+ * Pass `signal` (an AbortController's) to let the caller cancel a file mid-transfer; an aborted
+ * upload rejects with an `AbortError`, leaving the book as it was before the call.
  */
-export const uploadBookFileToCloud = async (bookId, file, { askDuplicate = defaultAskDuplicate } = {}) => {
+export const uploadBookFileToCloud = async (bookId, file, { askDuplicate = defaultAskDuplicate, signal } = {}) => {
   const contentType = file.type || 'application/octet-stream';
   const request = { bookId, fileName: file.name, contentType, fileSize: file.size };
   let presign;
   try {
-    presign = await postJson('/api/admin/books/cloud/presign-upload', request);
+    presign = await postJson('/api/admin/books/cloud/presign-upload', request, { signal });
   } catch (error) {
     if (error.data?.code !== 'DUPLICATE') throw error;
     const choice = await askDuplicate(error.data.duplicate, { fileName: file.name });
     if (choice !== 'keep' && choice !== 'replace') return null;
     request.onDuplicate = choice;
-    presign = await postJson('/api/admin/books/cloud/presign-upload', request);
+    presign = await postJson('/api/admin/books/cloud/presign-upload', request, { signal });
   }
   const put = await fetch(presign.uploadUrl, {
     method: 'PUT',
@@ -52,17 +55,22 @@ export const uploadBookFileToCloud = async (bookId, file, { askDuplicate = defau
       'Content-Type': contentType,
       ...(presign.uploadUrl.startsWith('/') && { 'X-Admin-Origin': window.location.origin })
     },
-    body: file
+    body: file,
+    signal
   });
   if (!put.ok) throw new Error(`Cloudflare refused the upload (${put.status}).`);
-  const confirmed = await postJson('/api/admin/books/cloud/presign-upload', {
-    bookId,
-    fileName: file.name,
-    fileSize: file.size,
-    confirm: true,
-    cloudKey: presign.cloudKey,
-    ...(request.onDuplicate ? { onDuplicate: request.onDuplicate } : {})
-  });
+  const confirmed = await postJson(
+    '/api/admin/books/cloud/presign-upload',
+    {
+      bookId,
+      fileName: file.name,
+      fileSize: file.size,
+      confirm: true,
+      cloudKey: presign.cloudKey,
+      ...(request.onDuplicate ? { onDuplicate: request.onDuplicate } : {})
+    },
+    { signal }
+  );
   return (await saveEmbeddedCoverIfMissing(confirmed.book, file)) || confirmed.book;
 };
 
