@@ -21,6 +21,7 @@ import {
 } from 'react-icons/fi';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import s from './MobileBookshelf.module.css';
+import { lastOpenedBookId, rememberBook } from '@utils/books/lastOpenedBook';
 
 export const views = [
   ['grid', 'Grid', FiGrid],
@@ -28,15 +29,8 @@ export const views = [
   ['shelves', 'Shelves', FiLayers],
   ['table', 'Table', FiTrello]
 ];
-const recentKey = 'sb_books_last_opened';
-
-export function rememberBook(book) {
-  try {
-    localStorage.setItem(recentKey, book.id);
-  } catch {
-    /* Optional on private browsers. */
-  }
-}
+// Kept here too so existing imports of rememberBook from this file still work.
+export { rememberBook };
 
 export default function MobileBookshelf({
   books,
@@ -89,7 +83,7 @@ export default function MobileBookshelf({
   };
   useEffect(() => {
     try {
-      setRecent(localStorage.getItem(recentKey) || '');
+      setRecent(lastOpenedBookId());
     } catch {
       /* Private browsing. */
     }

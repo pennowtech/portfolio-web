@@ -11,18 +11,31 @@ import React, { createContext, useContext, useMemo } from 'react';
 // in chatStore.js instead (plain module state), since those need to be
 // triggered from buttons that render outside this provider's subtree (e.g.
 // a book page's own "Ask AI" button).
-const BookAiContext = createContext({ focusedBook: null, books: [], onSaveMessage: null, getReadingPosition: null });
+//
+// `scope` / `article`: the article editor reuses this same chat for the
+// article it has open -- scope 'article', and `article` = { key, title }, a
+// key per article (or per unsaved draft) so each keeps its own chats.
+const BookAiContext = createContext({
+  focusedBook: null,
+  books: [],
+  onSaveMessage: null,
+  getReadingPosition: null,
+  scope: 'books',
+  article: null
+});
 
 export const BookAiProvider = ({
   focusedBook = null,
   books = [],
   onSaveMessage = null,
   getReadingPosition = null,
+  scope = 'books',
+  article = null,
   children
 }) => {
   const value = useMemo(
-    () => ({ focusedBook, books, onSaveMessage, getReadingPosition }),
-    [focusedBook, books, onSaveMessage, getReadingPosition]
+    () => ({ focusedBook, books, onSaveMessage, getReadingPosition, scope, article }),
+    [focusedBook, books, onSaveMessage, getReadingPosition, scope, article]
   );
   return <BookAiContext.Provider value={value}>{children}</BookAiContext.Provider>;
 };

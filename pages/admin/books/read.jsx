@@ -43,6 +43,7 @@ import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
 import BookAiPanel from '@components/admin/books/ai/BookAiPanel';
 import ReaderAiModelControl, { ReaderProviderMenu } from '@components/admin/books/reader/ReaderAiModelControl';
 import { Elapsed, formatDuration, nowMs } from '@utils/books/useElapsed';
+import { rememberBook } from '@utils/books/lastOpenedBook';
 
 // pdf.js is browser-only and large: load it only when a PDF is opened.
 const PdfReader = dynamic(() => import('@components/admin/books/reader/PdfReader'), {
@@ -119,6 +120,10 @@ const BookReaderPage = () => {
   // library book the reader matched to the file; without this the assistant answered about the
   // whole library (and so about some other book).
   const aiBookId = queryBookId || store.book?.id || cloudSource.bookId || '';
+  // This is now the book you're reading: the dashboard and the phone library feature it.
+  useEffect(() => {
+    if (aiBookId) rememberBook({ id: aiBookId });
+  }, [aiBookId]);
   const [focusedBook, setFocusedBook] = useState(null);
   useEffect(() => {
     if (!aiBookId) {

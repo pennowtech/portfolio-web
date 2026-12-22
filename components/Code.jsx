@@ -2,6 +2,7 @@ import React from 'react';
 import { useTheme } from 'next-themes';
 import SyntaxHighlighter from 'react-syntax-highlighter';
 import { a11yDark, a11yLight } from 'react-syntax-highlighter/dist/cjs/styles/hljs';
+import MermaidDiagram from './MermaidDiagram';
 
 const SyntaxHighlighterComponent =
   typeof SyntaxHighlighter === 'function' ? SyntaxHighlighter : SyntaxHighlighter?.default || SyntaxHighlighter;
@@ -53,6 +54,27 @@ function Code({ node, inline, className, hideCopy = false, ...props }) {
     );
   }
 
+  const highlighted = (
+    <SyntaxHighlighterComponent
+      style={codeTheme}
+      language={language}
+      PreTag='div'
+      className='codeStyle max-w-full overflow-x-auto rounded-xl text-sm font-medium md:text-base'
+      customStyle={{ margin: 0, padding: '1rem', minWidth: 0 }}
+      codeTagProps={{ style: { whiteSpace: 'pre' } }}
+      showLineNumbers
+      wrapLines
+      wrapLongLines={false}
+      useInlineStyles
+      lineProps={lineProps}
+    >
+      {codeString}
+    </SyntaxHighlighterComponent>
+  );
+
+  // Diagrams are drawn as pictures, with their code (and Copy) one click away.
+  if (language === 'mermaid') return <MermaidDiagram code={codeString} dark={isDark} renderCode={() => highlighted} />;
+
   return (
     <div className='relative group'>
       {!hideCopy && (
@@ -64,21 +86,7 @@ function Code({ node, inline, className, hideCopy = false, ...props }) {
           {copied ? '✓ Copied' : 'Copy'}
         </button>
       )}
-      <SyntaxHighlighterComponent
-        style={codeTheme}
-        language={language}
-        PreTag='div'
-        className='codeStyle max-w-full overflow-x-auto rounded-xl text-sm font-medium md:text-base'
-        customStyle={{ margin: 0, padding: '1rem', minWidth: 0 }}
-        codeTagProps={{ style: { whiteSpace: 'pre' } }}
-        showLineNumbers
-        wrapLines
-        wrapLongLines={false}
-        useInlineStyles
-        lineProps={lineProps}
-      >
-        {codeString}
-      </SyntaxHighlighterComponent>
+      {highlighted}
     </div>
   );
 }

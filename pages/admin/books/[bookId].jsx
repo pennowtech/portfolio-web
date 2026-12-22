@@ -1086,9 +1086,10 @@ const BookDetailPage = ({ adminEmail }) => {
                       <FiBookOpen className='size-3.5' /> Currently Reading ({progressPercent}%)
                     </span>
                   )}
-                  {(book.status === 'wishlist' || book.status === 'queued') && (
+                  {['wishlist', 'shelved', 'queued'].includes(book.status) && (
                     <span className='inline-flex items-center gap-1.5 rounded-full bg-slate-100 border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 dark:bg-neutral-800 dark:border-neutral-700 dark:text-neutral-300'>
-                      <FiClock className='size-3.5' /> Queued
+                      <FiClock className='size-3.5' />{' '}
+                      {book.status === 'wishlist' ? 'Wishlist' : book.status === 'shelved' ? 'On shelf' : 'Queued'}
                     </span>
                   )}
                 </div>

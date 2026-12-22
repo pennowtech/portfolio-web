@@ -680,7 +680,7 @@ export const createBook = (bookInput) => {
     title: bookInput.title.trim(),
     author: bookInput.author.trim(),
     shelf: bookInput.shelf || 'technical',
-    status: bookInput.status || (currentPages >= pagesCount ? 'completed' : currentPages > 0 ? 'reading' : 'wishlist'),
+    status: bookInput.status || (currentPages >= pagesCount ? 'completed' : currentPages > 0 ? 'reading' : 'shelved'),
     currentPage: currentPages,
     totalPages: pagesCount,
     pages: pagesCount,
@@ -754,7 +754,7 @@ export const updateBook = (id, updates) => {
   // Auto update status if finished
   if (updatedBook.currentPage >= updatedBook.totalPages && updatedBook.totalPages > 0) {
     updatedBook.status = 'completed';
-  } else if (updatedBook.currentPage > 0 && updatedBook.status === 'wishlist') {
+  } else if (updatedBook.currentPage > 0 && ['wishlist', 'shelved', 'queued'].includes(updatedBook.status)) {
     updatedBook.status = 'reading';
   }
 

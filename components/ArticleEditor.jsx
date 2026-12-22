@@ -37,6 +37,14 @@ import { articleSlashCommands } from './admin/articleSlashCommands';
 import { articleSlug, articleTags } from '@utils/articleDraft';
 import { stripCover } from '@utils/articleHistory';
 import { validateArticle } from '@utils/articleValidation';
+import {
+  applyArticleEdit,
+  describeArticleForModel,
+  splitArticleBlocks,
+  undoArticleEdit
+} from '@utils/admin/articleBlocks';
+import { BookAiProvider } from './admin/books/ai/BookAiContext';
+import { closePanel, openPanelForBook, registerChatBridge, usePanelState } from './admin/books/ai/chatStore';
 import styles from './admin/ArticleStudio.module.css';
 
 const CodeMirror = dynamic(() => import('@uiw/react-codemirror'), {
@@ -50,6 +58,9 @@ const AIConfigModal = dynamic(() => import('./admin/AIConfigModal'));
 const AIRephraseModal = dynamic(() => import('./admin/AIRephraseModal'));
 const AIWriteArticleModal = dynamic(() => import('./admin/AIWriteArticleModal'));
 const FrostedSelectionBubble = dynamic(() => import('./admin/FrostedSelectionBubble'));
+// The same assistant as the bookshelf's, pointed at the open article.
+const AssistantPanel = dynamic(() => import('./admin/books/ai/BookAiPanel'), { ssr: false });
+const ARTICLE_EDIT_TOOLS = ['insert_blocks', 'replace_block', 'delete_block'];
 
 const codeMark = Decoration.mark({ class: styles.codeText });
 
@@ -145,6 +156,62 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
   const [taxonomyRevision, setTaxonomyRevision] = useState(0);
   const disabled = !draft.ready || Boolean(draft.recovery) || submitting;
   const getEditorView = useCallback(() => editorRef.current, []);
+
+  // --- AI chat: the bookshelf assistant, grounded in this article ---------
+  // Each article (or the unsaved new one) keeps its own chats.
+  const chatKey = `article:${articleId || 'new'}`;
+  const chatArticle = useMemo(() => ({ key: chatKey, title: form.title }), [chatKey, form.title]);
+  const { isOpen: chatOpen } = usePanelState();
+  const formRef = useRef(form);
+  useEffect(() => {
+    formRef.current = form;
+  }, [form]);
+  // The chat runs outside React (chatStore.js), so it reaches the editor
+  // through this bridge: the article as it is right now on every send, and
+  // the approved edits applied as normal, undoable editor changes.
+  useEffect(
+    () =>
+      registerChatBridge('article', {
+        endpoint: '/api/admin/article-ai-chat',
+        clientTools: ARTICLE_EDIT_TOOLS,
+        getContext: () => {
+          const view = editorRef.current;
+          const current = formRef.current;
+          const markdown = view ? view.state.doc.toString() : current.markdown;
+          const blocks = splitArticleBlocks(markdown);
+          let selection = '';
+          let selectionBlocks = [];
+          if (view) {
+            const { from, to } = view.state.selection.main;
+            if (to > from) {
+              selection = view.state.sliceDoc(from, to);
+              selectionBlocks = blocks.filter((b) => b.to > from && b.from < to).map((b) => b.id);
+            }
+          }
+          return {
+            payload: {
+              article: {
+                title: current.title || '',
+                description: current.description || '',
+                listing: describeArticleForModel(blocks),
+                selection,
+                selectionBlocks
+              }
+            },
+            snapshot: { blocks }
+          };
+        },
+        applyCall: (call, snapshot) => applyArticleEdit(editorRef.current, call, snapshot?.blocks || []),
+        undo: (change) => undoArticleEdit(editorRef.current, change)
+      }),
+    []
+  );
+  // The panel is shared module state; don't leave it open over another page.
+  useEffect(() => () => closePanel(), []);
+  const toggleChat = () =>
+    chatOpen
+      ? closePanel()
+      : openPanelForBook({ bookId: chatKey, scope: 'article', title: form.title.trim() || 'Untitled article' });
 
   useEffect(() => {
     activeRef.current = true;
@@ -526,6 +593,10 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
               <LuSparkles />
               Rephrase article
             </button>
+            <button type='button' onClick={toggleChat}>
+              <LuSparkles />
+              {chatOpen ? 'Close AI chat' : 'Chat with AI'}
+            </button>
             <button type='button' onClick={() => setAIConfigOpen(true)}>
               <FiSettings />
               AI settings
@@ -570,7 +641,7 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
 
   return (
     <section
-      className={`${styles.studio} ${focusMode ? styles.focus : ''}`}
+      className={`${styles.studio} ${focusMode ? styles.focus : ''} ${chatOpen && !mobile ? styles.withChat : ''}`}
       ref={studioRef}
       data-article-studio
       aria-label='Article Studio'
@@ -714,6 +785,16 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
             <span className={styles.saveStatus} role='status'>
               {submitting ? 'Saving to Notion…' : draft.status}
             </span>
+            <button
+              className={`${styles.button} ${chatOpen ? styles.active : ''}`}
+              type='button'
+              aria-pressed={chatOpen}
+              title='Chat about this article, and let AI write or edit sections and diagrams'
+              onClick={toggleChat}
+            >
+              <LuSparkles />
+              AI chat
+            </button>
             <button
               className={`${styles.button} ${focusMode ? styles.active : ''}`}
               type='button'
@@ -1049,6 +1130,9 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
           onClose={() => setWriteOpen(false)}
         />
       )}
+      <BookAiProvider scope='article' article={chatArticle}>
+        <AssistantPanel hideLauncher />
+      </BookAiProvider>
       {rephraseTarget && (
         <AIRephraseModal
           isOpen

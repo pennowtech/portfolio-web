@@ -19,6 +19,29 @@ export const BOOK_AI_CHANGED_EVENT = 'sbt:book-ai-changed';
 const listeners = new Set();
 const controllers = new Map(); // chatId -> AbortController, in-flight only
 
+// A chat's `scope` says what it's grounded in: 'books' (the default -- the
+// library, or one book) or 'article' (the article open in the editor). A
+// scope other than books registers a bridge from the page that owns it:
+//   endpoint                 the agent-loop route to call
+//   getContext()             -> { payload, snapshot }: extra request fields,
+//                            read fresh on every send, plus what to keep
+//                            for applying this turn's edits later
+//   applyCall(call, snapshot) applies one clientSide tool call in the page and
+//                            returns its tool result
+//   clientTools              names of the tools applyCall handles
+//   undo(change)             reverts one applied change; true when it did
+const bridges = new Map();
+export const registerChatBridge = (scope, bridge) => {
+  bridges.set(scope, bridge);
+  return () => {
+    if (bridges.get(scope) === bridge) bridges.delete(scope);
+  };
+};
+export const getChatBridge = (scope) => bridges.get(scope) || null;
+const scopeOf = (chat) => chat?.scope || 'books';
+const ENDPOINTS = { books: '/api/admin/books/ai-chat' };
+const endpointFor = (chat) => bridges.get(scopeOf(chat))?.endpoint || ENDPOINTS[scopeOf(chat)] || ENDPOINTS.books;
+
 const notify = () => listeners.forEach((fn) => fn());
 
 export const subscribeChats = (fn) => {
@@ -57,13 +80,15 @@ const patchChat = (id, patch) => {
 export const getChats = () => readAll().sort((a, b) => b.updatedAt - a.updatedAt);
 export const getChat = (id) => readAll().find((c) => c.id === id) || null;
 export const getChatsForBook = (bookId) => getChats().filter((c) => c.bookId === bookId);
+export const getChatsInScope = (scope = 'books') => getChats().filter((c) => scopeOf(c) === scope);
 export const isChatBusy = (id) => controllers.has(id);
 
-export const createChat = ({ bookId = null, title = 'New chat' } = {}) => {
+export const createChat = ({ bookId = null, scope = 'books', title = 'New chat' } = {}) => {
   const creds = getActiveProviderCreds(loadAiConfig());
   const chat = {
     id: `chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     title,
+    scope,
     bookId,
     messages: [],
     status: 'idle',
@@ -111,9 +136,11 @@ export const setChatProvider = (chatId, providerId, model) => {
 // Reuses the most recent still-empty chat for this focus (so repeatedly
 // clicking "Ask AI" on the same book doesn't pile up blank chats), else
 // starts a new one.
-export const ensureChat = ({ bookId = null, title = 'New chat' } = {}) => {
-  const reusable = getChats().find((c) => c.bookId === bookId && c.messages.length === 0 && c.status === 'idle');
-  return reusable ? reusable.id : createChat({ bookId, title });
+export const ensureChat = ({ bookId = null, scope = 'books', title = 'New chat' } = {}) => {
+  const reusable = getChatsInScope(scope).find(
+    (c) => c.bookId === bookId && c.messages.length === 0 && c.status === 'idle'
+  );
+  return reusable ? reusable.id : createChat({ bookId, scope, title });
 };
 
 export const deleteChat = (id) => {
@@ -193,7 +220,8 @@ const consumeStream = async (chatId, response) => {
         ]
       }));
       const result = event.result;
-      if (event.applied && result && !result.error && ('before' in result || 'after' in result)) {
+      const isBookChange = scopeOf(getChat(chatId)) === 'books';
+      if (isBookChange && event.applied && result && !result.error && ('before' in result || 'after' in result)) {
         window.dispatchEvent(
           new CustomEvent(BOOK_AI_CHANGED_EVENT, {
             detail: { book: result.after || null, deletedId: result.after ? null : result.before?.id || null }
@@ -251,9 +279,10 @@ const runRequest = async (chatId, payload) => {
   controllers.set(chatId, controller);
   patchChat(chatId, { status: 'running', error: null, retry: null, runStartedAt: Date.now(), errorTookMs: undefined });
   try {
-    const response = await fetch('/api/admin/books/ai-chat', {
+    const response = await fetch(endpointFor(getChat(chatId)), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      mode: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
       signal: controller.signal,
       body: JSON.stringify(payload)
     });
@@ -270,6 +299,56 @@ const runRequest = async (chatId, payload) => {
   } finally {
     controllers.delete(chatId);
   }
+  // Edits the page applies itself can't be applied by the server even when
+  // the chat is set to apply changes straight away, so they come back as
+  // pending calls; apply them here without asking.
+  const after = getChat(chatId);
+  const bridge = bridges.get(scopeOf(after));
+  if (
+    after?.status === 'needs-approval' &&
+    bridge &&
+    (loadAiConfig().permissionMode || 'ask-list') === 'auto' &&
+    after.pendingCalls.every((call) => bridge.clientTools?.includes(call.name))
+  ) {
+    await resolvePendingCalls(
+      chatId,
+      after.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: true }))
+    );
+  }
+};
+
+// The request fields every turn carries for this chat's provider/model.
+const providerPayload = (chat, config) => {
+  const creds = credsForChat(chat, config);
+  return {
+    provider: creds.provider,
+    apiKey: creds.apiKey,
+    baseUrl: creds.baseUrl,
+    model: creds.model,
+    connOpts: {
+      auth: creds.auth,
+      authHeader: creds.authHeader,
+      apiVersion: creds.apiVersion,
+      headers: creds.headers,
+      proxy: creds.proxy,
+      insecure: creds.insecure,
+      ghHost: creds.ghHost,
+      ccBin: creds.ccBin,
+      cxBin: creds.cxBin
+    },
+    permissionMode: config.permissionMode || 'ask-list'
+  };
+};
+
+// Reads the owning page's context (e.g. the article as it is right now) and
+// keeps its snapshot on the chat, so the edits this turn proposes are later
+// applied against exactly what the assistant was shown.
+const scopeContext = (chatId) => {
+  const bridge = bridges.get(scopeOf(getChat(chatId)));
+  if (!bridge?.getContext) return {};
+  const { payload = {}, snapshot = null } = bridge.getContext() || {};
+  patchChat(chatId, { snapshot });
+  return payload;
 };
 
 const assistantAndToolMessagesOnly = (messages) =>
@@ -294,58 +373,37 @@ export const sendMessage = async (chatId, { text, images = [], textFiles = [], r
   }));
 
   const config = loadAiConfig();
-  const creds = credsForChat(chat, config);
   await runRequest(chatId, {
-    bookId: chat.bookId,
-    readingPosition,
+    ...(scopeOf(chat) === 'books' ? { bookId: chat.bookId, readingPosition } : {}),
+    ...scopeContext(chatId),
     messages: assistantAndToolMessagesOnly(nextMessages),
     imageDataUrls: images,
-    provider: creds.provider,
-    apiKey: creds.apiKey,
-    baseUrl: creds.baseUrl,
-    model: creds.model,
-    connOpts: {
-      auth: creds.auth,
-      authHeader: creds.authHeader,
-      apiVersion: creds.apiVersion,
-      headers: creds.headers,
-      proxy: creds.proxy,
-      insecure: creds.insecure,
-      ghHost: creds.ghHost,
-      ccBin: creds.ccBin,
-      cxBin: creds.cxBin
-    },
-    permissionMode: config.permissionMode || 'ask-list'
+    ...providerPayload(chat, config)
   });
 };
 
 // Approves/rejects the chat's current pendingCalls and resumes the loop.
+// Edits the owning page applies itself (an article's) are applied here, in
+// order, before the loop resumes; their results go back with the approval.
 export const resolvePendingCalls = async (chatId, resolutions, { readingPosition = null } = {}) => {
   const chat = getChat(chatId);
   if (!chat) return;
+  const bridge = bridges.get(scopeOf(chat));
+  const resolved = resolutions.map((call) => {
+    if (!call.approved || !bridge?.clientTools?.includes(call.name)) return call;
+    try {
+      return { ...call, result: bridge.applyCall(call, chat.snapshot) };
+    } catch (error) {
+      return { ...call, result: { error: error.message || 'The change could not be applied.' } };
+    }
+  });
   const config = loadAiConfig();
-  const creds = credsForChat(chat, config);
   await runRequest(chatId, {
-    bookId: chat.bookId,
-    readingPosition,
+    ...(scopeOf(chat) === 'books' ? { bookId: chat.bookId, readingPosition } : {}),
+    ...scopeContext(chatId),
     messages: assistantAndToolMessagesOnly(chat.messages),
-    provider: creds.provider,
-    apiKey: creds.apiKey,
-    baseUrl: creds.baseUrl,
-    model: creds.model,
-    connOpts: {
-      auth: creds.auth,
-      authHeader: creds.authHeader,
-      apiVersion: creds.apiVersion,
-      headers: creds.headers,
-      proxy: creds.proxy,
-      insecure: creds.insecure,
-      ghHost: creds.ghHost,
-      ccBin: creds.ccBin,
-      cxBin: creds.cxBin
-    },
-    permissionMode: config.permissionMode || 'ask-list',
-    resolvePendingCalls: resolutions
+    ...providerPayload(chat, config),
+    resolvePendingCalls: resolved
   });
 };
 
@@ -354,7 +412,12 @@ export const resolvePendingCalls = async (chatId, resolutions, { readingPosition
 // it still works once the conversation has moved on. Only update_book is
 // revertible this way; create_book/delete_book changes don't offer Undo in
 // the UI since there is no single-field snapshot to restore.
-export const undoChange = async (change) => {
+export const undoChange = async (change, scope = 'books') => {
+  const bridge = bridges.get(scope);
+  if (bridge?.undo) {
+    if (!bridge.undo(change)) throw new Error('That text has changed since, so it was left as it is.');
+    return null;
+  }
   const { updatePersistedBook } = await import('@utils/books/bookApi');
   if (change.name !== 'update_book' || !change.before) throw new Error('This change cannot be undone automatically.');
   const fields = { ...change.args?.fields };
@@ -368,13 +431,13 @@ export const undoChange = async (change) => {
 
 // --- React hooks -------------------------------------------------------
 
-export const useChats = () => {
-  const [chats, setChats] = useState(() => getChats());
+export const useChats = (scope = 'books') => {
+  const [chats, setChats] = useState(() => getChatsInScope(scope));
   useEffect(() => {
-    const refresh = () => setChats(getChats());
+    const refresh = () => setChats(getChatsInScope(scope));
     refresh();
     return subscribeChats(refresh);
-  }, []);
+  }, [scope]);
   return chats;
 };
 
@@ -390,8 +453,8 @@ export const useChat = (chatId) => {
 
 // Any chat currently running or waiting on an approval -- drives the
 // history button's status dot even when its own chat isn't open.
-export const useHasAttentionNeeded = () => {
-  const chats = useChats();
+export const useHasAttentionNeeded = (scope = 'books') => {
+  const chats = useChats(scope);
   return chats.some((c) => c.status === 'needs-approval')
     ? 'ask'
     : chats.some((c) => c.status === 'running')
@@ -411,8 +474,8 @@ const subscribePanelState = (fn) => {
   return () => panelListeners.delete(fn);
 };
 
-export const openPanelForBook = ({ bookId = null, title = 'Bookshelf chat' } = {}) => {
-  const id = ensureChat({ bookId, title });
+export const openPanelForBook = ({ bookId = null, scope = 'books', title = 'Bookshelf chat' } = {}) => {
+  const id = ensureChat({ bookId, scope, title });
   panelState = { isOpen: true, activeChatId: id };
   notifyPanel();
   return id;

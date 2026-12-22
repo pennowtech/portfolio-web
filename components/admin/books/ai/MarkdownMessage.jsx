@@ -1,78 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { FiCheck, FiCopy } from 'react-icons/fi';
+import { useTheme } from 'next-themes';
+import MermaidDiagram from '@components/MermaidDiagram';
 
-// Diagrams (```mermaid blocks) are rendered with the `mermaid` package,
-// loaded lazily so the admin bundle only pays for it once a chat actually
-// contains a diagram -- the architecture doc's bespoke archDiagram SVG
-// engine is tied to its own class-diagram plugin and isn't needed here.
-let mermaidPromise;
-const loadMermaid = () => {
-  if (!mermaidPromise) {
-    mermaidPromise = import('mermaid').then((mod) => {
-      const mermaid = mod.default;
-      mermaid.initialize({ startOnLoad: false, theme: 'neutral', securityLevel: 'strict' });
-      return mermaid;
-    });
-  }
-  return mermaidPromise;
-};
-
-let mermaidSeq = 0;
-
-const MermaidFigure = ({ code }) => {
-  const containerRef = useRef(null);
-  const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    loadMermaid()
-      .then((mermaid) => mermaid.render(`ai-mmd-${(mermaidSeq += 1)}`, code))
-      .then((result) => {
-        if (!cancelled && result && containerRef.current) containerRef.current.innerHTML = result.svg;
-      })
-      .catch((err) => {
-        if (!cancelled) setError(err?.message || 'Could not render this diagram.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [code]);
-
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className='my-2.5 rounded-xl border border-slate-200 bg-white p-3 font-sans dark:border-slate-700 dark:bg-slate-900'>
-      {error ? (
-        <pre className='whitespace-pre-wrap text-xs text-rose-600 dark:text-rose-300'>{error}</pre>
-      ) : (
-        <div ref={containerRef} className='overflow-x-auto [&_svg]:mx-auto' />
-      )}
-      <div className='mt-2 flex justify-end'>
-        <button
-          type='button'
-          onClick={handleCopy}
-          className='inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
-        >
-          {copied ? (
-            <>
-              <FiCheck className='size-3 text-emerald-500' /> Copied
-            </>
-          ) : (
-            <>
-              <FiCopy className='size-3' /> Copy Mermaid
-            </>
-          )}
-        </button>
-      </div>
-    </div>
-  );
+// Diagrams (```mermaid blocks) are drawn by the shared MermaidDiagram:
+// picture first, with its code and a Copy button one click away.
+const ChatMermaid = ({ code }) => {
+  const { resolvedTheme } = useTheme();
+  return <MermaidDiagram code={code} dark={resolvedTheme === 'dark'} compact />;
 };
 
 export const MarkdownMessage = ({ content }) => (
@@ -83,7 +19,7 @@ export const MarkdownMessage = ({ content }) => (
         code: ({ node, inline, className, children, ...props }) => {
           const lang = /language-(\w+)/.exec(className || '')?.[1];
           const text = String(children).replace(/\n$/, '');
-          if (!inline && lang === 'mermaid') return <MermaidFigure code={text} />;
+          if (!inline && lang === 'mermaid') return <ChatMermaid code={text} />;
           if (inline) {
             return (
               <code

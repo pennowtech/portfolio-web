@@ -29,7 +29,7 @@ const toRow = (book, { partial = false } = {}) => {
   set('title', book.title?.trim());
   set('author', book.author?.trim());
   set('shelf', book.shelf || 'technical');
-  set('status', book.status || 'wishlist');
+  set('status', book.status || 'shelved');
   set('current_page', numberOr(book.currentPage, 0));
   set('total_pages', numberOr(book.totalPages ?? book.pages, 300));
   set('rating', numberOr(book.rating, 0));
@@ -192,7 +192,7 @@ export const findBook = async (id) => {
 export const insertBook = async (book) => {
   const totalPages = Math.max(1, numberOr(book.totalPages ?? book.pages, 300));
   const currentPage = Math.min(totalPages, Math.max(0, numberOr(book.currentPage, 0)));
-  const status = book.status || (currentPage >= totalPages ? 'completed' : currentPage > 0 ? 'reading' : 'wishlist');
+  const status = book.status || (currentPage >= totalPages ? 'completed' : currentPage > 0 ? 'reading' : 'shelved');
   const row = toRow({ ...book, currentPage, totalPages, status });
   const { data, error } = await getIssueboardSupabaseAdmin().from(TABLE).insert(row).select('*').single();
   throwIfError(error);
@@ -206,7 +206,7 @@ export const patchBook = async (id, updates) => {
   const currentPage = Math.min(totalPages, Math.max(0, numberOr(updates.currentPage, existing.currentPage)));
   let status = updates.status || existing.status;
   if (currentPage >= totalPages) status = 'completed';
-  else if (currentPage > 0 && ['wishlist', 'queued'].includes(status)) status = 'reading';
+  else if (currentPage > 0 && ['wishlist', 'shelved', 'queued'].includes(status)) status = 'reading';
   const row = toRow({ ...existing, ...updates, currentPage, totalPages, status });
   delete row.id;
   const { data, error } = await getIssueboardSupabaseAdmin()
@@ -262,7 +262,7 @@ export const importMetadataBooks = async (metadataBooks) => {
       id: match?.id,
       currentPage: match?.currentPage ?? 0,
       shelf: match?.shelf || 'technical',
-      status: match?.status || 'wishlist',
+      status: match?.status || 'shelved',
       rating: match?.rating ?? Number(metadata.ratings?.google?.average || 0),
       notes: match?.notes || '',
       format: match?.format || 'physical',

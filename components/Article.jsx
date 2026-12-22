@@ -43,7 +43,17 @@ const ImageComponent = ({ node, ...props }) => (
   <img {...props} className='h-auto max-w-full rounded-lg' alt={props.alt || ''} loading='lazy' />
 );
 
+// A ```mermaid block is drawn as a figure (see Code.jsx), not code, so it
+// must not sit inside the <pre> code frame.
+const isMermaidPre = (node) =>
+  node?.children?.some(
+    (child) => child.tagName === 'code' && [].concat(child.properties?.className || []).includes('language-mermaid')
+  );
+const PreComponent = ({ node, children, ...props }) =>
+  isMermaidPre(node) ? <>{children}</> : <pre {...props}>{children}</pre>;
+
 export const articleMarkdownComponents = {
+  pre: PreComponent,
   youtube: YTComponent,
   linkedin: LinkedInEmbed,
   twitter: TwitterEmbed,

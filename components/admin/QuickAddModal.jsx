@@ -122,6 +122,7 @@ const EMPTY_EXTRA = {
 
 // Same words the bookshelf uses for these states.
 const READING_STATUS_OPTIONS = [
+  { id: 'shelved', label: 'On shelf' },
   { id: 'queued', label: 'Queued' },
   { id: 'reading', label: 'Reading' },
   { id: 'completed', label: 'Completed' },
@@ -183,7 +184,7 @@ export const QuickAddModal = ({
   const [studioShelf, setStudioShelf] = useState('technical');
   // Real, user-editable collections; BOOK_SHELVES (no "all") is just the fallback before they load.
   const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
-  const [studioStatus, setStudioStatus] = useState('queued');
+  const [studioStatus, setStudioStatus] = useState('shelved');
   const [coverImageDataUrl, setCoverImageDataUrl] = useState('');
   const [coverImageName, setCoverImageName] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -260,7 +261,7 @@ export const QuickAddModal = ({
     setTitleQuery('');
     setIsbnQuery('');
     setStudioShelf('technical');
-    setStudioStatus('queued');
+    setStudioStatus('shelved');
     setCoverImageDataUrl('');
     setCoverImageName('');
     setAutofillMode('');

@@ -8,6 +8,7 @@ const RECENT_MAX = 6;
 
 const BOOK_STATUS = {
   wishlist: 'Wishlist',
+  shelved: 'On shelf',
   queued: 'Queued',
   reading: 'Reading',
   completed: 'Completed',
