@@ -9,7 +9,7 @@ const Logo = ({ position = 'header' }) => {
     <Link
       href='/'
       aria-label='SinghBuildsTech — home'
-      className={`not-prose inline-flex min-w-0 shrink items-center gap-1.5 sm:gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 ${
+      className={`not-prose inline-flex min-h-11 min-w-0 shrink items-center gap-1.5 sm:gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 ${
         isFooter ? 'focus-visible:ring-green-400' : 'focus-visible:ring-green-700 dark:focus-visible:ring-green-400'
       }`}
     >
@@ -23,7 +23,7 @@ const Logo = ({ position = 'header' }) => {
           Singh<span className={isFooter ? 'text-green-400' : 'text-green-700 dark:text-green-400'}>BuildsTech</span>
         </span>
         <span
-          className={`mt-1 hidden whitespace-nowrap font-Monda text-[0.55rem] font-semibold uppercase leading-none tracking-[0.16em] sm:block ${
+          className={`mt-1 hidden whitespace-nowrap font-Monda text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.08em] sm:block ${
             isFooter ? 'text-slate-300' : 'text-slate-500 dark:text-slate-300'
           }`}
         >

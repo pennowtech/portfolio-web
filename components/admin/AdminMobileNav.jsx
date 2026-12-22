@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { useTheme } from 'next-themes';
@@ -27,6 +27,10 @@ const FOCUS_RING =
 
 export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
   const { resolvedTheme, setTheme } = useTheme();
+  // The theme is only known on the client; render a neutral label until mounted to avoid a hydration mismatch.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const isDark = mounted && resolvedTheme === 'dark';
   const [settingsOpen, setSettingsOpen] = useState(false);
   const dialog = useRef(null);
   const router = useRouter();
@@ -107,17 +111,19 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
               <small className='block text-xs text-[#635648] dark:text-[#c9bbaa]'>Open Notion article studio</small>
             </span>
           </Link>
-          <button
-            type='button'
-            className={FOCUS_RING}
-            onClick={(e) => {
-              dismiss(e);
-              onOpenQuickAdd?.('issue');
-            }}
-          >
-            <FiPlus />
-            Quick add issue
-          </button>
+          {onOpenQuickAdd && (
+            <button
+              type='button'
+              className={FOCUS_RING}
+              onClick={(e) => {
+                dismiss(e);
+                onOpenQuickAdd('issue');
+              }}
+            >
+              <FiPlus aria-hidden='true' />
+              Quick add issue
+            </button>
+          )}
 
           <h3 className='pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
             Account and display
@@ -131,18 +137,18 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
             }}
           >
             <FiSettings />
-            AI Configure
+            Settings
           </button>
           <button
             type='button'
             className={FOCUS_RING}
             onClick={(e) => {
               dismiss(e);
-              setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
+              setTheme(isDark ? 'light' : 'dark');
             }}
           >
-            {resolvedTheme === 'dark' ? <FiSun /> : <FiMoon />}
-            {resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}
+            {isDark ? <FiSun /> : <FiMoon />}
+            {isDark ? 'Light mode' : 'Dark mode'}
           </button>
           <Link href='/' onClick={dismiss} className={FOCUS_RING}>
             <FiExternalLink />

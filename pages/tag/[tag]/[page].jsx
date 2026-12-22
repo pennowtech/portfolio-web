@@ -4,29 +4,39 @@ import Pagination from '@components/Pagination';
 import PostsLayout from '../../../components/PostsLayout';
 import { PER_PAGE_BLOGS, RECENT_POSTS_COUNT } from '../../../utils/consts';
 import PostList from '../../../components/PostList';
+import { toListPosts } from '@utils/postIndex';
+import { withDummyArticle } from '@utils/dummyArticle';
 
-export default function TagsPages({ postsToShow, currentTag, tags, totalPosts, recentPosts }) {
+function TagsPages({ postsToShow, currentTag, tags, totalPosts, recentPosts }) {
   const metaInfo = {
     title: `${currentTag} articles | SinghBuildsTech`,
     metaKeywords: `${currentTag}, Software Architecture, Engineering`,
     metaDesc: `Browse SinghBuildsTech articles filed under ${currentTag}.`
   };
 
-  const startIndex = 0; // index page is always zero.
-  const posts = postsToShow?.slice(startIndex, startIndex + PER_PAGE_BLOGS);
+  const posts = postsToShow;
   return (
-    <PostsLayout pageTitle={`Articles on ${currentTag}`} tags={tags} metaInfo={metaInfo} recentPosts={recentPosts}>
+    <PostsLayout
+      pageTitle={`Articles on ${currentTag}`}
+      tags={tags}
+      metaInfo={metaInfo}
+      recentPosts={recentPosts}
+      count={totalPosts}
+    >
       {posts && <PostList posts={posts} />}
       <Pagination totalPosts={totalPosts} postName={`tag/${currentTag}`} />
     </PostsLayout>
   );
 }
 
+TagsPages.ownMain = true;
+export default TagsPages;
+
 export async function getStaticProps({ params }) {
   const currentTag = params.tag;
 
   const posts = await getPublishedBlogPosts();
-  const filteredPosts = posts.filter(
+  const filteredPosts = toListPosts(withDummyArticle(posts)).filter(
     (post) => post && post.tags && post.tags.some((tag) => tag.name.toUpperCase() === currentTag.toUpperCase())
   );
 
@@ -35,6 +45,9 @@ export async function getStaticProps({ params }) {
   const startIndex = (pageNumber - 1) * PER_PAGE_BLOGS;
   const postsToShow = filteredPosts?.slice(startIndex, startIndex + PER_PAGE_BLOGS);
   const totalPosts = filteredPosts.length;
+  if (!(startIndex >= 0) || !postsToShow.length) {
+    return { notFound: true, revalidate: 60 };
+  }
   const tags = await getAllTagsFromPosts(posts);
 
   return {

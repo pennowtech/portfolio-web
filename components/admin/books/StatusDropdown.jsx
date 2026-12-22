@@ -134,7 +134,7 @@ export default function StatusDropdown({ value, options, labels, help = {}, onCh
         aria-labelledby={`${uid}-label ${uid}-value`}
         onClick={() => (open ? closeMenu() : openMenu())}
         onKeyDown={onButtonKeyDown}
-        className={`group flex min-h-11 w-full items-center gap-2.5 rounded-lg border bg-white px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 dark:bg-neutral-900 ${
+        className={`group flex min-h-11 w-full items-center gap-2.5 rounded-lg border bg-[#fcf8ef] px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#191a18] ${
           open
             ? 'border-amber-500 ring-2 ring-amber-500/20'
             : 'border-stone-300 hover:border-stone-400 dark:border-neutral-700 dark:hover:border-neutral-500'

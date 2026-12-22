@@ -11,7 +11,8 @@ const Pagination = ({ totalPosts, postName }) => {
   const router = useRouter();
   const totalPages = Math.ceil(totalPosts / PER_PAGE_BLOGS); // 100/10
 
-  if (!totalPosts || !postName) {
+  // One page needs no pagination: a lone "1" is a control that does nothing.
+  if (!totalPosts || !postName || totalPages <= 1) {
     return null;
   }
 
@@ -20,8 +21,8 @@ const Pagination = ({ totalPosts, postName }) => {
   const paginationLinks = createPaginationLinks(currentPage, totalPages);
 
   // Calculate the disabled states of the next and previous links
-  const showNext = parseInt(currentPage, 10) === parseInt(totalPages, 10);
-  const showPrev = parseInt(currentPage, 10) === 1;
+  const showNext = currentPage >= totalPages;
+  const showPrev = currentPage <= 1;
 
   return (
     <nav aria-label='Article pages' className='my-10 flex flex-wrap items-center justify-center gap-2 md:my-12'>
@@ -34,10 +35,11 @@ const Pagination = ({ totalPosts, postName }) => {
           <Link
             key={`page-${pageNo}`}
             href={paginationLink}
+            aria-current={pageNo === currentPage ? 'page' : undefined}
             className={cx(
-              'flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 px-3 py-2 font-Monda transition hover:border-green-700 hover:text-green-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:border-slate-500 dark:hover:border-green-400 dark:hover:text-green-400',
+              'flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-slate-300 px-3 py-2 font-Monda transition hover:border-green-700 hover:text-green-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:border-graphite-600 dark:hover:border-green-400 dark:hover:text-green-400',
               {
-                'is-active border-green-700 bg-green-700 text-white hover:text-white dark:border-green-600 dark:bg-green-600 dark:hover:text-white':
+                'is-active border-green-800 bg-green-800 text-white hover:text-white dark:border-green-700 dark:bg-green-700 dark:hover:text-white':
                   pageNo === currentPage
               }
             )}

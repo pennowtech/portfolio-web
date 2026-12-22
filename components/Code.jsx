@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import SyntaxHighlighter from 'react-syntax-highlighter';
-import { a11yDark, a11yLight } from 'react-syntax-highlighter/dist/cjs/styles/hljs';
+import { FiCheck, FiCopy } from 'react-icons/fi';
 import MermaidDiagram from './MermaidDiagram';
 
 const SyntaxHighlighterComponent =
@@ -14,80 +14,154 @@ const parseLineRanges = (value = '') =>
     return Array.from({ length: Math.max(0, end - start + 1) }, (_, index) => start + index);
   });
 
-function Code({ node, inline, className, hideCopy = false, ...props }) {
-  const { resolvedTheme } = useTheme();
-  const [copied, setCopied] = React.useState(false);
-  const isDark = resolvedTheme === 'dark';
-  const codeTheme = isDark ? a11yDark : a11yLight;
-  const lineHighlight = isDark ? '#14532d66' : '#dcfce7cc';
+const LANGUAGE_NAMES = {
+  js: 'JavaScript',
+  javascript: 'JavaScript',
+  jsx: 'JSX',
+  ts: 'TypeScript',
+  typescript: 'TypeScript',
+  tsx: 'TSX',
+  py: 'Python',
+  python: 'Python',
+  sh: 'Shell',
+  bash: 'Shell',
+  shell: 'Shell',
+  zsh: 'Shell',
+  yml: 'YAML',
+  yaml: 'YAML',
+  json: 'JSON',
+  cpp: 'C++',
+  c: 'C',
+  rs: 'Rust',
+  rust: 'Rust',
+  go: 'Go',
+  sql: 'SQL',
+  html: 'HTML',
+  css: 'CSS',
+  text: 'Text',
+  plaintext: 'Text',
+  dockerfile: 'Dockerfile',
+  java: 'Java',
+  kotlin: 'Kotlin',
+  csharp: 'C#',
+  cs: 'C#',
+  qml: 'QML',
+  powershell: 'PowerShell',
+  ps1: 'PowerShell'
+};
 
-  const language = /language-(\w+)/.exec(className || '')?.[1];
+// A fenced code block: a bar with the language and a Copy button, then the
+// code in its own horizontal scroller. Colours come from CSS classes
+// (styles/globals.css, .code-block), so light and dark themes switch without
+// a re-render -- picking the theme in JavaScript rendered the light theme on
+// the server and the dark one in the browser, which left code blocks white in
+// dark mode and raised a hydration error.
+function CodeBlock({ language, codeString, highlightedLines, hideCopy }) {
+  const scrollRef = useRef(null);
+  const [copied, setCopied] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const lineCount = codeString.split('\n').length;
+
+  useEffect(() => {
+    const element = scrollRef.current;
+    if (!element) return undefined;
+    const measure = () => setOverflowing(element.scrollWidth - element.clientWidth > 4);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [codeString]);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(codeString);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard blocked: the button just doesn't confirm.
+    }
+  };
+
+  const label = LANGUAGE_NAMES[language] || language;
+
+  return (
+    <figure className='code-block not-prose'>
+      <figcaption className='code-block__bar'>
+        <span className='code-block__lang'>{label}</span>
+        {!hideCopy && (
+          <button type='button' onClick={handleCopy} className='code-block__copy'>
+            {copied ? <FiCheck aria-hidden='true' /> : <FiCopy aria-hidden='true' />}
+            <span aria-live='polite'>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        )}
+      </figcaption>
+      <div className='code-block__body'>
+        <div
+          ref={scrollRef}
+          className='code-block__scroll'
+          tabIndex={overflowing ? 0 : undefined}
+          role={overflowing ? 'region' : undefined}
+          aria-label={overflowing ? `${label} code, scrolls sideways` : undefined}
+        >
+          <SyntaxHighlighterComponent
+            language={language === 'text' ? 'plaintext' : language}
+            useInlineStyles={false}
+            PreTag='div'
+            className='code-block__code'
+            codeTagProps={{ className: 'code-block__text' }}
+            showLineNumbers={lineCount >= 3}
+            wrapLines
+            wrapLongLines={false}
+            lineProps={(lineNumber) => ({
+              className: highlightedLines.includes(lineNumber) ? 'code-line code-line--highlight' : 'code-line'
+            })}
+          >
+            {codeString}
+          </SyntaxHighlighterComponent>
+        </div>
+        {overflowing && <span className='code-block__fade' aria-hidden='true' />}
+      </div>
+    </figure>
+  );
+}
+
+function Code({ node, inline, block = false, className, hideCopy = false, ...props }) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
+
+  const fenceLanguage = /language-([\w+#-]+)/.exec(className || '')?.[1];
+  // react-markdown no longer says whether code is inline; a fenced block
+  // either has a language or is marked `block` by Article.jsx's <pre>.
+  const language = fenceLanguage || (block ? 'text' : '');
   const metadata = node?.data?.meta?.replace(/\s/g, '') ?? '';
   const lineRange = /{([\d,-]+)}/.exec(metadata)?.[1] ?? '';
   const highlightedLines = parseLineRanges(lineRange);
   const codeString = String(props.children).replace(/\n$/, '');
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(codeString);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const lineProps = (lineNumber) => ({
-    style: highlightedLines.includes(lineNumber)
-      ? {
-          display: 'block',
-          marginLeft: '-0.75rem',
-          paddingLeft: '0.5rem',
-          backgroundColor: lineHighlight,
-          borderLeft: '4px solid #15803d'
-        }
-      : { display: 'block' }
-  });
-
-  if (!language) {
+  if (!language || inline) {
     return (
       <code
-        className={`${className || ''} rounded bg-slate-100 px-1.5 py-0.5 text-slate-800 dark:bg-slate-800 dark:text-slate-100`}
+        className={`${className || ''} inline-code rounded bg-slate-100 px-1.5 py-0.5 text-slate-800 dark:bg-slate-800 dark:text-slate-100`}
         {...props}
       />
     );
   }
 
-  const highlighted = (
-    <SyntaxHighlighterComponent
-      style={codeTheme}
-      language={language}
-      PreTag='div'
-      className='codeStyle max-w-full overflow-x-auto rounded-xl text-sm font-medium md:text-base'
-      customStyle={{ margin: 0, padding: '1rem', minWidth: 0 }}
-      codeTagProps={{ style: { whiteSpace: 'pre' } }}
-      showLineNumbers
-      wrapLines
-      wrapLongLines={false}
-      useInlineStyles
-      lineProps={lineProps}
-    >
-      {codeString}
-    </SyntaxHighlighterComponent>
-  );
-
   // Diagrams are drawn as pictures, with their code (and Copy) one click away.
-  if (language === 'mermaid') return <MermaidDiagram code={codeString} dark={isDark} renderCode={() => highlighted} />;
+  if (language === 'mermaid') {
+    return (
+      <MermaidDiagram
+        code={codeString}
+        dark={isDark}
+        renderCode={() => (
+          <CodeBlock language='mermaid' codeString={codeString} highlightedLines={highlightedLines} hideCopy />
+        )}
+      />
+    );
+  }
 
   return (
-    <div className='relative group'>
-      {!hideCopy && (
-        <button
-          type='button'
-          onClick={handleCopy}
-          className='absolute right-2 top-2 z-10 rounded-lg border border-slate-300 bg-slate-800/80 px-2.5 py-1 text-xs font-semibold text-slate-200 backdrop-blur-sm transition duration-200 hover:bg-slate-700 hover:text-white dark:border-slate-700 opacity-90 group-hover:opacity-100'
-        >
-          {copied ? '✓ Copied' : 'Copy'}
-        </button>
-      )}
-      {highlighted}
-    </div>
+    <CodeBlock language={language} codeString={codeString} highlightedLines={highlightedLines} hideCopy={hideCopy} />
   );
 }
 

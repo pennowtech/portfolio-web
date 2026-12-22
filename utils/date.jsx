@@ -3,20 +3,7 @@
  */
 
 function getMonthStringFromInt(int) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   return months[int];
 }
@@ -37,9 +24,7 @@ function addLeadingZero(num) {
 export function DateForDateTime(dateString) {
   const timestamp = Date.parse(dateString);
   const date = new Date(timestamp);
-  return `${date.getFullYear()}-${addLeadingZero(
-    date.getMonth() + 1,
-  )}-${date.getDate()}`;
+  return `${date.getFullYear()}-${addLeadingZero(date.getMonth() + 1)}-${addLeadingZero(date.getDate())}`;
 }
 
 /*
@@ -49,7 +34,6 @@ export function DateForDateTime(dateString) {
 export function DateForDisplay(dateString) {
   const timestamp = Date.parse(dateString);
   const date = new Date(timestamp);
-  return `${getMonthStringFromInt(
-    date.getMonth(),
-  )}, ${date.getFullYear()}`;
+  if (Number.isNaN(timestamp)) return dateString || '';
+  return `${date.getDate()} ${getMonthStringFromInt(date.getMonth())} ${date.getFullYear()}`;
 }

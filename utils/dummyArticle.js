@@ -7,7 +7,7 @@ export const DUMMY_ARTICLE = {
   title: 'Designing resilient software systems',
   description:
     'A practical, conversational guide to timeouts, retries, idempotency, backpressure, graceful degradation, observability, and recovery.',
-  thumbnailUrl: 'top-back-4.jpg',
+  thumbnailUrl: 'top-back-4.webp',
   date: 'July 25, 2026',
   author: 'Sukhdeep Singh',
   categories: { name: 'Architecture', color: 'green' },
@@ -18,3 +18,11 @@ export const DUMMY_ARTICLE = {
   readingTime: { minutes: 10 },
   infoPrevNextPost: {}
 };
+
+// The fixture used to be prepended to every list, so it sat first (and became
+// the featured post) whatever its date. Merge it in by date instead, newest first.
+export const withDummyArticle = (posts = []) =>
+  [{ ...DUMMY_ARTICLE, thumbnailUrl: `/${DUMMY_ARTICLE.thumbnailUrl}` }, ...posts]
+    .map((post, index) => ({ post, index, time: Date.parse(post.date) || 0 }))
+    .sort((a, b) => b.time - a.time || a.index - b.index)
+    .map(({ post }) => post);

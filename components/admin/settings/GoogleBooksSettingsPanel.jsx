@@ -1,78 +1,100 @@
-import React, { useEffect, useState } from 'react';
-import { FiCheck, FiEye, FiEyeOff, FiKey } from 'react-icons/fi';
-import { loadBookSettings, saveBookSettings, DEFAULT_BOOK_SETTINGS } from '@utils/books/bookSettingsStore';
+import React, { useState } from 'react';
+import { FiExternalLink, FiKey, FiRefreshCw, FiZap } from 'react-icons/fi';
+import { Field, HINT_CLASS, LINK_CLASS, SECONDARY_BUTTON, SecretInput, StatusNote } from './settingsUi';
 
-// The Google Books lookup key form, shared by the standalone
-// BookShelfSettingsModal and as a tab of the common SettingsModal.
-export const GoogleBooksSettingsPanel = ({ onSaved }) => {
-  const [settings, setSettings] = useState(DEFAULT_BOOK_SETTINGS);
-  const [showKey, setShowKey] = useState(false);
-  const [savedFlash, setSavedFlash] = useState(false);
+const GOOGLE_BOOKS_API = 'https://www.googleapis.com/books/v1/volumes';
+const CONSOLE_URL = 'https://console.cloud.google.com/apis/library/books.googleapis.com';
 
-  useEffect(() => {
-    setSettings(loadBookSettings());
-  }, []);
+// One real lookup with the key, the same request AI Autofill makes.
+const testGoogleBooksKey = async (key) => {
+  try {
+    const response = await fetch(
+      `${GOOGLE_BOOKS_API}?q=isbn:9780140449136&maxResults=1&key=${encodeURIComponent(key)}`
+    );
+    if (response.ok) return { tone: 'ok', text: 'The key works. Lookups now use your own quota.' };
+    if (response.status === 400 || response.status === 403) {
+      return {
+        tone: 'bad',
+        text: 'Google rejected this key. Check that it is copied in full and that the Books API is enabled for it.'
+      };
+    }
+    if (response.status === 429) {
+      return { tone: 'bad', text: 'This key has used up its quota for today. It will work again tomorrow.' };
+    }
+    return { tone: 'bad', text: `Google answered with an error (${response.status}). Try again in a minute.` };
+  } catch {
+    return { tone: 'bad', text: 'Could not reach Google. Check your connection and try again.' };
+  }
+};
 
-  const handleSave = () => {
-    saveBookSettings(settings);
-    onSaved?.(settings);
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 2000);
+// The Google Books lookup key. Controlled by SettingsModal, which owns the
+// settings and saves them automatically.
+export const GoogleBooksSettingsPanel = ({ settings, update }) => {
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState(null);
+  const key = settings.googleBooksApiKey || '';
+  const trimmed = key.trim();
+  const looksOdd = trimmed.length > 0 && !trimmed.startsWith('AIza');
+
+  const runTest = async () => {
+    if (!trimmed || testing) return;
+    setTesting(true);
+    setResult(null);
+    setResult(await testGoogleBooksKey(trimmed));
+    setTesting(false);
   };
 
   return (
-    <div className='flex min-h-0 flex-1 flex-col'>
-      <div className='min-h-0 flex-1 overflow-y-auto p-4 space-y-3 text-xs'>
-        <div>
-          <label className='block font-semibold text-slate-700 dark:text-slate-200 mb-1'>Google Books API Key</label>
-          <div className='relative'>
-            <input
-              type={showKey ? 'text' : 'password'}
-              value={settings.googleBooksApiKey}
-              onChange={(e) => setSettings((p) => ({ ...p, googleBooksApiKey: e.target.value }))}
-              placeholder='Optional -- raises the free lookup quota'
-              className='w-full rounded-lg border border-slate-200 bg-white pl-8 pr-8 py-1.5 text-xs text-slate-900 outline-none transition focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950 dark:text-white'
-            />
-            <FiKey className='absolute left-2.5 top-2 size-3.5 text-slate-400' />
-            <button
-              type='button'
-              onClick={() => setShowKey((v) => !v)}
-              className='absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200'
-            >
-              {showKey ? <FiEyeOff className='size-3.5' /> : <FiEye className='size-3.5' />}
-            </button>
-          </div>
-          <p className='mt-1.5 text-[11px] text-slate-400'>
-            AI Autofill and metadata import use Google Books&apos; free API to look up books by title, author, or ISBN.
-            Anonymous requests share a low daily quota; adding a free key from the{' '}
-            <a
-              href='https://console.cloud.google.com/apis/library/books.googleapis.com'
-              target='_blank'
-              rel='noreferrer'
-              className='underline hover:text-amber-600 dark:hover:text-amber-400'
-            >
+    <div className='space-y-4'>
+      <Field
+        label='Google Books API key (optional)'
+        hint={
+          <>
+            AI Autofill and metadata import look books up by title, author or ISBN through Google Books. Without a key,
+            every visitor shares a small daily quota. A free key from the{' '}
+            <a href={CONSOLE_URL} target='_blank' rel='noreferrer' className={LINK_CLASS}>
               Google Cloud Console
+              <FiExternalLink className='ml-1 inline size-3.5 -translate-y-px' aria-label='(opens in a new tab)' />
             </a>{' '}
-            raises that quota substantially. Stored only in this browser, sent with each lookup request.
-          </p>
-        </div>
+            raises it a lot. The key stays in this browser and is sent only with lookups.
+          </>
+        }
+      >
+        {({ id, describedBy }) => (
+          <SecretInput
+            id={id}
+            describedBy={describedBy}
+            value={key}
+            onChange={(v) => {
+              setResult(null);
+              update((p) => ({ ...p, googleBooksApiKey: v }));
+            }}
+            onEnter={runTest}
+            placeholder='AIza…'
+            icon={FiKey}
+          />
+        )}
+      </Field>
+
+      {looksOdd && (
+        <p className={`${HINT_CLASS} mt-0`}>
+          Google API keys usually start with “AIza”. Check that you copied all of it.
+        </p>
+      )}
+
+      <div className='flex flex-wrap items-center gap-3'>
+        <button type='button' onClick={runTest} disabled={!trimmed || testing} className={SECONDARY_BUTTON}>
+          {testing ? (
+            <FiRefreshCw className='size-4 animate-spin' aria-hidden='true' />
+          ) : (
+            <FiZap className='size-4' aria-hidden='true' />
+          )}
+          {testing ? 'Testing…' : 'Test key'}
+        </button>
+        {!trimmed && <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>Enter a key to test it.</span>}
       </div>
 
-      <div className='flex items-center justify-end border-t border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-slate-950/40'>
-        <button
-          type='button'
-          onClick={handleSave}
-          className='inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-4 py-1.5 text-xs font-semibold text-white shadow-xs transition hover:bg-amber-500'
-        >
-          {savedFlash ? (
-            <>
-              <FiCheck className='size-3.5' /> Saved
-            </>
-          ) : (
-            'Save Settings'
-          )}
-        </button>
-      </div>
+      {result && <StatusNote tone={result.tone}>{result.text}</StatusNote>}
     </div>
   );
 };

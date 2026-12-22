@@ -25,10 +25,8 @@ import {
   FiFeather,
   FiBriefcase,
   FiClock,
-  FiPieChart,
   FiHardDrive,
   FiSmartphone,
-  FiUsers,
   FiTag,
   FiChevronLeft,
   FiChevronRight,
@@ -40,10 +38,7 @@ import {
   FiBook,
   FiAlertTriangle,
   FiTablet,
-  FiSave,
-  FiCheckCircle,
   FiAward,
-  FiTrendingUp,
   FiImage,
   FiMaximize2,
   FiHeadphones,
@@ -158,8 +153,10 @@ const InlineText = ({
       commit();
     }
     if (e.key === 'Escape') {
+      e.preventDefault();
       e.stopPropagation();
-      commit();
+      setDraft(value || '');
+      setEditing(false);
     }
   };
 
@@ -530,7 +527,6 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
   const [draftQuote, setDraftQuote] = useState('');
   const [addingNew, setAddingNew] = useState(false);
   const [newQuoteDraft, setNewQuoteDraft] = useState('');
-  const [hoveredIdx, setHoveredIdx] = useState(null);
 
   const commitEdit = async (idx) => {
     if (draftQuote.trim() === '') {
@@ -560,6 +556,7 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
           <div key={idx} className='rounded-xl border border-amber-500/50 bg-white dark:bg-neutral-900 p-3'>
             <textarea
               autoFocus
+              aria-label='Edit quote'
               rows={3}
               value={draftQuote}
               onChange={(e) => setDraftQuote(e.target.value)}
@@ -569,20 +566,22 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
                   setEditingIdx(null);
                 }
               }}
-              className='w-full bg-transparent font-serif text-sm italic text-slate-700 dark:text-neutral-200 leading-relaxed focus:outline-none resize-none'
+              className='w-full rounded bg-transparent font-serif text-sm italic text-[#302821] dark:text-[#faf3e6] leading-relaxed focus-visible:outline-2 focus-visible:outline-[#d38b30] resize-none'
             />
             <div className='mt-2 flex justify-end gap-2'>
               <button
                 type='button'
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => removeQuote(idx)}
-                className='text-xs text-rose-400 hover:text-rose-300'
+                className='text-xs font-semibold text-rose-700 hover:underline dark:text-rose-300'
               >
                 Remove
               </button>
               <button
                 type='button'
-                onMouseDown={() => commitEdit(idx)}
-                className='text-xs text-amber-700 hover:text-amber-300'
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => commitEdit(idx)}
+                className='text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6]'
               >
                 Save
               </button>
@@ -591,43 +590,43 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
         ) : (
           <div
             key={idx}
-            role='button'
-            tabIndex={0}
-            className='group relative cursor-pointer rounded-xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-950/80 p-4 transition-all hover:border-amber-500/40 hover:bg-slate-50 dark:hover:border-amber-500/40 dark:hover:bg-neutral-950'
-            onClick={() => {
-              setDraftQuote(quote);
-              setEditingIdx(idx);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
+            className='group relative rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#191a18] p-4 transition-all hover:border-[#d38b30]/60'
+          >
+            <button
+              type='button'
+              className='w-full text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] rounded'
+              onClick={() => {
                 setDraftQuote(quote);
                 setEditingIdx(idx);
-              }
-            }}
-          >
-            <p className='font-serif text-sm sm:text-base italic text-slate-700 dark:text-neutral-200 leading-relaxed'>
-              &ldquo;{quote}&rdquo;
-            </p>
-            <div className='mt-2 flex items-center justify-between text-xs text-slate-500 dark:text-neutral-500'>
-              <span className='text-[11px] font-medium text-amber-700 dark:text-amber-400/80'>
+              }}
+            >
+              <p className='font-serif text-sm sm:text-base italic text-[#302821] dark:text-[#faf3e6] leading-relaxed'>
+                &ldquo;{quote}&rdquo;
+              </p>
+            </button>
+            <div className='mt-2 flex items-center justify-between text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              <span className='text-[11px] font-medium text-[#8d422b] dark:text-[#f2b799]'>
                 {author ? <>&mdash; {author}</> : ''}
               </span>
               <div className='flex items-center gap-3'>
-                <span className='inline-flex items-center gap-1 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 text-slate-500 dark:text-neutral-400'>
-                  <FiEdit2 className='size-3' /> Edit
-                </span>
+                <button
+                  type='button'
+                  onClick={() => {
+                    setDraftQuote(quote);
+                    setEditingIdx(idx);
+                  }}
+                  className='inline-flex min-h-8 items-center gap-1 px-1.5 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 text-[#635648] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] rounded dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
+                >
+                  <FiEdit2 className='size-3' aria-hidden='true' /> Edit
+                </button>
                 {typeof onCopy === 'function' && (
                   <button
                     type='button'
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onCopy(quote, idx);
-                    }}
-                    className='inline-flex min-h-8 items-center gap-1 px-1.5 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:text-amber-700 dark:hover:text-amber-400'
+                    onClick={() => onCopy(quote, idx)}
+                    className='inline-flex min-h-8 items-center gap-1 px-1.5 text-[11px] opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] rounded dark:hover:text-[#88dbb6]'
                     aria-label='Copy quote'
                   >
-                    <FiCopy className='size-3' />
+                    <FiCopy className='size-3' aria-hidden='true' />
                     {copiedQuote === idx ? 'Copied!' : 'Copy'}
                   </button>
                 )}
@@ -637,9 +636,10 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
         )
       )}
       {addingNew ? (
-        <div className='rounded-xl border border-amber-500/50 bg-white dark:bg-neutral-900 p-3'>
+        <div className='rounded-xl border border-[#d38b30]/60 bg-[#fcf8ef] dark:bg-[#191a18] p-3'>
           <textarea
             autoFocus
+            aria-label='New quote'
             rows={3}
             value={newQuoteDraft}
             onChange={(e) => setNewQuoteDraft(e.target.value)}
@@ -651,44 +651,21 @@ const InlineQuoteList = ({ quotes = [], onSave, author, copiedQuote, onCopy }) =
               }
             }}
             placeholder='Type a notable quote...'
-            className='w-full bg-transparent font-serif text-sm italic text-slate-700 dark:text-neutral-200 placeholder:text-slate-400 dark:placeholder:text-neutral-500 leading-relaxed focus:outline-none resize-none'
+            className='w-full rounded bg-transparent font-serif text-sm italic text-[#302821] dark:text-[#faf3e6] placeholder:text-[#635648]/75 dark:placeholder:text-[#c9bbaa]/75 leading-relaxed focus-visible:outline-2 focus-visible:outline-[#d38b30] resize-none'
           />
         </div>
       ) : (
         <button
           type='button'
           onClick={() => setAddingNew(true)}
-          className='inline-flex items-center gap-1.5 rounded-xl border border-dashed border-slate-300 px-3 py-2 text-xs text-slate-500 hover:border-amber-500/50 hover:text-amber-700 dark:border-slate-600 dark:text-slate-400 dark:hover:border-amber-500/50 dark:hover:text-amber-400 transition-colors'
+          className='inline-flex items-center gap-1.5 rounded-xl border border-dashed border-[#dfd7c8] px-3 py-2 text-xs text-[#635648] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#c9bbaa] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] transition-colors'
         >
-          <FiPlus className='size-3' /> Add Quote
+          <FiPlus className='size-3' aria-hidden='true' /> Add Quote
         </button>
       )}
     </div>
   );
 };
-
-// ─── Audience card (needs own hover/focus state) ────────────────────────────
-const AudienceCard = ({ audience, idx, onSave, onRemove }) => (
-  <div className='group flex items-start gap-2.5 rounded-xl bg-slate-50 border border-slate-200 dark:bg-neutral-950/60 dark:border-neutral-800/70 p-3 text-xs text-slate-700 dark:text-neutral-300 hover:border-stone-500/30 dark:hover:border-stone-500/30 transition-colors'>
-    <div className='mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-stone-500/10 text-stone-700 dark:text-stone-400 font-bold'>
-      ✓
-    </div>
-    <InlineText
-      value={audience}
-      onSave={onSave}
-      className='leading-tight flex-1'
-      placeholder='Audience description...'
-    />
-    <button
-      type='button'
-      onClick={onRemove}
-      aria-label={`Remove ${audience || 'audience item'}`}
-      className='flex items-center justify-center size-7 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/30 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 transition-opacity shrink-0'
-    >
-      <FiX className='size-3.5' />
-    </button>
-  </div>
-);
 
 // ─── Similar book card (needs own hover/focus state) ────────────────────────
 const SimilarBookCard = ({ title, idx, onSave, onRemove }) => (
@@ -1279,7 +1256,11 @@ const BooksPage = ({ adminEmail }) => {
       if (e.key === '/') {
         e.preventDefault();
         if (mobile) document.getElementById('library-search-trigger')?.click();
-        else openAdminSearch({ query: 'b: ' });
+        else {
+          const input = document.getElementById('desktop-library-search');
+          if (input) input.focus();
+          else openAdminSearch({ query: 'b: ' });
+        }
       } else if (e.key === 'n') {
         e.preventDefault();
         if (mobile) document.getElementById('library-add-trigger')?.click();
@@ -1365,12 +1346,13 @@ const BooksPage = ({ adminEmail }) => {
     if (id === 'reading' || id === 'completed' || id === 'wishlist') return book.status === id;
     return id === 'all' || book.shelf === id;
   };
-  const term = mobile ? search.trim().toLowerCase() : '';
+  const isPaperBook = (book) => formatInfo(book.format).Icon === FiBook && !book.fileFormat;
+  const term = search.trim().toLowerCase();
   const filteredBooks = books.filter(
     (book) =>
       matchesShelf(book, activeShelf) &&
       matchesShelf(book, status) &&
-      (formatFilter === 'all' || book.fileFormat === formatFilter) &&
+      (formatFilter === 'all' || (formatFilter === 'paper' ? isPaperBook(book) : book.fileFormat === formatFilter)) &&
       (!term ||
         [book.title, book.author, book.genre].some((text) =>
           String(text || '')
@@ -1379,8 +1361,9 @@ const BooksPage = ({ adminEmail }) => {
         ))
   );
   const statusFilter = status !== 'all';
-  // File types actually present in the library, for the format filter (e.g. only PDF and EPUB).
+  // File types actually present in the library, plus Paper books when present.
   const availableFormats = [...new Set(books.map((b) => b.fileFormat).filter(Boolean))].sort();
+  const hasPaperBooks = books.some(isPaperBook);
 
   // Telemetry Metrics
   const totalBooksCount = books.length;
@@ -1409,7 +1392,8 @@ const BooksPage = ({ adminEmail }) => {
 
   // Same rule as the cards' format label, so the tile and the cards always agree.
   const ebookCount = books.filter((b) => formatInfo(b.format).Icon === FiTablet).length;
-  const physicalCount = totalBooksCount - ebookCount;
+  const audiobookCount = books.filter((b) => formatInfo(b.format).Icon === FiHeadphones).length;
+  const physicalCount = Math.max(0, totalBooksCount - ebookCount - audiobookCount);
   const physicalPercent = totalBooksCount > 0 ? Math.round((physicalCount / totalBooksCount) * 100) : 0;
   const ebookPercent = totalBooksCount > 0 ? 100 - physicalPercent : 0;
 
@@ -2352,10 +2336,10 @@ const BooksPage = ({ adminEmail }) => {
                     <button
                       type='button'
                       onClick={() => router.push('/admin/books/study')}
-                      className='inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-900/50 transition'
+                      className='inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3.5 text-xs font-bold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] transition'
                       title='Open AI Study Studio to learn from PDFs, EPUBs, or pictures and author Study Books'
                     >
-                      <LuSparkles className='size-4' /> Study Studio
+                      <LuSparkles className='size-4 text-[#d38b30]' aria-hidden='true' /> Study Studio
                     </button>
                     <button
                       type='button'
@@ -2365,10 +2349,10 @@ const BooksPage = ({ adminEmail }) => {
                       }}
                       title='Add a book (N)'
                       aria-keyshortcuts='n'
-                      className='inline-flex flex-1 min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-4 text-xs font-bold text-black shadow-sm hover:bg-amber-400 transition active:scale-95 sm:flex-none'
+                      className='inline-flex flex-1 min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#145b43] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#104a36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition active:scale-95 sm:flex-none dark:bg-[#88dbb6] dark:text-[#191a18]'
                     >
-                      <FiPlus className='size-4' /> Add Book
-                      <kbd className='ml-1 hidden rounded border border-black/20 px-1 font-sans text-[11px] font-semibold leading-4 pointer-fine:inline'>
+                      <FiPlus className='size-4' aria-hidden='true' /> Add Book
+                      <kbd className='ml-1 hidden rounded border border-white/30 px-1 font-sans text-[11px] font-semibold leading-4 pointer-fine:inline dark:border-[#191a18]/30'>
                         N
                       </kbd>
                     </button>
@@ -2378,184 +2362,229 @@ const BooksPage = ({ adminEmail }) => {
                 {stats}
               </div>
 
-              {/* Toolbar: Shelf Filters, Search, View Mode Toggle */}
+              {/* Toolbar: Inline Search, Shelf Filters, View Mode Toggle */}
               {!loadFailed && (
-                <div className='flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3'>
-                  <label className='flex items-center gap-2 text-sm'>
-                    Status
-                    <select
-                      className='rounded-lg border border-stone-300 bg-white p-2 dark:bg-stone-900'
-                      value={status}
-                      onChange={(e) => changeStatus(e.target.value)}
-                    >
-                      <option value='all'>All books</option>
-                      {statusShelves.map((group) => (
-                        <option key={group.id} value={group.id}>
-                          {group.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {availableFormats.length > 1 && (
-                    <label className='flex items-center gap-2 text-sm'>
-                      Format
-                      <select
-                        className='rounded-lg border border-stone-300 bg-white p-2 dark:bg-stone-900'
-                        value={formatFilter}
-                        onChange={(e) => setFormatFilter(e.target.value)}
+                <div className='flex flex-col md:flex-row flex-wrap items-stretch md:items-center justify-between gap-3'>
+                  <div className='relative flex-1 min-w-[200px] max-w-sm'>
+                    <input
+                      id='desktop-library-search'
+                      type='search'
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder='Search title, author, or genre… (/)'
+                      aria-label='Search library by title, author, or genre'
+                      className='min-h-10 w-full rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 pr-8 text-xs font-medium text-[#302821] placeholder:text-[#635648]/75 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75'
+                    />
+                    {search && (
+                      <button
+                        type='button'
+                        aria-label='Clear search'
+                        onClick={() => setSearch('')}
+                        className='absolute right-1.5 top-1/2 -translate-y-1/2 grid size-7 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
                       >
-                        <option value='all'>All formats</option>
-                        {availableFormats.map((format) => (
-                          <option key={format} value={format}>
-                            {format}
+                        <FiX className='size-3.5' aria-hidden='true' />
+                      </button>
+                    )}
+                  </div>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <label className='flex items-center gap-2 text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>
+                      Status
+                      <select
+                        className='min-h-10 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                        value={status}
+                        onChange={(e) => changeStatus(e.target.value)}
+                      >
+                        <option value='all'>All books</option>
+                        {statusShelves.map((group) => (
+                          <option key={group.id} value={group.id}>
+                            {group.label}
                           </option>
                         ))}
                       </select>
                     </label>
-                  )}
-                  {/* Shelf Filter Dropdown */}
-                  {(() => {
-                    const shelfFilterOptions = [{ id: 'all', label: 'All Shelves' }, ...collections];
-                    const getShelfCount = (id) =>
-                      books.filter((book) => matchesShelf(book, id) && matchesShelf(book, status)).length;
-                    const currentShelfObj =
-                      shelfFilterOptions.find((s) => s.id === activeShelf) || shelfFilterOptions[0];
-                    const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
-                    const CurrentIcon = currentShelfDef?.icon || FiLayers;
-                    const currentCount = getShelfCount(currentShelfObj.id);
-
-                    return (
-                      <div ref={shelfMenuRef} className='relative'>
-                        <button
-                          type='button'
-                          onClick={() => setShelfMenuOpen((open) => !open)}
-                          aria-haspopup='listbox'
-                          aria-expanded={shelfMenuOpen}
-                          aria-label='Filter by shelf'
-                          className='inline-flex min-h-10 w-full sm:w-auto items-center justify-between gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm hover:border-amber-500/50 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100 dark:hover:border-amber-500/40 dark:hover:bg-slate-800/80 transition'
+                    {availableFormats.length + (hasPaperBooks ? 1 : 0) > 1 && (
+                      <label className='flex items-center gap-2 text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>
+                        Format
+                        <select
+                          className='min-h-10 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                          value={formatFilter}
+                          onChange={(e) => setFormatFilter(e.target.value)}
                         >
-                          <span className='inline-flex items-center gap-2 min-w-0'>
-                            <CurrentIcon
-                              className={`size-3.5 shrink-0 ${currentShelfDef?.accentColor || 'text-amber-600 dark:text-amber-400'}`}
+                          <option value='all'>All formats</option>
+                          {hasPaperBooks && <option value='paper'>Paper</option>}
+                          {availableFormats.map((format) => (
+                            <option key={format} value={format}>
+                              {format}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {/* Shelf Filter Dropdown */}
+                    {(() => {
+                      const shelfFilterOptions = [{ id: 'all', label: 'All Shelves' }, ...collections];
+                      const getShelfCount = (id) =>
+                        books.filter((book) => matchesShelf(book, id) && matchesShelf(book, status)).length;
+                      const currentShelfObj =
+                        shelfFilterOptions.find((s) => s.id === activeShelf) || shelfFilterOptions[0];
+                      const currentShelfDef = SHELF_DEFINITIONS.find((d) => d.id === activeShelf);
+                      const CurrentIcon = currentShelfDef?.icon || FiLayers;
+                      const currentCount = getShelfCount(currentShelfObj.id);
+
+                      return (
+                        <div ref={shelfMenuRef} className='relative'>
+                          <button
+                            type='button'
+                            onClick={() => setShelfMenuOpen((open) => !open)}
+                            aria-haspopup='listbox'
+                            aria-expanded={shelfMenuOpen}
+                            aria-label='Filter by shelf'
+                            className='inline-flex min-h-10 w-full sm:w-auto items-center justify-between gap-2.5 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3.5 py-1.5 text-xs font-semibold text-[#302821] shadow-sm hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] transition'
+                          >
+                            <span className='inline-flex items-center gap-2 min-w-0'>
+                              <CurrentIcon
+                                className={`size-3.5 shrink-0 ${currentShelfDef?.accentColor || 'text-[#145b43] dark:text-[#88dbb6]'}`}
+                                aria-hidden='true'
+                              />
+                              <span className='truncate'>{currentShelfObj.label}</span>
+                              <span className='rounded-full bg-[#f7f1e3] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+                                {currentCount}
+                              </span>
+                            </span>
+                            <FiChevronDown
+                              className={`size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa] transition-transform duration-150 ${shelfMenuOpen ? 'rotate-180' : ''}`}
                               aria-hidden='true'
                             />
-                            <span className='truncate'>{currentShelfObj.label}</span>
-                            <span className='rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold tabular-nums text-amber-800 dark:text-amber-300'>
-                              {currentCount}
-                            </span>
-                          </span>
-                          <FiChevronDown
-                            className={`size-3.5 shrink-0 text-slate-400 transition-transform duration-150 ${shelfMenuOpen ? 'rotate-180' : ''}`}
-                            aria-hidden='true'
-                          />
-                        </button>
+                          </button>
 
-                        {shelfMenuOpen && (
-                          <div
-                            role='listbox'
-                            aria-label='Shelves'
-                            className='absolute left-0 mt-2 w-64 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl z-40 dark:border-slate-700 dark:bg-slate-900'
-                          >
-                            {shelfFilterOptions.map((shelf) => {
-                              const isSelected = activeShelf === shelf.id;
-                              const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
-                              const ShelfIcon = def?.icon || FiLayers;
-                              const count = getShelfCount(shelf.id);
-
-                              return (
-                                <button
-                                  key={shelf.id}
-                                  type='button'
-                                  role='option'
-                                  aria-selected={isSelected}
-                                  onClick={() => {
-                                    changeShelf(shelf.id);
+                          {shelfMenuOpen && (
+                            <div className='absolute left-0 mt-2 w-64 rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl z-40 dark:border-[#463f37] dark:bg-[#21221f]'>
+                              <div
+                                role='listbox'
+                                aria-label='Shelves'
+                                onKeyDown={(e) => {
+                                  const buttons = Array.from(e.currentTarget.querySelectorAll('[role="option"]'));
+                                  const idx = buttons.indexOf(document.activeElement);
+                                  if (e.key === 'ArrowDown') {
+                                    e.preventDefault();
+                                    buttons[(idx + 1) % buttons.length]?.focus();
+                                  } else if (e.key === 'ArrowUp') {
+                                    e.preventDefault();
+                                    buttons[(idx - 1 + buttons.length) % buttons.length]?.focus();
+                                  } else if (e.key === 'Home') {
+                                    e.preventDefault();
+                                    buttons[0]?.focus();
+                                  } else if (e.key === 'End') {
+                                    e.preventDefault();
+                                    buttons[buttons.length - 1]?.focus();
+                                  } else if (e.key === 'Escape') {
+                                    e.preventDefault();
                                     setShelfMenuOpen(false);
-                                  }}
-                                  className={`flex w-full min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition ${
-                                    isSelected
-                                      ? 'bg-amber-500/15 font-bold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200'
-                                      : 'font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                                  }`}
-                                >
-                                  <span className='inline-flex items-center gap-2.5 min-w-0'>
-                                    <ShelfIcon
-                                      className={`size-3.5 shrink-0 ${
+                                  }
+                                }}
+                              >
+                                {shelfFilterOptions.map((shelf) => {
+                                  const isSelected = activeShelf === shelf.id;
+                                  const def = SHELF_DEFINITIONS.find((d) => d.id === shelf.id);
+                                  const ShelfIcon = def?.icon || FiLayers;
+                                  const count = getShelfCount(shelf.id);
+
+                                  return (
+                                    <button
+                                      key={shelf.id}
+                                      type='button'
+                                      role='option'
+                                      aria-selected={isSelected}
+                                      onClick={() => {
+                                        changeShelf(shelf.id);
+                                        setShelfMenuOpen(false);
+                                      }}
+                                      className={`flex w-full min-h-10 items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
                                         isSelected
-                                          ? 'text-amber-600 dark:text-amber-400'
-                                          : def?.accentColor || 'text-slate-500 dark:text-slate-400'
-                                      }`}
-                                      aria-hidden='true'
-                                    />
-                                    <span className='truncate'>{shelf.label}</span>
-                                  </span>
-                                  <span className='inline-flex items-center gap-2 shrink-0'>
-                                    <span
-                                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
-                                        isSelected
-                                          ? 'bg-amber-500/20 text-amber-900 dark:text-amber-200'
-                                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                                          ? 'bg-[#145b43]/12 font-bold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'
+                                          : 'font-medium text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
                                       }`}
                                     >
-                                      {count}
-                                    </span>
-                                    {isSelected && (
-                                      <FiCheck
-                                        className='size-3.5 text-amber-600 dark:text-amber-400'
-                                        aria-hidden='true'
-                                      />
-                                    )}
-                                  </span>
+                                      <span className='inline-flex items-center gap-2.5 min-w-0'>
+                                        <ShelfIcon
+                                          className={`size-3.5 shrink-0 ${
+                                            isSelected
+                                              ? 'text-[#145b43] dark:text-[#88dbb6]'
+                                              : 'text-[#635648] dark:text-[#c9bbaa]'
+                                          }`}
+                                          aria-hidden='true'
+                                        />
+                                        <span className='truncate'>{shelf.label}</span>
+                                      </span>
+                                      <span className='inline-flex items-center gap-2 shrink-0'>
+                                        <span
+                                          className={`rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                                            isSelected
+                                              ? 'bg-[#145b43]/15 text-[#145b43] dark:bg-[#88dbb6]/20 dark:text-[#88dbb6]'
+                                              : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#191a18] dark:text-[#c9bbaa]'
+                                          }`}
+                                        >
+                                          {count}
+                                        </span>
+                                        {isSelected && (
+                                          <FiCheck
+                                            className='size-3.5 text-[#145b43] dark:text-[#88dbb6]'
+                                            aria-hidden='true'
+                                          />
+                                        )}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className='mt-1 border-t border-[#dfd7c8] pt-1 dark:border-[#463f37]'>
+                                <button
+                                  type='button'
+                                  onClick={() => {
+                                    setShelfMenuOpen(false);
+                                    setManageCollectionsOpen(true);
+                                  }}
+                                  className='flex w-full min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-[#145b43] hover:bg-emerald-50 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6] dark:hover:bg-emerald-950/40'
+                                >
+                                  <FiEdit2 className='size-3.5' aria-hidden='true' /> Manage collections…
                                 </button>
-                              );
-                            })}
-                            <div className='mt-1 border-t border-slate-200 pt-1 dark:border-slate-800'>
-                              <button
-                                type='button'
-                                onClick={() => {
-                                  setShelfMenuOpen(false);
-                                  setManageCollectionsOpen(true);
-                                }}
-                                className='flex w-full min-h-9 items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10'
-                              >
-                                <FiEdit2 className='size-3.5' aria-hidden='true' /> Manage collections…
-                              </button>
+                              </div>
                             </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
+                          )}
+                        </div>
+                      );
+                    })()}
 
-                  {/* View Mode Switcher */}
-                  <div className='flex items-center gap-2'>
-                    <div
-                      role='group'
-                      aria-label='Layout'
-                      className='flex items-center rounded-xl border border-slate-200 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900'
-                    >
-                      {[
-                        { id: 'shelves', label: 'Shelves', Icon: FiLayers, key: '1' },
-                        { id: 'grid', label: 'Grid', Icon: FiGrid, key: '2' },
-                        { id: 'table', label: 'Table', Icon: FiList, key: '3' }
-                      ].map(({ id, label, Icon, key }) => (
-                        <button
-                          key={id}
-                          type='button'
-                          onClick={() => changeView(id)}
-                          aria-pressed={viewMode === id}
-                          aria-keyshortcuts={key}
-                          title={`${label} (${key})`}
-                          className={`flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold transition ${
-                            viewMode === id
-                              ? 'bg-amber-500/15 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
-                          }`}
-                        >
-                          <Icon className='size-3.5' aria-hidden='true' />
-                          <span className='sr-only sm:not-sr-only'>{label}</span>
-                        </button>
-                      ))}
+                    {/* View Mode Switcher */}
+                    <div className='flex items-center gap-2'>
+                      <div
+                        role='group'
+                        aria-label='Layout'
+                        className='flex items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] p-0.5 dark:border-[#463f37] dark:bg-[#191a18]'
+                      >
+                        {[
+                          { id: 'shelves', label: 'Shelves', Icon: FiLayers, key: '1' },
+                          { id: 'grid', label: 'Grid', Icon: FiGrid, key: '2' },
+                          { id: 'table', label: 'Table', Icon: FiList, key: '3' }
+                        ].map(({ id, label, Icon, key }) => (
+                          <button
+                            key={id}
+                            type='button'
+                            onClick={() => changeView(id)}
+                            aria-pressed={viewMode === id}
+                            aria-keyshortcuts={key}
+                            title={`${label} (${key})`}
+                            className={`flex min-h-10 min-w-10 items-center justify-center gap-1 rounded-lg px-2.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-[#d38b30] transition ${
+                              viewMode === id
+                                ? 'bg-[#fcf8ef] text-[#145b43] shadow-sm dark:bg-[#2a2b27] dark:text-[#88dbb6]'
+                                : 'text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6]'
+                            }`}
+                          >
+                            <Icon className='size-3.5' aria-hidden='true' />
+                            <span className='sr-only sm:not-sr-only'>{label}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2567,26 +2596,31 @@ const BooksPage = ({ adminEmail }) => {
           {/* SHARED EMPTY STATE (NO LIBRARY BOOKS OR NO FILTER MATCHES)     */}
           {/* ============================================================== */}
           {!mobile && libraryReady && !booksLoading && filteredBooks.length === 0 && (
-            <div className='rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center dark:border-slate-700 dark:bg-slate-900/60 space-y-3'>
-              <div className='mx-auto grid size-12 place-items-center rounded-2xl bg-amber-500/10 text-amber-700 dark:text-amber-400'>
-                <FiBookOpen className='size-6' />
+            <div className='rounded-2xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-10 text-center dark:border-[#463f37] dark:bg-[#21221f] space-y-3'>
+              <div className='mx-auto grid size-12 place-items-center rounded-2xl bg-[#f7f1e3] text-[#145b43] dark:bg-[#191a18] dark:text-[#88dbb6]'>
+                <FiBookOpen className='size-6' aria-hidden='true' />
               </div>
-              <h2 className='text-base font-bold text-slate-900 dark:text-white'>
+              <h2 className='text-base font-bold text-[#302821] dark:text-[#faf3e6]'>
                 {books.length === 0 ? 'Your library is empty' : 'No matching books'}
               </h2>
-              <p className='mx-auto max-w-md text-xs text-slate-500 dark:text-slate-400'>
+              <p className='mx-auto max-w-md text-xs text-[#635648] dark:text-[#c9bbaa]'>
                 {books.length === 0
                   ? 'Add your first book manually, or import from a CSV/ISBN list or connected device.'
-                  : 'No books on this shelf yet.'}
+                  : 'Try clearing your search or changing the active filters.'}
               </p>
               <div className='pt-1 flex justify-center gap-2'>
-                {books.length > 0 && (activeShelf !== 'all' || statusFilter) ? (
+                {books.length > 0 &&
+                (activeShelf !== 'all' || statusFilter || formatFilter !== 'all' || Boolean(term)) ? (
                   <button
                     type='button'
-                    onClick={resetFilters}
-                    className='inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
+                    onClick={() => {
+                      setFormatFilter('all');
+                      setSearch('');
+                      resetFilters();
+                    }}
+                    className='inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-4 text-xs font-bold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
                   >
-                    Show all shelves
+                    Reset filters
                   </button>
                 ) : (
                   <button
@@ -2595,9 +2629,9 @@ const BooksPage = ({ adminEmail }) => {
                       setAddModalInitialMode('book');
                       setAddModalOpen(true);
                     }}
-                    className='inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-amber-500 px-4 text-xs font-bold text-black hover:bg-amber-400'
+                    className='inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[#145b43] px-4 text-xs font-bold text-white hover:bg-[#104a36] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18]'
                   >
-                    <FiPlus className='size-4' /> Add your first book
+                    <FiPlus className='size-4' aria-hidden='true' /> Add your first book
                   </button>
                 )}
               </div>
@@ -2907,7 +2941,7 @@ const BooksPage = ({ adminEmail }) => {
               className={
                 mobile
                   ? mobileStyles.recordBackdrop
-                  : 'fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-[15px] dark:bg-black/80'
+                  : 'fixed inset-0 z-50 flex items-center justify-center bg-[#191a18]/65 p-4 backdrop-blur-[12px]'
               }
               onClick={closeBookDetail}
             >
@@ -2916,7 +2950,7 @@ const BooksPage = ({ adminEmail }) => {
                 className={
                   mobile
                     ? mobileStyles.record
-                    : 'relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl border border-stone-300 bg-white shadow-[0_24px_64px_rgba(28,25,23,0.28)] text-left dark:border-neutral-800 dark:bg-[#0d0f12] dark:shadow-2xl'
+                    : 'relative w-full max-w-5xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#dfd7c8] bg-[#fcf8ef] shadow-[0_24px_64px_rgba(25,26,24,0.28)] text-left dark:border-[#463f37] dark:bg-[#21221f] dark:shadow-2xl'
                 }
                 onClick={(e) => e.stopPropagation()}
               >
@@ -3022,11 +3056,11 @@ const BooksPage = ({ adminEmail }) => {
                     </div>
                   </header>
                 ) : (
-                  <div className='flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 px-6 py-4 bg-stone-50/80 dark:border-neutral-800/80 dark:bg-neutral-950/80'>
-                    <div className='flex min-w-0 items-center gap-2 text-sm font-semibold text-slate-700 font-sans dark:text-neutral-300'>
-                      <FiBookOpen className='size-4 shrink-0 text-stone-700 dark:text-stone-400' />
+                  <div className='sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#dfd7c8] px-6 py-3.5 bg-[#f7f1e3]/95 backdrop-blur-md dark:border-[#463f37] dark:bg-[#191a18]/95'>
+                    <div className='flex min-w-0 items-center gap-2 text-sm font-semibold text-[#302821] font-sans dark:text-[#faf3e6]'>
+                      <FiBookOpen className='size-4 shrink-0 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />
                       <span id='book-detail-modal-title' className='truncate'>
-                        Book record<span className='sr-only'>: {activeDetailBook.title}</span>
+                        {activeDetailBook.title || 'Book record'}
                       </span>
                     </div>
                     <div className='flex flex-wrap items-center gap-2'>
@@ -3267,7 +3301,7 @@ const BooksPage = ({ adminEmail }) => {
                             max={activeDetailBook.pages || activeDetailBook.totalPages || undefined}
                             value={detailPageInput}
                             onChange={(e) => setDetailPageInput(e.target.value)}
-                            className='min-h-11 w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-base font-sans text-slate-900 outline-none focus:border-stone-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white'
+                            className='min-h-11 w-20 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-base font-sans text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
                           />
                           <button
                             type='submit'
@@ -3300,7 +3334,6 @@ const BooksPage = ({ adminEmail }) => {
                               <span className='ml-1 text-[11px] text-slate-500 dark:text-neutral-500'>Unrated</span>
                             )}
                           </div>
-                          {!mobile && renderStatusBadge(activeDetailBook.status)}
                         </div>
 
                         {/* Reading status: one dropdown with all five states and what each means */}
@@ -3813,20 +3846,21 @@ const BooksPage = ({ adminEmail }) => {
               role='dialog'
               aria-modal='true'
               aria-labelledby='delete-book-dialog-title'
-              className='fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm dark:bg-black/80'
+              className='fixed inset-0 z-[60] flex items-center justify-center bg-[#191a18]/65 p-4 backdrop-blur-sm'
               onClick={() => !deletingBook && setConfirmDeleteBook(null)}
             >
               <div
-                className='w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-neutral-800 dark:bg-neutral-900 space-y-4'
+                className='w-full max-w-md rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] p-6 shadow-2xl dark:border-[#463f37] dark:bg-[#21221f] space-y-4'
                 onClick={(e) => e.stopPropagation()}
               >
-                <h3 id='delete-book-dialog-title' className='text-base font-bold text-slate-900 dark:text-white'>
+                <h3 id='delete-book-dialog-title' className='text-base font-bold text-[#302821] dark:text-[#faf3e6]'>
                   {confirmDeleteBook.ids
                     ? `Remove ${confirmDeleteBook.ids.length} book${confirmDeleteBook.ids.length === 1 ? '' : 's'} from the library?`
                     : 'Remove book from library?'}
                 </h3>
-                <p className='text-sm leading-relaxed text-slate-700 dark:text-neutral-300'>
-                  This permanently removes <strong>{confirmDeleteBook.title}</strong> and{' '}
+                <p className='text-sm leading-relaxed text-[#635648] dark:text-[#c9bbaa]'>
+                  This permanently removes{' '}
+                  <strong className='text-[#302821] dark:text-[#faf3e6]'>{confirmDeleteBook.title}</strong> and{' '}
                   {confirmDeleteBook.ids ? 'their' : 'its'} reading notes from your library records, and{' '}
                   {confirmDeleteBook.ids ? 'their copies' : 'its copy'} in Cloudflare if there is one. Files on your
                   devices are not touched.
@@ -3837,7 +3871,7 @@ const BooksPage = ({ adminEmail }) => {
                     autoFocus
                     disabled={deletingBook}
                     onClick={() => setConfirmDeleteBook(null)}
-                    className='min-h-10 rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700'
+                    className='min-h-10 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-4 text-xs font-semibold text-[#302821] hover:bg-[#dfd7c8]/60 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
                   >
                     Cancel
                   </button>
@@ -3845,7 +3879,7 @@ const BooksPage = ({ adminEmail }) => {
                     type='button'
                     disabled={deletingBook}
                     onClick={confirmDelete}
-                    className='min-h-10 rounded-xl bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-60'
+                    className='min-h-10 rounded-xl bg-rose-700 px-4 text-xs font-bold text-white hover:bg-rose-600 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#d38b30]'
                   >
                     {deletingBook ? 'Removing…' : confirmDeleteBook.ids ? 'Remove books' : 'Remove book'}
                   </button>

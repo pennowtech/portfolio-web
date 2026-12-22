@@ -1,11 +1,31 @@
 import React from 'react';
 import { Link as ScrollLink } from 'react-scroll';
 import Link from 'next/link';
+import { useRouter } from 'next/router';
 import { useLanguage } from '../utils/LanguageContext';
+
+const PAGE_ROUTES = {
+  home: '/',
+  spotlight: '/about-me',
+  page: '/page',
+  contact: '/contact'
+};
 
 const NavBarItem = ({ menu, classprops, homepage, onNavigate }) => {
   const { t } = useLanguage();
-  const fullPath = `/#${menu.path}`;
+  const { pathname } = useRouter();
+  // Off the homepage, sections that have their own page link there instead of
+  // to a homepage anchor (Articles used to land on /#page).
+  const fullPath = PAGE_ROUTES[menu.path] || `/#${menu.path}`;
+  // pathname is the route pattern (/blog/[blog]); unlike asPath it is the
+  // same on the server and the client, so the active state hydrates cleanly.
+  const isCurrent =
+    !homepage &&
+    menu.path !== 'home' &&
+    Boolean(PAGE_ROUTES[menu.path]) &&
+    (pathname === fullPath ||
+      pathname.startsWith(`${fullPath}/`) ||
+      (menu.path === 'page' && /^\/(blog|tag)(\/|$)/.test(pathname)));
   const localizedTitle = t(
     `nav.${menu.path === 'about-me' ? 'about' : menu.path === 'page' ? 'articles' : menu.path}`,
     menu.title
@@ -39,7 +59,12 @@ const NavBarItem = ({ menu, classprops, homepage, onNavigate }) => {
           {localizedTitle}
         </ScrollLink>
       ) : (
-        <Link href={fullPath} onClick={onNavigate} className={`${linkClasses} whitespace-nowrap`}>
+        <Link
+          href={fullPath}
+          onClick={onNavigate}
+          aria-current={isCurrent ? 'page' : undefined}
+          className={`${linkClasses} whitespace-nowrap ${isCurrent ? 'font-semibold text-green-800 underline decoration-2 underline-offset-8 dark:text-green-300' : ''}`}
+        >
           {localizedTitle}
         </Link>
       )}

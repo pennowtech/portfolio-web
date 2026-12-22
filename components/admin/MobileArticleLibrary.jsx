@@ -1,18 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  FiMenu,
   FiPlus,
   FiSearch,
   FiSliders,
   FiMoreHorizontal,
   FiX,
   FiCheckSquare,
-  FiClock,
   FiEdit2,
+  FiClock,
+  FiTrash2,
   FiType
 } from 'react-icons/fi';
-import SettingsModal from './SettingsModal';
+import AdminMobileNav from './AdminMobileNav';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import StudioDialog from './StudioDialog';
 import s from './MobileArticleLibrary.module.css';
@@ -53,7 +53,6 @@ export default function MobileArticleLibrary({
   canMove,
   onHistory
 }) {
-  const [settings, setSettings] = useState(false);
   const [sheet, setSheet] = useState(null);
   const [selectMode, setSelectMode] = useState(false);
   const selecting = selectMode || selected.size > 0;
@@ -79,15 +78,18 @@ export default function MobileArticleLibrary({
   return (
     <section className={s.library} aria-label='Articles'>
       <header className={s.header}>
-        <button aria-label='Navigation' onClick={() => setSheet('nav')}>
-          <FiMenu />
-        </button>
         <h1>Articles</h1>
         <Link href='/admin/articles/new'>
-          <FiPlus /> New article
+          <FiPlus aria-hidden='true' /> New article
         </Link>
       </header>
-      {loading ? <p role='status'>Loading your articles…</p> : failure}
+      {loading ? (
+        <p role='status' className='py-8 text-sm text-[#635648] dark:text-[#c9bbaa]'>
+          Loading your articles…
+        </p>
+      ) : (
+        failure
+      )}
       {ready && (
         <>
           {(articles.length > 0 || filtered) && (
@@ -116,8 +118,12 @@ export default function MobileArticleLibrary({
                 ))}
               </div>
               {category !== 'all' && (
-                <button className={s.category} onClick={() => setFilters({ category: 'all' })}>
-                  {category} <FiX aria-label='Remove filter' />
+                <button
+                  className={s.category}
+                  aria-label={`Remove ${category} filter`}
+                  onClick={() => setFilters({ category: 'all' })}
+                >
+                  {category} <FiX aria-hidden='true' />
                 </button>
               )}
               <div className={s.summary}>
@@ -238,55 +244,14 @@ export default function MobileArticleLibrary({
           )}
         </>
       )}
-      {settings && <SettingsModal isOpen onClose={() => setSettings(false)} />}
       <StudioDialog
         open={!!sheet}
         title={
-          target
-            ? target.title || 'Untitled'
-            : sheet === 'filters'
-              ? 'Filter and sort'
-              : sheet === 'bulk'
-                ? selected.size + ' selected'
-                : 'Navigation'
+          target ? target.title || 'Untitled' : sheet === 'filters' ? 'Filter and sort' : selected.size + ' selected'
         }
         onClose={close}
       >
         <div className={s.menu}>
-          {sheet === 'nav' && (
-            <>
-              <button
-                onClick={() => {
-                  close();
-                  openAdminSearch();
-                }}
-              >
-                Search admin
-              </button>
-              <Link href='/admin'>Dashboard</Link>
-              <Link href='/admin/issues'>Issue board</Link>
-              <Link href='/admin/books'>Bookshelf</Link>
-              <button
-                onClick={() => {
-                  close();
-                  setSettings(true);
-                }}
-              >
-                Settings
-              </button>
-              <Link href='/'>View website</Link>
-              {ready && (
-                <button
-                  onClick={() => {
-                    close();
-                    onHistory('historyAll');
-                  }}
-                >
-                  Clear all version history
-                </button>
-              )}
-            </>
-          )}
           {target && (
             <>
               <Link href={route(target)}>
@@ -369,11 +334,45 @@ export default function MobileArticleLibrary({
                   ))}
                 </select>
               </label>
-              <button type='submit'>Apply</button>
+              <div className='mt-2 flex flex-wrap gap-2'>
+                <button
+                  type='button'
+                  className='flex-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-sm font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                  onClick={() => {
+                    onSort('updated', -1);
+                    clearFilters();
+                    close();
+                  }}
+                >
+                  Reset
+                </button>
+                <button type='submit' className='flex-1'>
+                  Apply
+                </button>
+              </div>
+              {ready && (
+                <div className='mt-3 border-t border-[#dfd7c8] pt-2 dark:border-[#463f37]'>
+                  <div className='px-1 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
+                    Maintenance
+                  </div>
+                  <button
+                    type='button'
+                    className='!text-[#8d422b] dark:!text-[#f2b799]'
+                    onClick={() => {
+                      close();
+                      onHistory('historyAll');
+                    }}
+                  >
+                    <FiTrash2 aria-hidden='true' />
+                    Clear all version history
+                  </button>
+                </div>
+              )}
             </form>
           )}
         </div>
       </StudioDialog>
+      <AdminMobileNav onOpenSearch={openAdminSearch} />
     </section>
   );
 }

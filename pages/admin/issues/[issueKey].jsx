@@ -36,4 +36,7 @@ export const getServerSideProps = async ({ req, res, params }) => {
   }
 };
 
+// IssueboardShell renders its own <main>; keep _app from wrapping it in a second one.
+IssueDetailPage.ownMain = true;
+
 export default IssueDetailPage;

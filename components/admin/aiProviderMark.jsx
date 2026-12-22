@@ -58,8 +58,14 @@ export const ProviderMark = ({ instance, size = 20 }) => {
   }
   return (
     <span
-      className='grid shrink-0 place-items-center rounded-full font-bold text-white'
-      style={{ width: size, height: size, fontSize: size * 0.4, background: TILE_COLORS[kind] || '#64748b' }}
+      aria-hidden='true'
+      className='grid shrink-0 place-items-center rounded-full font-bold leading-none text-white'
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(12, size * 0.45),
+        background: TILE_COLORS[kind] || '#64748b'
+      }}
     >
       {(PROVIDER_KINDS[kind]?.label || '?').charAt(0)}
     </span>

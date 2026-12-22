@@ -260,7 +260,7 @@ const WordDetails = ({ ai }) => (
     </div>
     <Section title={`${ai.targetLanguage || 'Translation'} · in this context`}>
       {ai.contextTranslation ? (
-        <p className='rounded-lg bg-teal-50 px-3 py-1.5 text-lg font-bold text-teal-900 dark:bg-teal-950/50 dark:text-teal-200'>
+        <p className='rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-3 py-1.5 text-lg font-bold text-[#145b43] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#88dbb6]'>
           {ai.contextTranslation}
         </p>
       ) : (
@@ -374,7 +374,7 @@ export const AnnotationCard = ({
 
         {a.kind === 'translation' && (
           <Section title={`${ai.sourceLanguage ? `${ai.sourceLanguage} → ` : ''}${ai.targetLanguage || ''}`}>
-            <p className='max-h-60 overflow-y-auto whitespace-pre-wrap rounded-lg bg-indigo-50 p-2 text-sm text-indigo-950 dark:bg-indigo-950/50 dark:text-indigo-100'>
+            <p className='max-h-60 overflow-y-auto whitespace-pre-wrap rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] p-2 text-sm text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
               {ai.translation}
             </p>
           </Section>

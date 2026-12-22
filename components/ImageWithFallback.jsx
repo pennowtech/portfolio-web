@@ -21,6 +21,7 @@ const ImageWithFallback = forwardRef((props, ref) => {
     width,
     height,
     sizes,
+    onError,
     ...rest
   } = props;
   const fallback = normalizeSource(fallbackSrc);
@@ -41,7 +42,10 @@ const ImageWithFallback = forwardRef((props, ref) => {
       objectPosition,
       ...style
     },
-    onError: () => setImgSrc(fallback)
+    onError: (event) => {
+      setImgSrc(fallback);
+      onError?.(event);
+    }
   };
 
   if (layout === 'fill') {

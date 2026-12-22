@@ -41,7 +41,9 @@ const MarkdownToolbar = ({
   studio = false,
   mobile = false,
   selectionAction,
-  extraActions
+  extraActions,
+  // Studio layout only: indexes of the tools shown as buttons; the rest go in "+ Insert".
+  primaryTools: primaryToolsProp
 }) => {
   const toolbarRef = useRef(null);
 
@@ -287,7 +289,7 @@ const MarkdownToolbar = ({
   };
 
   if (studio) {
-    const primaryTools = mobile ? [0, 1, 3] : [0, 1, 3, 7];
+    const primaryTools = primaryToolsProp || (mobile ? [0, 1, 3] : [0, 1, 3, 7]);
     const runMenuAction = (event, action) => {
       event.currentTarget.closest('details')?.removeAttribute('open');
       action();
@@ -380,7 +382,7 @@ const MarkdownToolbar = ({
 
   if (issue) {
     const buttonClass =
-      'grid min-h-11 min-w-11 place-items-center rounded-lg text-slate-600 hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-emerald-500 dark:text-slate-300 dark:hover:bg-slate-700';
+      'grid min-h-11 min-w-11 place-items-center rounded-lg text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]';
     const common = ['Toggle bold (Ctrl/⌘ B)', 'Toggle italic (Ctrl/⌘ I)', 'Toggle inline code', 'Toggle bulleted list'];
     return (
       <div
@@ -417,7 +419,7 @@ const MarkdownToolbar = ({
             else tools.find(({ title }) => title === selected)?.action();
             event.target.value = '';
           }}
-          className='min-h-11 max-w-full rounded-lg border border-slate-300 bg-transparent px-2 text-sm dark:border-slate-700 dark:bg-slate-900'
+          className='min-h-11 max-w-full rounded-lg border border-[#dfd7c8] bg-transparent px-2 text-sm text-[#302821] focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
         >
           <option value='' disabled>
             More formatting

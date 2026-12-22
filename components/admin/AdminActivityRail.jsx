@@ -33,8 +33,8 @@ const NAV_ITEMS = [
     icon: FiTrello,
     matcher: (path) => path.startsWith('/admin/issues'),
     activeColor:
-      'bg-[#d38b30]/15 text-[#8d422b] border border-[#d38b30]/40 dark:bg-[#f2b799]/15 dark:text-[#f2b799] dark:border-[#f2b799]/35',
-    notchColor: 'bg-[#8d422b] dark:bg-[#f2b799]'
+      'bg-[#145b43]/12 text-[#145b43] border border-[#145b43]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6] dark:border-[#88dbb6]/35',
+    notchColor: 'bg-[#145b43] dark:bg-[#88dbb6]'
   },
   {
     id: 'books',
@@ -43,8 +43,8 @@ const NAV_ITEMS = [
     icon: FiBookOpen,
     matcher: (path) => path.startsWith('/admin/books'),
     activeColor:
-      'bg-[#d38b30]/15 text-[#8d422b] border border-[#d38b30]/40 dark:bg-[#f2b799]/15 dark:text-[#f2b799] dark:border-[#f2b799]/35',
-    notchColor: 'bg-[#8d422b] dark:bg-[#f2b799]'
+      'bg-[#145b43]/12 text-[#145b43] border border-[#145b43]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6] dark:border-[#88dbb6]/35',
+    notchColor: 'bg-[#145b43] dark:bg-[#88dbb6]'
   }
 ];
 

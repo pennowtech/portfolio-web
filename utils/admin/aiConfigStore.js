@@ -20,6 +20,7 @@ export const PROVIDER_KINDS = {
     api: 'openai',
     baseUrl: 'https://api.openai.com/v1',
     keyHint: 'sk-…',
+    keyUrl: 'https://platform.openai.com/api-keys',
     blurb: 'The official OpenAI API.',
     fallbackModels: ['gpt-4o', 'gpt-4o-mini', 'o1-mini']
   },
@@ -28,6 +29,7 @@ export const PROVIDER_KINDS = {
     api: 'anthropic',
     baseUrl: 'https://api.anthropic.com/v1',
     keyHint: 'sk-ant-…',
+    keyUrl: 'https://console.anthropic.com/settings/keys',
     blurb: 'Anthropic\u2019s API with a key from console.anthropic.com or your company.',
     fallbackModels: ['claude-3-5-sonnet-latest', 'claude-3-5-haiku-latest']
   },
@@ -36,6 +38,7 @@ export const PROVIDER_KINDS = {
     api: 'openai',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     keyHint: 'Gemini API key',
+    keyUrl: 'https://aistudio.google.com/app/apikey',
     blurb: 'Google AI Studio, through Gemini\u2019s OpenAI-compatible endpoint.',
     fallbackModels: ['gemini-2.0-flash', 'gemini-1.5-pro', 'gemini-1.5-flash']
   },
@@ -44,6 +47,7 @@ export const PROVIDER_KINDS = {
     api: 'openai',
     baseUrl: 'https://api.groq.com/openai/v1',
     keyHint: 'gsk_…',
+    keyUrl: 'https://console.groq.com/keys',
     blurb: 'Fast inference on Groq\u2019s cloud.',
     fallbackModels: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'mixtral-8x7b-32768']
   },
@@ -52,6 +56,7 @@ export const PROVIDER_KINDS = {
     api: 'openai',
     baseUrl: 'https://api.mistral.ai/v1',
     keyHint: 'Mistral API key',
+    keyUrl: 'https://console.mistral.ai/api-keys',
     blurb: 'Mistral\u2019s own API.',
     fallbackModels: ['mistral-large-latest', 'mistral-small-latest', 'codestral-latest']
   },
@@ -143,7 +148,9 @@ export const blankProviderInstance = (kind) => {
     name: k.label,
     baseUrl: k.baseUrl,
     apiKey: '',
-    model: '',
+    // Sign-in kinds have no model list to fetch up front, so start them on
+    // their first known model; "Use for chat" would otherwise stay disabled.
+    model: k.signIn ? k.fallbackModels?.[0] || '' : '',
     models: [],
     // Corporate and network options -- only consulted when api(kind)==='openai'.
     auth: 'bearer', // 'bearer' | 'api-key' | 'header' | 'none'

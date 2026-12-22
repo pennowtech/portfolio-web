@@ -21,6 +21,9 @@ Router.events.on('routeChangeError', () => nProgress.done());
 function MyApp({ Component, pageProps }) {
   const router = useRouter();
   const isAdminScreen = router.pathname.startsWith('/admin');
+  // Reading pages render their own <main> after the site header, so the header
+  // and its navigation aren't inside the main landmark. Other pages are wrapped here.
+  const Shell = Component.ownMain ? 'div' : 'main';
 
   return (
     <LanguageProvider>
@@ -34,9 +37,9 @@ function MyApp({ Component, pageProps }) {
       </Head>
       <ThemeProvider attribute='class'>
         <div className='appjs flex min-h-screen w-full flex-col'>
-          <main className='main flex-1'>
+          <Shell className='main flex-1'>
             <Component {...pageProps} />
-          </main>
+          </Shell>
           {!isAdminScreen && <Footer />}
           {!isAdminScreen && <PrivacyConsent />}
         </div>

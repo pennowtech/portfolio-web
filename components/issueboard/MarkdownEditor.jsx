@@ -16,7 +16,12 @@ import Code from '@components/Code';
 const IssuePreviewImage = ({ node, ...props }) => (
   // Issue attachments may be externally hosted, so a native lazy-loaded image is intentional.
   // eslint-disable-next-line @next/next/no-img-element
-  <img {...props} className='h-auto w-1/3 max-w-full rounded-lg' alt={props.alt || ''} loading='lazy' />
+  <img
+    {...props}
+    className='h-auto max-w-full rounded-lg border border-[#dfd7c8] dark:border-[#463f37]'
+    alt={props.alt || ''}
+    loading='lazy'
+  />
 );
 
 const issueMarkdownComponents = {
@@ -44,12 +49,35 @@ const editorHeight = {
   'min-h-20': '80px'
 };
 
+// theme='none' below drops CodeMirror's white default; colours come from the admin palette instead
+// (text inherits, so the same editor reads correctly in light and dark).
 const issueEditorTheme = EditorView.theme({
-  '&': { fontFamily: 'inherit', fontSize: '14px', fontWeight: '400' },
-  '.cm-scroller': { fontFamily: 'inherit', lineHeight: '20px', fontWeight: '400' },
-  '.cm-content': { fontFamily: 'inherit', lineHeight: '20px', fontWeight: '400' },
-  '.cm-line': { lineHeight: '20px', fontWeight: '400' }
+  '&': {
+    fontFamily: 'inherit',
+    fontSize: '16px',
+    fontWeight: '400',
+    backgroundColor: 'transparent',
+    color: 'inherit'
+  },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-content': { caretColor: 'currentColor' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'currentColor' },
+  '&.cm-focused .cm-activeLine': { backgroundColor: 'rgba(20, 91, 67, 0.06)' },
+  '.cm-activeLine': { backgroundColor: 'transparent' },
+  '.cm-activeLineGutter': { backgroundColor: 'rgba(20, 91, 67, 0.06)' },
+  '.cm-gutters': { backgroundColor: 'transparent', color: 'inherit', borderRight: '1px solid rgba(99, 86, 72, 0.25)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection': {
+    backgroundColor: 'rgba(20, 91, 67, 0.2)'
+  },
+  '.cm-placeholder': { color: 'var(--issue-editor-placeholder, #6b5d4f)' },
+  '@media (min-width: 640px)': { '&': { fontSize: '14px' } },
+  '.cm-scroller': { fontFamily: 'inherit', lineHeight: '22px', fontWeight: '400' },
+  '.cm-content': { fontFamily: 'inherit', lineHeight: '22px', fontWeight: '400' },
+  '.cm-line': { lineHeight: '22px', fontWeight: '400' }
 });
+
+// Bold, italic and link stay as buttons; lists and everything else live in "+ Insert".
+const ISSUE_PRIMARY_TOOLS = [0, 1, 3];
 
 const markdownCodeStyle = HighlightStyle.define([
   { tag: tags.monospace, fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace' }
@@ -90,6 +118,8 @@ const MarkdownEditor = ({
   readOnly = false,
   autoFocus = false,
   onSave,
+  onCancel,
+  submitOnModEnter = false,
   saveHint = 'save the description'
 }) => {
   const [tab, setTab] = useState('write');
@@ -113,16 +143,20 @@ const MarkdownEditor = ({
   const height = editorHeight[minHeight] || '128px';
 
   return (
-    <div className='issueboard-markdown editor min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-300 bg-white [font-family:inherit] dark:border-slate-700 dark:bg-slate-950'>
-      <div className='flex min-w-0 flex-wrap items-center border-b border-slate-200 bg-slate-50 px-1 dark:border-slate-800 dark:bg-slate-900'>
-        <div className='flex shrink-0 border-r border-slate-200 dark:border-slate-800 pr-1 mr-1'>
+    <div className='issueboard-markdown editor min-w-0 max-w-full rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] text-[#302821] [--issue-editor-placeholder:#6b5d4f] [font-family:inherit] has-[.cm-focused]:border-[#145b43] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:[--issue-editor-placeholder:#b8aa98] dark:has-[.cm-focused]:border-[#88dbb6]'>
+      <div className='issueboard-markdown-head flex min-w-0 flex-wrap items-center rounded-t-[11px] border-b border-[#dfd7c8] bg-[#f7f1e3] px-1 dark:border-[#463f37] dark:bg-[#21221f]'>
+        <div className='mr-1 flex shrink-0 border-r border-[#dfd7c8] pr-1 dark:border-[#463f37]'>
           {['write', 'preview'].map((item) => (
             <button
               key={item}
               type='button'
               onClick={() => setTab(item)}
               aria-pressed={tab === item}
-              className={`min-h-11 border-b-2 px-3 py-2 text-sm font-semibold capitalize ${tab === item ? 'border-emerald-600 text-slate-900 dark:text-white' : 'border-transparent text-slate-500'}`}
+              className={`min-h-11 border-b-2 px-3 py-2 text-sm font-semibold capitalize focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-[-2px] focus-visible:outline-[#d38b30] ${
+                tab === item
+                  ? 'border-[#145b43] text-[#302821] dark:border-[#88dbb6] dark:text-[#faf3e6]'
+                  : 'border-transparent text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6]'
+              }`}
             >
               {item}
             </button>
@@ -137,6 +171,7 @@ const MarkdownEditor = ({
             onToggleLineNumbers={() => setShowLineNumbers((current) => !current)}
             studio={studio}
             issue={!studio}
+            primaryTools={studio ? ISSUE_PRIMARY_TOOLS : undefined}
           />
         )}
       </div>
@@ -147,16 +182,22 @@ const MarkdownEditor = ({
           if (onSave && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
             event.preventDefault();
             onSave();
+          } else if (submitOnModEnter && onSave && (event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            onSave();
+          } else if (onCancel && event.key === 'Escape') {
+            event.preventDefault();
+            onCancel();
           }
         }}
       >
         <>
           {helpOpen && (
-            <p className='border-b border-slate-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-slate-800 dark:bg-emerald-950 dark:text-emerald-100 font-sans'>
-              Type <code className='rounded bg-emerald-200 dark:bg-emerald-900 px-1 font-mono font-bold'>/</code> in the
-              editor for block commands (headings, lists, code, quotes, tables, notes, dividers, embeds).{' '}
-              {onSave && `Press Ctrl/⌘+S to ${saveHint}.`} Use Bold and Italic from the toolbar or Ctrl/⌘+B and
-              Ctrl/⌘+I.
+            <p className='border-b border-[#dfd7c8] bg-[#e8efe7] px-3 py-2 font-sans text-xs text-[#145b43] dark:border-[#463f37] dark:bg-[#26332b] dark:text-[#88dbb6]'>
+              Type <code className='rounded bg-[#145b43]/15 px-1 font-mono font-bold dark:bg-[#88dbb6]/20'>/</code> in
+              the editor for block commands (headings, lists, code, quotes, tables, notes, dividers, embeds).{' '}
+              {onSave && `Press Ctrl/⌘+S${submitOnModEnter ? ' or Ctrl/⌘+Enter' : ''} to ${saveHint}.`} Use Bold and
+              Italic from the toolbar or Ctrl/⌘+B and Ctrl/⌘+I.
             </p>
           )}
           <CodeMirror
@@ -167,13 +208,25 @@ const MarkdownEditor = ({
             placeholder={placeholder}
             minHeight={height}
             extensions={extensions}
+            theme='none'
+            // Tab moves focus out of the editor (keyboard users must be able to reach Save/Post).
+            indentWithTab={false}
             basicSetup={{ lineNumbers: showLineNumbers, foldGutter: false }}
             onCreateEditor={(view) => {
               editorViewRef.current = view;
               view.contentDOM.setAttribute('aria-label', ariaLabel);
+              // Opening an existing text should continue it, not type in front of it.
+              if (autoFocus) view.dispatch({ selection: { anchor: view.state.doc.length } });
             }}
             onChange={(nextValue) => onChange(nextValue)}
           />
+          {!readOnly && (
+            <p className='rounded-b-[11px] border-t border-[#dfd7c8]/80 bg-[#f7f1e3]/70 px-3 py-1.5 text-xs text-[#635648] dark:border-[#463f37] dark:bg-[#21221f]/70 dark:text-[#c9bbaa]'>
+              Markdown · Type <code className='font-mono font-semibold'>/</code> for blocks
+              {onSave ? ` · Ctrl/⌘+${submitOnModEnter ? 'Enter' : 'S'} to ${saveHint}` : ''}
+              {onCancel ? ' · Esc to cancel' : ' · Esc, then Tab, to leave'}
+            </p>
+          )}
         </>
       </div>
       {tab === 'preview' && (

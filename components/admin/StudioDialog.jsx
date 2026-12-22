@@ -1,9 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { FiX } from 'react-icons/fi';
 import styles from './ArticleStudio.module.css';
 
 export default function StudioDialog({ open, onClose, title, children, actions, drawer = false, busy = false }) {
   const ref = useRef(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (open && !dialog.open) dialog.showModal();
@@ -13,7 +14,7 @@ export default function StudioDialog({ open, onClose, title, children, actions, 
     <dialog
       ref={ref}
       className={`${styles.dialog} ${drawer ? styles.drawer : ''}`}
-      aria-label={title}
+      aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -32,7 +33,7 @@ export default function StudioDialog({ open, onClose, title, children, actions, 
       }}
     >
       <div className={styles.dialogHeading}>
-        <h2>{title}</h2>
+        <h2 id={titleId}>{title}</h2>
         <button
           type='button'
           className={styles.iconButton}
