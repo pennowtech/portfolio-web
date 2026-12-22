@@ -7,7 +7,7 @@ import { useTheme } from 'next-themes';
 import { markdown as markdownLanguage } from '@codemirror/lang-markdown';
 import { syntaxTree } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
-import { EditorView, keymap } from '@codemirror/view';
+import { Decoration, EditorView, keymap, ViewPlugin } from '@codemirror/view';
 import {
   FiArrowRight,
   FiArrowLeft,
@@ -51,6 +51,40 @@ const AIRephraseModal = dynamic(() => import('./admin/AIRephraseModal'));
 const AIWriteArticleModal = dynamic(() => import('./admin/AIWriteArticleModal'));
 const FrostedSelectionBubble = dynamic(() => import('./admin/FrostedSelectionBubble'));
 
+const codeMark = Decoration.mark({ class: styles.codeText });
+
+function visibleCode(view) {
+  const ranges = [];
+  const tree = syntaxTree(view.state);
+  for (const { from, to } of view.visibleRanges) {
+    tree.iterate({
+      from,
+      to,
+      enter(node) {
+        if (!['FencedCode', 'CodeBlock', 'InlineCode'].includes(node.name)) return;
+        const start = Math.max(node.from, from);
+        const end = Math.min(node.to, to);
+        if (start < end) ranges.push(codeMark.range(start, end));
+        // Keep syntax highlighting inside language-specific fences.
+        return false;
+      }
+    });
+  }
+  return Decoration.set(ranges);
+}
+
+const codeTypography = ViewPlugin.define(
+  (view) => ({
+    decorations: visibleCode(view),
+    update(update) {
+      if (update.viewportChanged || update.docChanged || syntaxTree(update.startState) !== syntaxTree(update.state)) {
+        this.decorations = visibleCode(update.view);
+      }
+    }
+  }),
+  { decorations: (plugin) => plugin.decorations }
+);
+
 const formatShortcut = (marker) => (view) => {
   const selection = view.state.selection.main;
   const selected = view.state.sliceDoc(selection.from, selection.to);
@@ -86,7 +120,7 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
   const savingRef = useRef(false);
   const activeRef = useRef(true);
   const createdIdRef = useRef('');
-  const [viewMode, setViewMode] = useState('edit');
+  const [viewMode, setViewMode] = useState(router.query.view === 'preview' ? 'preview' : 'edit');
   const [settingsOpen, setSettingsOpen] = useState(!mobile);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
@@ -247,6 +281,7 @@ function ArticleWorkspace({ articleId, adminEmail, defaultPublicationDate, mobil
   const extensions = useMemo(
     () => [
       markdownLanguage({ codeLanguages: languages }),
+      codeTypography,
       articleSlashCommands,
       EditorView.lineWrapping,
       EditorView.updateListener.of(({ state, selectionSet, docChanged }) => {

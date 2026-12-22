@@ -193,7 +193,7 @@
   background: transparent;
   color: var(--studio-ink);
   font:
-    400 clamp(32px, 3.5vw, 44px)/1.15 Georgia,
+    400 clamp(27px, 2.6vw, 34px)/1.15 Georgia,
     'Times New Roman',
     serif;
   letter-spacing: -1.25px;
@@ -207,8 +207,8 @@
 .editor :global(.cm-content),
 .editor :global(.cm-line) {
   font-family: Georgia, 'Times New Roman', serif !important;
-  font-size: 19px;
-  line-height: 1.9;
+  font-size: 16px;
+  line-height: 1.75;
 }
 .editor :global(.cm-editor) {
   background: transparent;
@@ -239,7 +239,7 @@
 }
 .editor :global(.cm-gutterElement) {
   font:
-    11px/3.3 Consolas,
+    11px/2.55 Consolas,
     monospace;
 }
 .editor :global(.cm-activeLine),
@@ -671,6 +671,25 @@ textarea.input {
 .preview :global(article) {
   font-family: Georgia, 'Times New Roman', serif;
 }
+.preview article,
+.preview article p {
+  font-size: 16px;
+  line-height: 1.75;
+}
+.preview article h2 {
+  font-size: 24px;
+}
+.preview article h3 {
+  font-size: 20px;
+}
+.editor .codeText,
+.editor .codeText *,
+.preview :is(pre, code, pre *, code *) {
+  font-family: 'JetBrains Mono', ui-monospace, monospace !important;
+}
+.preview pre {
+  font-size: 14px;
+}
 .previewCover {
   max-height: 300px;
   width: 100%;
@@ -841,7 +860,7 @@ textarea.input {
     padding: 25px 20px 12px;
   }
   .title {
-    font-size: 33px;
+    font-size: 27px;
   }
   .split {
     grid-template-columns: minmax(0, 1fr);
@@ -1652,7 +1671,7 @@ textarea.input {
   }
   .studio .title {
     margin: 14px 0 18px;
-    font-size: clamp(29px, 7.8vw, 36px);
+    font-size: clamp(25px, 6.6vw, 30px);
     min-height: 1.2em;
     line-height: 1.18;
     letter-spacing: -0.025em;
@@ -1666,7 +1685,7 @@ textarea.input {
     min-height: max(230px, calc(var(--writing-height, 100dvh) - 354px));
   }
   .studio .editor :is(:global(.cm-line), :global(.cm-content), :global(.cm-scroller)) {
-    font-size: 19px;
+    font-size: 16px;
     line-height: 1.68;
   }
   .studio .editor :global(.cm-focused) {

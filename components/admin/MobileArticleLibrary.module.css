@@ -45,7 +45,7 @@
 }
 .header h1 {
   font:
-    clamp(26px, 7vw, 34px)/1.2 Georgia,
+    clamp(24px, 6vw, 28px)/1.2 Georgia,
     serif;
   margin: 0 auto 0 0;
   letter-spacing: -0.03em;
@@ -153,7 +153,7 @@
   display: block;
   color: var(--studio-ink);
   font:
-    clamp(21px, 5.6vw, 25px)/1.22 Georgia,
+    clamp(18px, 4.7vw, 21px)/1.22 Georgia,
     serif;
   letter-spacing: -0.015em;
 }

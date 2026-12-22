@@ -34,16 +34,22 @@ export const listSnapshots = async (owner, articleKey) => {
 
 // Article keys that have stored history, with a count -- used by the library's bulk cleanup.
 export const summarizeSnapshots = async (owner) => {
-  const { data, error } = await getIssueboardSupabaseAdmin()
-    .from('article_snapshots')
-    .select('article_key')
-    .eq('owner', owner)
-    .limit(5000);
-  if (error) throw error;
   const counts = {};
-  data.forEach((row) => {
-    counts[row.article_key] = (counts[row.article_key] || 0) + 1;
-  });
+  const db = getIssueboardSupabaseAdmin();
+  // PostgREST caps response sizes. An incomplete count must never authorize clearing history.
+  for (let offset = 0; ;) {
+    const { data, error, count } = await db
+      .from('article_snapshots')
+      .select('article_key', { count: 'exact' })
+      .eq('owner', owner)
+      .order('id')
+      .range(offset, offset + 999);
+    if (error) throw error;
+    if (count == null || (!data.length && offset < count)) throw new Error('Could not verify history count.');
+    for (const row of data) counts[row.article_key] = (counts[row.article_key] || 0) + 1;
+    offset += data.length;
+    if (offset >= count) break;
+  }
   return counts;
 };
 
