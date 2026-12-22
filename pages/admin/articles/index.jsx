@@ -1,29 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import AdminLayout from '@components/admin/AdminLayout';
 import ArticleLibraryPage from '@components/admin/ArticleLibraryPage';
+import usePhoneLayout from '@components/admin/books/usePhoneLayout';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { isIssueboardDevAuthBypassEnabled, issueboardDevIdentity } from '@utils/issueboardAuth';
 import { getServerSession } from 'next-auth/next';
 
 const ArticlesPage = ({ adminEmail }) => {
-  const [mobile, setMobile] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(max-width: 850px)');
-    const sync = () => setMobile(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
+  const isCompact = usePhoneLayout();
+  const mobile = isCompact === true;
   return (
     <AdminLayout
-      focusMode={mobile}
+      focusMode={isCompact !== false}
       adminEmail={adminEmail}
       title='Article Library | SinghBuildsTech'
       description='Private SinghBuildsTech article library.'
       hideContextSidebar={true}
       hideHeader={true}
     >
-      <ArticleLibraryPage adminEmail={adminEmail} mobile={mobile} />
+      {isCompact === null ? (
+        <div
+          className='min-h-dvh bg-[#fcf8ef] p-6 text-sm text-[#635648] dark:bg-[#191a18] dark:text-[#c9bbaa]'
+          role='status'
+        >
+          Opening article library…
+        </div>
+      ) : (
+        <ArticleLibraryPage adminEmail={adminEmail} mobile={mobile} />
+      )}
     </AdminLayout>
   );
 };

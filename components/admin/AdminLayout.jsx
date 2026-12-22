@@ -110,11 +110,17 @@ export const AdminLayout = ({
         handleToggleSidebar();
         return;
       }
+      // ⌥A or Alt+A -> Toggle Ask AI panel on Books pages
+      if (isBooksSection && e.altKey && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent('sb:toggle-book-ai'));
+        return;
+      }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [router]);
+  }, [router, isBooksSection]);
 
   if (isBooksSection && isCompact === null)
     return (
@@ -156,7 +162,7 @@ export const AdminLayout = ({
             type='button'
             aria-label='Close navigation'
             onClick={() => setDrawerOpen(false)}
-            className='absolute inset-0 bg-slate-950/40'
+            className='absolute inset-0 bg-[#191a18]/50'
           />
           <div className='relative ml-[54px] h-full shadow-[8px_0_24px_rgba(15,23,42,0.18)]'>
             <AdminContextSidebar
@@ -209,12 +215,12 @@ export const AdminLayout = ({
         <BookAiPanel hideLauncher={hideBookAiLauncher || phoneLibrary} />
       )}
 
-      {/* Released version: shown here too since hideHeader/hideContextSidebar pages (e.g. the
-          focus-mode article library and editor) hide the header and sidebar badges that also carry it. */}
-      {APP_VERSION && (
+      {/* Released version: only shown when the sidebar footer (which also carries it) is hidden,
+          preventing duplicate badges and collision with the floating Ask AI pill on /admin/books. */}
+      {APP_VERSION && hideContextSidebar && !focusMode && !phoneLibrary && !phoneAdminHome && (
         <span
           title={`Released version v${APP_VERSION}`}
-          className='pointer-events-none fixed bottom-1.5 right-1.5 z-20 rounded border border-slate-200/80 bg-white/80 px-1.5 py-0.5 font-mono text-[10px] text-slate-400 backdrop-blur-sm dark:border-slate-700/60 dark:bg-slate-900/70 dark:text-slate-500'
+          className='pointer-events-none fixed bottom-1.5 right-1.5 z-20 rounded border border-[#dfd7c8] bg-[#fcf8ef]/90 px-1.5 py-0.5 font-mono text-[11px] text-[#635648] backdrop-blur-sm dark:border-[#463f37] dark:bg-[#21221f]/90 dark:text-[#c9bbaa]'
         >
           v{APP_VERSION}
         </span>

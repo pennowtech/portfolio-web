@@ -15,38 +15,47 @@ import {
   FiList,
   FiMenu,
   FiPlus,
+  FiSearch,
   FiSettings,
   FiX
 } from 'react-icons/fi';
 import ThemeToggle from '@components/ThemeToggle';
 import SettingsModal from '@components/admin/SettingsModal';
+import AdminMobileNav from '@components/admin/AdminMobileNav';
+import { openAdminSearch } from '@utils/admin/adminSearchData';
 import { workspaceHref } from '@utils/issueboardNavigation';
 
-const navigation = [
+const PRIMARY_NAV = [
   { view: 'overview', label: 'Overview', icon: FiHome },
   { view: 'backlog', label: 'Backlog', icon: FiList },
   { view: 'board', label: 'Sprint board', icon: FiColumns },
-  { view: 'calendar', label: 'Due dates', icon: FiCalendar },
+  { view: 'calendar', label: 'Due dates', icon: FiCalendar }
+];
+
+const SECONDARY_NAV = [
   { view: 'reports', label: 'Reports', icon: FiActivity },
   { view: 'projects', label: 'Projects', icon: FiFolder },
   { view: 'integrations', label: 'Integrations & health', icon: FiCpu },
   { view: 'settings', label: 'Workspace settings', icon: FiSettings }
 ];
 
+export const FOCUS_RING =
+  'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#d38b30] focus-visible:outline-offset-2';
+
 const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNavigate }) => {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const navExtra = currentProject ? { project: currentProject.key } : {};
+  const secondaryActive = SECONDARY_NAV.some((item) => item.view === currentView);
 
   return (
-    <aside className='flex h-full w-full max-w-[17rem] shrink-0 flex-col overflow-y-auto bg-emerald-950 px-4 py-5 text-emerald-50'>
-      {/* Quick Admin Hub Switcher */}
-      <div className='mb-4 pb-3 border-b border-emerald-800/80'>
+    <aside className='flex h-full w-full max-w-[17rem] shrink-0 flex-col overflow-y-auto bg-[#145b43] px-4 py-5 text-[#faf3e6]'>
+      <div className='mb-4 border-b border-white/15 pb-3'>
         <Link
           href='/admin'
-          className='flex items-center gap-1.5 text-xs font-semibold text-emerald-300/80 hover:text-emerald-100 transition'
+          className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-1 text-xs font-semibold text-[#faf3e6]/85 transition hover:text-white ${FOCUS_RING}`}
         >
-          <FiArrowLeft className='size-3.5' /> Admin Command Hub
+          <FiArrowLeft className='size-3.5' aria-hidden='true' /> Admin Command Hub
         </Link>
       </div>
 
@@ -56,7 +65,7 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
           onClick={() => setSwitcherOpen((open) => !open)}
           aria-expanded={switcherOpen}
           disabled={projects.length === 0}
-          className='flex w-full items-center justify-between rounded-xl border border-emerald-800 bg-emerald-900/70 px-3 py-2.5 text-left disabled:cursor-default'
+          className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/20 bg-black/15 px-3 py-2 text-left disabled:cursor-default ${FOCUS_RING}`}
         >
           <span className='min-w-0'>
             <strong className='block truncate text-sm'>{currentProject?.name || 'No project'}</strong>
@@ -64,7 +73,7 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
           {projects.length > 0 && <FiChevronDown aria-hidden='true' className='shrink-0' />}
         </button>
         {switcherOpen && (
-          <div className='absolute inset-x-0 top-full z-10 mt-1.5 overflow-hidden rounded-xl border border-emerald-800 bg-emerald-900 shadow-xl'>
+          <div className='absolute inset-x-0 top-full z-10 mt-1.5 overflow-hidden rounded-xl border border-[#463f37] bg-[#21221f] shadow-xl'>
             {projects.map((project) => (
               <Link
                 key={project.key}
@@ -73,14 +82,14 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
                   setSwitcherOpen(false);
                   onNavigate?.();
                 }}
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 text-sm ${
+                className={`flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-sm ${
                   project.key === currentProject?.key
-                    ? 'bg-emerald-800 font-semibold text-white'
-                    : 'text-emerald-100/80 hover:bg-emerald-800/60 hover:text-white'
+                    ? 'bg-[#145b43] font-semibold text-white'
+                    : 'text-[#faf3e6]/85 hover:bg-white/10 hover:text-white'
                 }`}
               >
                 <span className='min-w-0 truncate'>{project.name}</span>
-                <span className='shrink-0 text-[10px] font-bold uppercase text-emerald-300/70'>{project.key}</span>
+                <span className='shrink-0 font-mono text-xs font-bold uppercase text-[#c9bbaa]'>{project.key}</span>
               </Link>
             ))}
             <Link
@@ -89,53 +98,78 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
                 setSwitcherOpen(false);
                 onNavigate?.();
               }}
-              className='block border-t border-emerald-800 px-3 py-2.5 text-xs font-semibold text-emerald-300 hover:bg-emerald-800/60'
+              className='flex min-h-[44px] items-center border-t border-[#463f37] px-3 py-2 text-xs font-semibold text-[#88dbb6] hover:bg-white/10'
             >
               Manage projects
             </Link>
           </div>
         )}
       </div>
-      <p className='mb-2 mt-7 px-2 text-[10px] font-bold uppercase tracking-[.16em] text-emerald-200/80'>
-        Plan and deliver
-      </p>
+
+      <p className='mb-2 mt-6 px-2 text-xs font-bold uppercase tracking-[.12em] text-[#faf3e6]/80'>Plan and deliver</p>
       <nav aria-label='Issueboard navigation' className='space-y-1'>
-        {navigation.map(({ view, label, icon: Icon }, index) => (
-          <div key={view}>
-            {index === 5 && <p className='mb-2 mt-5 px-2 text-xs font-semibold text-emerald-200/80'>Workspace</p>}
-            <Link
-              aria-current={currentView === view ? 'page' : undefined}
-              href={workspaceHref(view, navExtra)}
-              onClick={onNavigate}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition ${
-                currentView === view
-                  ? 'bg-emerald-800 text-white font-semibold'
-                  : 'text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
-              }`}
-            >
-              <Icon aria-hidden='true' />
-              {label}
-            </Link>
-          </div>
+        {PRIMARY_NAV.map(({ view, label, icon: Icon }) => (
+          <Link
+            key={view}
+            aria-current={currentView === view ? 'page' : undefined}
+            href={workspaceHref(view, navExtra)}
+            onClick={onNavigate}
+            className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${FOCUS_RING} ${
+              currentView === view
+                ? 'bg-black/25 font-semibold text-white'
+                : 'text-[#faf3e6]/80 hover:bg-white/10 hover:text-white'
+            }`}
+          >
+            <Icon aria-hidden='true' />
+            {label}
+          </Link>
         ))}
+
+        <details className='pt-3' open={secondaryActive || undefined}>
+          <summary
+            className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-lg px-2 text-xs font-semibold uppercase tracking-[.14em] text-[#faf3e6]/75 hover:text-white ${FOCUS_RING}`}
+          >
+            <span>Workspace</span>
+            <FiChevronDown aria-hidden='true' className='size-3.5' />
+          </summary>
+          <div className='mt-1 space-y-1'>
+            {SECONDARY_NAV.map(({ view, label, icon: Icon }) => (
+              <Link
+                key={view}
+                aria-current={currentView === view ? 'page' : undefined}
+                href={workspaceHref(view, navExtra)}
+                onClick={onNavigate}
+                className={`flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${FOCUS_RING} ${
+                  currentView === view
+                    ? 'bg-black/25 font-semibold text-white'
+                    : 'text-[#faf3e6]/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon aria-hidden='true' />
+                {label}
+              </Link>
+            ))}
+          </div>
+        </details>
       </nav>
-      <div className='mt-auto border-t border-emerald-800 pt-4'>
-        <p className='truncate text-xs text-emerald-100/60'>{adminEmail}</p>
-        <div className='mt-3 flex items-center justify-between'>
+
+      <div className='mt-auto border-t border-white/15 pt-4'>
+        <p className='truncate text-xs text-[#faf3e6]/75'>{adminEmail}</p>
+        <div className='mt-2 flex items-center justify-between gap-1'>
           <ThemeToggle />
           <button
             type='button'
             onClick={() => setSettingsOpen(true)}
             title='Account preferences'
             aria-label='Account preferences'
-            className='rounded-lg p-1.5 text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
+            className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-[#faf3e6]/85 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
           >
             <FiSettings className='size-4' />
           </button>
           <button
             type='button'
             onClick={() => signOut({ callbackUrl: '/admin/login' })}
-            className='rounded-lg px-2 py-1 text-xs font-semibold text-emerald-100/70 hover:bg-emerald-900 hover:text-white'
+            className={`inline-flex min-h-[44px] items-center rounded-lg px-2.5 text-xs font-semibold text-[#faf3e6]/85 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
           >
             Sign out
           </button>
@@ -153,6 +187,7 @@ const IssueboardShell = ({
   currentProject,
   projects,
   title,
+  titleAs: TitleTag = 'h1',
   subtitle,
   headerActions,
   onCreate,
@@ -165,7 +200,7 @@ const IssueboardShell = ({
   useEffect(() => setMenuOpen(false), [router.asPath]);
 
   return (
-    <div className='h-dvh overflow-hidden flex bg-slate-100 font-Inter text-slate-900 dark:bg-slate-950 dark:text-slate-100'>
+    <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
       <div className='fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block'>
         <Sidebar
           adminEmail={adminEmail}
@@ -175,7 +210,7 @@ const IssueboardShell = ({
         />
       </div>
       <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} className='fixed inset-0 z-50 lg:hidden'>
-        <div className='absolute inset-0 bg-slate-950/60' aria-hidden='true' />
+        <div className='absolute inset-0 bg-[#191a18]/60' aria-hidden='true' />
         <DialogPanel className='relative h-full w-[min(86vw,17rem)]'>
           <DialogTitle className='sr-only'>Issueboard navigation</DialogTitle>
           <Sidebar
@@ -189,40 +224,58 @@ const IssueboardShell = ({
             type='button'
             aria-label='Close menu'
             onClick={() => setMenuOpen(false)}
-            className='absolute right-2 top-1 grid size-8 place-items-center rounded-lg text-white hover:bg-emerald-900'
+            className={`absolute right-2 top-2 grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-white hover:bg-white/15 ${FOCUS_RING}`}
           >
             <FiX />
           </button>
         </DialogPanel>
       </Dialog>
-      <div className='flex flex-col flex-1 h-dvh min-w-0 lg:pl-[17rem] overflow-hidden'>
-        <header className='shrink-0 z-30 flex min-h-16 flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-4 py-2 md:px-7 dark:border-slate-800 dark:bg-slate-900'>
+
+      <div className='flex h-dvh min-w-0 flex-1 flex-col overflow-hidden lg:pl-[17rem]'>
+        <header className='z-30 flex min-h-16 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] bg-[#fcf8ef] px-4 py-2 dark:border-[#463f37] dark:bg-[#21221f] md:px-7'>
           <button
             type='button'
-            aria-label='Open issueboard navigation'
+            aria-label='Open issueboard views'
             onClick={() => setMenuOpen(true)}
-            className='grid size-10 place-items-center rounded-lg border border-slate-300 lg:hidden dark:border-slate-700'
+            className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] lg:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
           >
             <FiMenu />
           </button>
           <div className='min-w-0 flex-1'>
-            <span className='hidden text-[11px] text-slate-500 sm:block'>
+            <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>
               Issueboard{currentProject ? ` / ${currentProject.name}` : ''}
             </span>
             <div className='flex items-center gap-2'>
-              <h1 className='truncate text-lg font-bold tracking-tight'>{title}</h1>
+              {/* Pages whose content carries the real heading (e.g. an issue's title) render this as a label. */}
+              <TitleTag
+                className='truncate text-xl font-normal tracking-[-0.02em] text-[#302821] dark:text-[#faf3e6]'
+                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+              >
+                {title}
+              </TitleTag>
               {subtitle && (
-                <span className='hidden text-xs text-slate-500 md:inline-flex items-center rounded-md bg-slate-200/60 dark:bg-slate-800/80 px-2 py-0.5 font-medium'>
+                <span className='hidden items-center rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-2 py-0.5 text-xs font-medium text-[#635648] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] md:inline-flex'>
                   {subtitle}
                 </span>
               )}
             </div>
           </div>
+
           {headerActions && (
             <div className='order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto'>
               {headerActions}
             </div>
           )}
+
+          <button
+            type='button'
+            onClick={openAdminSearch}
+            aria-label='Search workspace'
+            className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] md:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+          >
+            <FiSearch aria-hidden='true' />
+          </button>
+
           {onCreate && (
             <button
               type='button'
@@ -230,23 +283,28 @@ const IssueboardShell = ({
               disabled={createDisabled}
               aria-label='Create issue'
               title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
-              className='button inline-flex shrink-0 items-center gap-2 text-sm disabled:cursor-not-allowed disabled:opacity-50'
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#145b43] px-3.5 text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
             >
-              <FiPlus aria-hidden='true' />{' '}
+              <FiPlus aria-hidden='true' />
               <span>
                 Create<span className='hidden sm:inline'> issue</span>
               </span>
             </button>
           )}
         </header>
+
         <main
           id='issueboard-main'
-          className={`mx-auto w-full max-w-[100rem] p-4 md:p-6 flex-1 min-h-0 ${
+          className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
             currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
           }`}
         >
           {children}
         </main>
+      </div>
+
+      <div className='md:hidden'>
+        <AdminMobileNav onOpenQuickAdd={onCreate ? () => onCreate() : undefined} onOpenSearch={openAdminSearch} />
       </div>
     </div>
   );

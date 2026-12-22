@@ -1,12 +1,18 @@
 .canvas,
 .subpage,
-.loading {
+.loading,
+.nav,
+.sheet {
   --paper: #fcf8ef;
   --ink: #302821;
   --muted: #706153;
   --green: #145b43;
   --line: #dfd7c8;
   --accent: #8d422b;
+}
+.canvas,
+.subpage,
+.loading {
   min-height: 100%;
   background: var(--paper);
   color: var(--ink);
@@ -14,7 +20,9 @@
 }
 :global(.dark) .canvas,
 :global(.dark) .subpage,
-:global(.dark) .loading {
+:global(.dark) .loading,
+:global(.dark) .nav,
+:global(.dark) .sheet {
   --paper: #191a18;
   --ink: #faf3e6;
   --muted: #c9bbaa;

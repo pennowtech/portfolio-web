@@ -23,7 +23,7 @@ export const MarkdownMessage = ({ content }) => (
           if (inline) {
             return (
               <code
-                className='bg-slate-200 dark:bg-slate-900/90 text-amber-900 dark:text-amber-300 px-1.5 py-0.5 rounded text-xs font-sans font-medium'
+                className='rounded bg-[#f7f1e3] px-1.5 py-0.5 font-mono text-xs font-medium text-[#8d422b] dark:bg-[#191a18] dark:text-[#f2b799]'
                 {...props}
               >
                 {children}
@@ -31,7 +31,7 @@ export const MarkdownMessage = ({ content }) => (
             );
           }
           return (
-            <pre className='bg-slate-100 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 p-3 rounded-xl overflow-x-auto text-xs text-slate-800 dark:text-slate-200 font-sans my-2.5'>
+            <pre className='my-2.5 overflow-x-auto rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] p-3 font-mono text-xs text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
               <code {...props}>{children}</code>
             </pre>
           );
@@ -41,42 +41,42 @@ export const MarkdownMessage = ({ content }) => (
         ol: ({ children }) => <ol className='list-decimal pl-5 mb-2 space-y-1 font-sans'>{children}</ol>,
         li: ({ children }) => <li className='leading-relaxed font-sans'>{children}</li>,
         h1: ({ children }) => (
-          <h3 className='text-sm font-bold text-slate-900 dark:text-white mt-3 mb-1 font-sans'>{children}</h3>
+          <h3 className='mt-3 mb-1 font-sans text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>{children}</h3>
         ),
         h2: ({ children }) => (
-          <h3 className='text-sm font-bold text-slate-900 dark:text-white mt-3 mb-1 font-sans'>{children}</h3>
+          <h3 className='mt-3 mb-1 font-sans text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>{children}</h3>
         ),
         h3: ({ children }) => (
-          <h4 className='text-xs font-bold text-slate-800 dark:text-slate-200 mt-2 mb-1 font-sans'>{children}</h4>
+          <h4 className='mt-2 mb-1 font-sans text-xs font-bold text-[#302821] dark:text-[#faf3e6]'>{children}</h4>
         ),
         blockquote: ({ children }) => (
-          <blockquote className='border-l-2 border-indigo-500 pl-3 py-1 my-2 text-slate-600 dark:text-slate-300 italic font-sans'>
+          <blockquote className='my-2 border-l-2 border-[#d38b30] py-1 pl-3 font-sans italic text-[#635648] dark:text-[#c9bbaa]'>
             {children}
           </blockquote>
         ),
-        del: ({ children }) => <del className='text-slate-400 dark:text-slate-500'>{children}</del>,
+        del: ({ children }) => <del className='text-[#635648] dark:text-[#c9bbaa]'>{children}</del>,
         a: ({ children, href }) => (
           <a
             href={href}
             target='_blank'
             rel='noopener noreferrer'
-            className='font-medium text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-800 dark:text-indigo-400 dark:decoration-indigo-700'
+            className='font-medium text-[#145b43] underline decoration-[#145b43]/40 underline-offset-2 hover:text-[#104a36] dark:text-[#88dbb6] dark:decoration-[#88dbb6]/40'
           >
             {children}
           </a>
         ),
         table: ({ children }) => (
-          <div className='my-2.5 overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700'>
+          <div className='my-2.5 overflow-x-auto rounded-lg border border-[#dfd7c8] dark:border-[#463f37]'>
             <table className='w-full border-collapse text-left text-[12px]'>{children}</table>
           </div>
         ),
-        thead: ({ children }) => <thead className='bg-slate-100 dark:bg-slate-800'>{children}</thead>,
-        tbody: ({ children }) => <tbody className='divide-y divide-slate-100 dark:divide-slate-800'>{children}</tbody>,
+        thead: ({ children }) => <thead className='bg-[#f7f1e3] dark:bg-[#191a18]'>{children}</thead>,
+        tbody: ({ children }) => <tbody className='divide-y divide-[#dfd7c8] dark:divide-[#463f37]'>{children}</tbody>,
         tr: ({ children }) => <tr>{children}</tr>,
         th: ({ children }) => (
-          <th className='whitespace-nowrap px-2.5 py-1.5 font-bold text-slate-700 dark:text-slate-200'>{children}</th>
+          <th className='whitespace-nowrap px-2.5 py-1.5 font-bold text-[#302821] dark:text-[#faf3e6]'>{children}</th>
         ),
-        td: ({ children }) => <td className='px-2.5 py-1.5 align-top text-slate-700 dark:text-slate-300'>{children}</td>
+        td: ({ children }) => <td className='px-2.5 py-1.5 align-top text-[#302821] dark:text-[#faf3e6]'>{children}</td>
       }}
     >
       {content}

@@ -168,7 +168,8 @@ export const getNotionArticleForEditing = async (pageId) => {
     published: page.properties?.Published?.checkbox === true,
     coverUrl: page.cover?.type === 'external' ? page.cover.external.url : '',
     markdown,
-    notionUrl: page.url
+    notionUrl: page.url,
+    updatedAt: page.last_edited_time || ''
   };
 };
 

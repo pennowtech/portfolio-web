@@ -9,7 +9,7 @@ const PostDate = ({ date, readingTime, author, variant = 'default' }) => {
 
   if (variant === 'card') {
     return (
-      <div className='flex flex-wrap items-center gap-x-3 gap-y-1 font-Monda text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-300'>
+      <div className='flex flex-wrap items-center gap-x-3 gap-y-1 font-Monda text-xs font-medium text-slate-600 dark:text-slate-300'>
         {date && (
           <span className='flex items-center gap-1.5'>
             <BiCalendar aria-hidden='true' className='text-base' />
@@ -30,9 +30,7 @@ const PostDate = ({ date, readingTime, author, variant = 'default' }) => {
     const toneClass = variant === 'photoHero' ? 'text-slate-100' : 'text-slate-700 dark:text-slate-200';
 
     return (
-      <div
-        className={`flex flex-wrap items-center gap-x-4 gap-y-2 font-Monda text-xs font-semibold uppercase tracking-wide sm:text-sm ${toneClass}`}
-      >
+      <div className={`flex flex-wrap items-center gap-x-4 gap-y-2 font-Monda text-sm font-semibold ${toneClass}`}>
         {author && (
           <span className='flex items-center gap-1.5'>
             <BiUserCircle aria-hidden='true' className='text-lg' />

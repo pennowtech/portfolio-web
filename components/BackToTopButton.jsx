@@ -1,18 +1,13 @@
-import { useEffect, useState } from 'react';
+import useScrollDirection from '../utils/useScrollDirection';
 import { FiArrowUp } from 'react-icons/fi';
 import { useLanguage } from '../utils/LanguageContext';
 
 const BackToTopButton = () => {
   const { t } = useLanguage();
-  const [isVisible, setIsVisible] = useState(false);
-
-  useEffect(() => {
-    const updateVisibility = () => setIsVisible(window.scrollY > 480);
-
-    updateVisibility();
-    window.addEventListener('scroll', updateVisibility, { passive: true });
-    return () => window.removeEventListener('scroll', updateVisibility);
-  }, []);
+  // Only offered while the reader scrolls back up: on a phone a fixed button
+  // that stays out while reading sits on top of the text.
+  const { direction, y } = useScrollDirection();
+  const isVisible = direction === 'up' && y > 480;
 
   const scrollToTop = () => {
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

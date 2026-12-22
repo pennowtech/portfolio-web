@@ -743,29 +743,15 @@
 .reader[data-theme] .readerAi > aside :where(div, span, button, p, b, form, textarea, hr, pre, code, a) {
   border-color: var(--line);
 }
-.reader[data-theme] .readerAi > aside :is([class*='text-slate-'], [class*='text-indigo-'], [class*='text-amber-']) {
+.reader[data-theme] .readerAi > aside :is([class*='text-slate-'], [class*='text-indigo-']) {
   color: var(--ink);
 }
 .reader[data-theme]
   .readerAi
   > aside
-  :is(
-    [class*='bg-slate-'],
-    [class*='bg-white'],
-    [class*='bg-amber-'],
-    [class*='bg-indigo-'],
-    [class*='bg-emerald-'],
-    textarea
-  ):not(dialog *) {
+  :is([class*='bg-slate-'], [class*='bg-white'], [class*='bg-indigo-'], textarea):not(dialog *) {
   background: var(--wash);
   color: var(--ink);
-}
-.reader[data-theme] .readerAi > aside :is([class*='bg-gradient-'], button:hover:not(:has(span))):not(dialog *) {
-  background: var(--accent);
-  color: var(--paper);
-}
-.reader[data-theme] .readerAi > aside [class*='bg-gradient-'] svg {
-  color: inherit;
 }
 .reader[data-theme] .readerAi > aside textarea {
   min-width: 0;

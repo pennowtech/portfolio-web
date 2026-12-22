@@ -1,21 +1,35 @@
 import React from 'react';
 import AdminLayout from '@components/admin/AdminLayout';
 import DraftRecoveryPage from '@components/admin/DraftRecoveryPage';
+import usePhoneLayout from '@components/admin/books/usePhoneLayout';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { isIssueboardDevAuthBypassEnabled, issueboardDevIdentity } from '@utils/issueboardAuth';
 import { getServerSession } from 'next-auth/next';
 
-const RecoveryPage = ({ adminEmail }) => (
-  <AdminLayout
-    adminEmail={adminEmail}
-    title='Draft History | SinghBuildsTech'
-    description='Private SinghBuildsTech draft history and recovery.'
-    hideContextSidebar={true}
-    hideHeader={true}
-  >
-    <DraftRecoveryPage adminEmail={adminEmail} />
-  </AdminLayout>
-);
+const RecoveryPage = ({ adminEmail }) => {
+  const isCompact = usePhoneLayout();
+  return (
+    <AdminLayout
+      focusMode={isCompact !== false}
+      adminEmail={adminEmail}
+      title='Draft History | SinghBuildsTech'
+      description='Private SinghBuildsTech draft history and recovery.'
+      hideContextSidebar={true}
+      hideHeader={true}
+    >
+      {isCompact === null ? (
+        <div
+          className='min-h-dvh bg-[#fcf8ef] p-6 text-sm text-[#635648] dark:bg-[#191a18] dark:text-[#c9bbaa]'
+          role='status'
+        >
+          Opening draft history…
+        </div>
+      ) : (
+        <DraftRecoveryPage adminEmail={adminEmail} mobile={isCompact === true} />
+      )}
+    </AdminLayout>
+  );
+};
 
 export const getServerSideProps = async ({ req, res }) => {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -32,5 +46,8 @@ export const getServerSideProps = async ({ req, res }) => {
     return { redirect: { destination: '/admin/login', permanent: false } };
   }
 };
+
+// AdminLayout renders its own <main>; tell _app not to wrap the page in a second one.
+RecoveryPage.ownMain = true;
 
 export default RecoveryPage;

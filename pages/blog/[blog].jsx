@@ -6,6 +6,7 @@ import { getPublishedBlogPosts, getSingleBlogPost } from '@utils/notion';
 import dynamic from 'next/dynamic';
 import HeaderMain from '@components/HeaderMain';
 import PrevNextPosts from '@components/Post/PrevNextPosts';
+import ArticleEndNav from '@components/Post/ArticleEndNav';
 import BlogTitleBar from '@components/BlogTitleBar';
 import Article from '@components/Article';
 import FullLayout from '@components/FullLayout';
@@ -20,7 +21,40 @@ const ToC = dynamic(() => import('@components/ToC'), {
   ssr: false
 });
 
-const PostPage = ({ postMeta, markdown, compiledMDSource }) => {
+// Notion pages often open with the title again as a heading; the hero already
+// shows it, so drop a leading heading that matches the title.
+const normalizeTitle = (text) =>
+  String(text || '')
+    .replace(/[*_`#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+
+const stripLeadingTitle = (markdown, title) => {
+  const match = /^\s*#{1,3}\s+(.+?)\s*#*\s*(?:\n|$)/.exec(markdown || '');
+  if (!match || !title || normalizeTitle(match[1]) !== normalizeTitle(title)) return markdown;
+  return markdown.slice(match[0].length).replace(/^\s+/, '');
+};
+
+const RELATED_LIMIT = 3;
+
+// Up to three other posts sharing the article's first tag.
+const findRelated = async (postMeta) => {
+  const tag = postMeta.tags?.[0]?.name;
+  if (!tag) return { relatedTag: '', related: [] };
+  try {
+    const posts = await getPublishedBlogPosts();
+    const related = posts
+      .filter((post) => post.slug !== postMeta.slug && post.tags?.some((postTag) => postTag.name === tag))
+      .slice(0, RELATED_LIMIT)
+      .map((post) => ({ slug: post.slug, title: post.title, date: post.date || '' }));
+    return { relatedTag: tag, related };
+  } catch {
+    return { relatedTag: tag, related: [] };
+  }
+};
+
+const PostPage = ({ postMeta, markdown, compiledMDSource, relatedTag = '', related = [] }) => {
   const metaInfo = {
     title: postMeta.title,
     metaKeywords: postMeta.tags?.map((tag) => tag.name) ?? [],
@@ -32,20 +66,27 @@ const PostPage = ({ postMeta, markdown, compiledMDSource }) => {
   return (
     <FullLayout metaInfo={metaInfo}>
       <HeaderMain />
-      <BlogTitleBar postMeta={postMeta} />
+      <main id='main-content' tabIndex={-1} className='outline-none'>
+        <BlogTitleBar postMeta={postMeta} />
 
-      <main className='mx-auto grid w-full max-w-[1180px] min-w-0 gap-8 px-4 py-8 md:px-6 md:py-12 xl:grid-cols-[minmax(0,46rem)_17rem] xl:gap-12 xl:px-8'>
-        <div className='min-w-0'>
-          <Article mdxSource={compiledMDSource} />
-          <PrevNextPosts postsNextPrevInfo={postMeta.infoPrevNextPost} />
+        <div className='reading-surface bg-white text-slate-800 dark:bg-graphite-900 dark:text-slate-200'>
+          <div className='mx-auto grid w-full max-w-[1180px] min-w-0 gap-8 px-4 py-8 md:px-6 md:py-12 xl:grid-cols-[minmax(0,46rem)_17rem] xl:gap-12 xl:px-8'>
+            <div className='min-w-0'>
+              <Article mdxSource={compiledMDSource} />
+              <ArticleEndNav title={postMeta.title} tag={relatedTag} related={related} />
+              <PrevNextPosts postsNextPrevInfo={postMeta.infoPrevNextPost} />
+            </div>
+            <aside className='order-first min-w-0 xl:order-last'>
+              <ToC content={markdown} />
+            </aside>
+          </div>
         </div>
-        <aside className='order-first min-w-0 xl:order-last'>
-          <ToC content={markdown} />
-        </aside>
       </main>
     </FullLayout>
   );
 };
+
+PostPage.ownMain = true;
 
 export const getStaticProps = async (context) => {
   const { blog } = context.params;
@@ -66,11 +107,13 @@ export const getStaticProps = async (context) => {
           : {}
       };
 
+      const body = stripLeadingTitle(markdown, postMeta.title);
       return {
         props: {
-          markdown,
+          markdown: body,
           postMeta,
-          compiledMDSource: markdown
+          compiledMDSource: body,
+          ...(await findRelated(postMeta))
         },
         revalidate: 60
       };
@@ -86,13 +129,14 @@ export const getStaticProps = async (context) => {
     return { notFound: true, revalidate: 60 };
   }
 
-  const compiledMDSource = post.markdown;
+  const body = stripLeadingTitle(post.markdown, post.postMeta.title);
 
   return {
     props: {
-      markdown: post.markdown,
+      markdown: body,
       postMeta: post.postMeta,
-      compiledMDSource
+      compiledMDSource: body,
+      ...(await findRelated(post.postMeta))
     },
     revalidate: 60
   };

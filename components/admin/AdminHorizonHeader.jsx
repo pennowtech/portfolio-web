@@ -16,8 +16,6 @@ import { useTheme } from 'next-themes';
 import { signOut } from 'next-auth/react';
 import { isMacPlatform } from '@utils/admin/adminSearchData';
 
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
-
 const TABS = [
   {
     id: 'articles',
@@ -56,16 +54,24 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
     setMounted(true);
   }, []);
 
-  // Close Quick Add dropdown when clicking outside
+  // Close Quick Add dropdown on outside click or Escape
   useEffect(() => {
+    if (!quickAddOpen) return undefined;
     const handleClickOutside = (e) => {
       if (quickAddRef.current && !quickAddRef.current.contains(e.target)) {
         setQuickAddOpen(false);
       }
     };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setQuickAddOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [quickAddOpen]);
 
   return (
     <header className='relative z-30 flex h-13 shrink-0 items-center justify-between border-b border-[#dfd7c8] bg-[#fcf8ef]/95 px-4 text-[#302821] backdrop-blur-xl dark:border-[#463f37] dark:bg-[#21221f]/95 dark:text-[#faf3e6]'>
@@ -80,14 +86,6 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
           </span>
           <span className='hidden font-semibold text-[#635648] dark:text-[#c9bbaa] sm:inline'>SinghBuildsTech</span>
         </Link>
-        {APP_VERSION && (
-          <span
-            title={`Released version v${APP_VERSION}`}
-            className='hidden rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-slate-500 md:inline dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-400'
-          >
-            v{APP_VERSION}
-          </span>
-        )}
       </div>
 
       {/* Center Stage: Segmented Panoramic Tabs */}
@@ -143,29 +141,39 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
         <div className='relative' ref={quickAddRef}>
           <button
             type='button'
+            aria-haspopup='menu'
+            aria-expanded={quickAddOpen}
             onClick={() => setQuickAddOpen((prev) => !prev)}
-            className='inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#145b43] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#104a36] active:scale-95'
+            className='inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1.5 text-xs font-bold text-[#302821] transition hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] active:scale-95 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
           >
-            <FiPlus className='size-3.5 stroke-[2.5]' />
+            <FiPlus className='size-3.5 stroke-[2.5]' aria-hidden='true' />
             <span className='hidden sm:inline'>Quick Add</span>
-            <FiChevronDown className={`size-3 transition duration-150 ${quickAddOpen ? 'rotate-180' : ''}`} />
+            <FiChevronDown
+              aria-hidden='true'
+              className={`size-3 transition duration-150 ${quickAddOpen ? 'rotate-180' : ''}`}
+            />
           </button>
 
           {quickAddOpen && (
-            <div className='absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'>
+            <div
+              role='menu'
+              aria-label='Create new item'
+              className='absolute right-0 top-full z-50 mt-1.5 w-52 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
+            >
               <div className='px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
                 Create New
               </div>
               <button
                 type='button'
+                role='menuitem'
                 onClick={() => {
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('article');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#145b43]/10 hover:text-[#145b43] dark:text-[#faf3e6] dark:hover:bg-[#88dbb6]/15 dark:hover:text-[#88dbb6]'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#145b43]/10 hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#88dbb6]/15 dark:hover:text-[#88dbb6]'
               >
                 <span className='grid size-6 place-items-center rounded-md border border-[#145b43]/25 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'>
-                  <FiEdit3 className='size-3' />
+                  <FiEdit3 className='size-3' aria-hidden='true' />
                 </span>
                 <div>
                   <div className='leading-tight'>Write Article</div>
@@ -175,14 +183,15 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
 
               <button
                 type='button'
+                role='menuitem'
                 onClick={() => {
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('issue');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
               >
                 <span className='grid size-6 place-items-center rounded-md border border-[#d38b30]/35 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/30 dark:bg-[#f2b799]/15 dark:text-[#f2b799]'>
-                  <FiTrello className='size-3' />
+                  <FiTrello className='size-3' aria-hidden='true' />
                 </span>
                 <div>
                   <div className='leading-tight'>Create Issue</div>
@@ -192,14 +201,15 @@ export const AdminHorizonHeader = ({ adminEmail, onOpenCommandPalette, onOpenQui
 
               <button
                 type='button'
+                role='menuitem'
                 onClick={() => {
                   setQuickAddOpen(false);
                   onOpenQuickAdd?.('book');
                 }}
-                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
+                className='flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-[#302821] transition hover:bg-[#d38b30]/12 hover:text-[#8d422b] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#f2b799]/15 dark:hover:text-[#f2b799]'
               >
                 <span className='grid size-6 place-items-center rounded-md border border-[#d38b30]/35 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/30 dark:bg-[#f2b799]/15 dark:text-[#f2b799]'>
-                  <FiBookOpen className='size-3' />
+                  <FiBookOpen className='size-3' aria-hidden='true' />
                 </span>
                 <div>
                   <div className='leading-tight'>Add Book Record</div>

@@ -256,40 +256,43 @@ const ToolChip = ({ call, result, chatId }) => {
       await undoChange({ name: call.name, args: call.args, before: change.before, after: change.after }, scope);
       setUndone(true);
     } catch (error) {
-      if (scope !== 'books') setUndoError(error.message);
-      // books: surfaced via the button staying enabled; a toast-level error isn't critical for an undo attempt
+      setUndoError(error?.message || 'Could not undo this change.');
     } finally {
       setUndoing(false);
     }
   };
 
   return (
-    <div className='flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-[11px] text-slate-600 dark:border-slate-700/80 dark:bg-slate-800/60 dark:text-slate-300'>
+    <div className='flex flex-wrap items-center gap-2 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1.5 text-[11px] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
       {skipped ? (
-        <FiX className='size-3 shrink-0 text-slate-400' />
+        <FiX aria-hidden='true' className='size-3 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
       ) : hasError ? (
-        <FiAlertTriangle className='size-3 shrink-0 text-rose-500' />
+        <FiAlertTriangle aria-hidden='true' className='size-3 shrink-0 text-rose-700 dark:text-rose-300' />
       ) : (
-        <FiCheck className='size-3 shrink-0 text-emerald-500' />
+        <FiCheck aria-hidden='true' className='size-3 shrink-0 text-[#145b43] dark:text-[#88dbb6]' />
       )}
       <span className='truncate'>
         {label}
-        {detail ? <span className='text-slate-400'> · {detail}</span> : ''}
-        {hasError ? <span className='text-rose-500'> — {result.content.error}</span> : ''}
-        {skipped ? <span className='text-slate-400'> — rejected</span> : ''}
+        {detail ? <span className='text-[#635648] dark:text-[#c9bbaa]'> · {detail}</span> : ''}
+        {hasError ? <span className='text-rose-700 dark:text-rose-300'> — {result.content.error}</span> : ''}
+        {skipped ? <span className='text-[#635648] dark:text-[#c9bbaa]'> — rejected</span> : ''}
       </span>
-      {undoError && <span className='ml-auto shrink-0 text-amber-600 dark:text-amber-400'>{undoError}</span>}
-      {change && !undone && !undoError && (call.name === 'update_book' || (scope === 'article' && change.after)) && (
+      {undoError && (
+        <span role='alert' className='ml-auto shrink-0 font-semibold text-rose-700 dark:text-rose-300'>
+          {undoError}
+        </span>
+      )}
+      {change && !undone && (call.name === 'update_book' || (scope === 'article' && change.after)) && (
         <button
           type='button'
           onClick={handleUndo}
           disabled={undoing}
-          className='ml-auto shrink-0 font-semibold text-indigo-600 hover:text-indigo-800 disabled:opacity-50 dark:text-indigo-400'
+          className='ml-auto min-h-8 shrink-0 rounded px-1.5 font-semibold text-[#145b43] hover:underline disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
         >
           {undoing ? 'Undoing…' : 'Undo'}
         </button>
       )}
-      {undone && <span className='ml-auto shrink-0 font-semibold text-emerald-600 dark:text-emerald-400'>Undone</span>}
+      {undone && <span className='ml-auto shrink-0 font-semibold text-[#145b43] dark:text-[#88dbb6]'>Undone</span>}
     </div>
   );
 };
@@ -371,7 +374,7 @@ const PendingApprovalCard = ({ chat }) => {
           type='button'
           disabled={busy || chosen === 0}
           onClick={() => resolve(new Set(chat.pendingCalls.filter((c) => !skipped.has(c.id)).map((c) => c.id)))}
-          className='flex-1 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white hover:bg-indigo-500 disabled:opacity-50'
+          className='min-h-10 flex-[1.5] rounded-lg bg-[#145b43] px-3 py-1.5 font-bold text-white hover:bg-[#104a36] disabled:opacity-50 focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18]'
         >
           {chosen === chat.pendingCalls.length
             ? isArticle
@@ -385,7 +388,7 @@ const PendingApprovalCard = ({ chat }) => {
           type='button'
           disabled={busy}
           onClick={() => resolve(new Set())}
-          className='flex-1 rounded-lg bg-slate-200 px-3 py-1.5 font-bold text-slate-700 hover:bg-slate-300 disabled:opacity-50 dark:bg-slate-800 dark:text-slate-200'
+          className='min-h-10 flex-1 rounded-lg border border-[#dfd7c8] bg-transparent px-3 py-1.5 font-bold text-[#302821] hover:bg-[#f7f1e3] disabled:opacity-50 focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
         >
           Reject all
         </button>
@@ -415,9 +418,15 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
   };
 
   return (
-    <div className='absolute left-0 top-9 z-10 max-h-80 w-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
+    <div
+      role='menu'
+      aria-label='AI providers and models'
+      className='absolute left-0 top-9 z-20 max-h-80 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
+    >
       {providers.length === 0 && (
-        <p className='px-2 py-3 text-center text-xs text-slate-400'>No assistants configured yet.</p>
+        <p className='px-2 py-3 text-center text-xs text-[#635648] dark:text-[#c9bbaa]'>
+          No assistants configured yet.
+        </p>
       )}
       {providers.map((p) => {
         const ready = isProviderReady(p);
@@ -426,17 +435,18 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
           <div key={p.id}>
             <button
               type='button'
-              aria-pressed={isActive}
+              role='menuitemradio'
+              aria-checked={isActive}
               onClick={() => (ready ? pick(p.id) : onOpenSettings())}
-              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${
+              className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
                 isActive
-                  ? 'bg-indigo-50 text-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200'
-                  : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                  ? 'bg-emerald-50 text-[#145b43] dark:bg-emerald-950/40 dark:text-[#88dbb6]'
+                  : 'text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
               }`}
             >
               <ProviderMark instance={p} size={18} />
               <span className='min-w-0 flex-1 truncate font-semibold'>{providerDisplayName(p)}</span>
-              <span className='shrink-0 text-[10px] text-slate-400'>
+              <span className='shrink-0 text-[10px] text-[#635648] dark:text-[#c9bbaa]'>
                 {ready ? (PROVIDER_KINDS[p.kind]?.local ? 'local' : 'cloud') : 'Set up…'}
               </span>
             </button>
@@ -446,12 +456,13 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
                   <button
                     key={m}
                     type='button'
-                    aria-pressed={m === activeModelId}
+                    role='menuitemradio'
+                    aria-checked={m === activeModelId}
                     onClick={() => pick(p.id, m)}
-                    className={`rounded-md px-2 py-1 text-left text-[11px] ${
+                    className={`min-h-8 rounded-md px-2 py-1 text-left text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
                       m === activeModelId
-                        ? 'font-bold text-indigo-700 dark:text-indigo-300'
-                        : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                        ? 'font-bold text-[#145b43] dark:text-[#88dbb6]'
+                        : 'text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
                     }`}
                   >
                     {shortModelLabel(m)}
@@ -462,14 +473,15 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
           </div>
         );
       })}
-      <hr className='my-1 border-slate-100 dark:border-slate-800' />
+      <hr className='my-1 border-[#dfd7c8] dark:border-[#463f37]' />
       <button
         type='button'
+        role='menuitem'
         onClick={() => {
           onClose();
           onOpenSettings();
         }}
-        className='w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+        className='min-h-9 w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] hover:text-[#302821] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
       >
         AI settings…
       </button>
@@ -505,8 +517,8 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
         <div
           className={`rounded-2xl px-3.5 py-2.5 text-[13px] ${
             msg.role === 'user'
-              ? 'bg-gradient-to-r from-indigo-600 to-indigo-700 text-white'
-              : 'border border-slate-200 bg-slate-100/80 text-slate-800 dark:border-slate-700/80 dark:bg-slate-800/80 dark:text-slate-100'
+              ? 'bg-[#145b43] text-white dark:bg-[#88dbb6] dark:text-[#191a18]'
+              : 'border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
           }`}
         >
           {msg.role === 'user' ? (
@@ -527,19 +539,23 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
           )}
         </div>
         {msg.role === 'assistant' && msg.tookMs > 0 && (
-          <span className='px-1 text-[10px] tabular-nums text-slate-400 dark:text-slate-500'>
+          <span className='px-1 text-[10px] tabular-nums text-[#635648] dark:text-[#c9bbaa]'>
             Answered in {formatDuration(msg.tookMs)}
           </span>
         )}
         {text && (
-          <div className='flex items-center gap-2 px-1 opacity-0 transition-opacity group-hover:opacity-100'>
+          <div className='flex flex-wrap items-center gap-2 px-1 opacity-85 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 focus-within:opacity-100'>
             <button
               type='button'
               onClick={handleCopy}
               title='Copy text'
-              className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+              className='inline-flex min-h-8 items-center gap-1 rounded px-1 text-[11px] font-medium text-[#635648] hover:text-[#145b43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
             >
-              {copied ? <FiCheck className='size-3 text-emerald-500' /> : <FiCopy className='size-3' />}
+              {copied ? (
+                <FiCheck aria-hidden='true' className='size-3 text-[#145b43] dark:text-[#88dbb6]' />
+              ) : (
+                <FiCopy aria-hidden='true' className='size-3' />
+              )}
               {copied ? 'Copied' : 'Copy'}
             </button>
             {msg.role === 'user' && (
@@ -547,9 +563,9 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
                 type='button'
                 onClick={() => onReuse(text)}
                 title='Load this back into the composer to edit and re-send'
-                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+                className='inline-flex min-h-8 items-center gap-1 rounded px-1 text-[11px] font-medium text-[#635648] hover:text-[#145b43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
               >
-                <FiEdit3 className='size-3' /> Edit & resend
+                <FiEdit3 aria-hidden='true' className='size-3' /> Edit &amp; resend
               </button>
             )}
             {msg.role === 'assistant' && onSaveMessage && (
@@ -557,9 +573,9 @@ const MessageBubble = ({ msg, chat, toolResultsByCallId, onReuse }) => {
                 type='button'
                 onClick={() => onSaveMessage(text)}
                 title='Save this reply as a chapter in your Study Book'
-                className='inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200'
+                className='inline-flex min-h-8 items-center gap-1 rounded px-1 text-[11px] font-medium text-[#635648] hover:text-[#145b43] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
               >
-                <FiBookOpen className='size-3' /> Save to Study Book
+                <FiBookOpen aria-hidden='true' className='size-3' /> Save to Study Book
               </button>
             )}
           </div>
@@ -607,6 +623,17 @@ export const BookAiPanel = ({
     textareaRef.current?.focus();
   }, [passage]);
   const [attachments, setAttachments] = useState([]); // [{kind:'image'|'text', name, dataUrl|text}]
+  const [attachmentError, setAttachmentError] = useState('');
+
+  useEffect(() => {
+    if (embedded) return undefined;
+    const toggle = () => {
+      if (isOpen) closePanel();
+      else openPanelForBook({ bookId: focus.id, scope, title: focus.title });
+    };
+    window.addEventListener('sb:toggle-book-ai', toggle);
+    return () => window.removeEventListener('sb:toggle-book-ai', toggle);
+  }, [embedded, isOpen, focus.id, focus.title, scope]);
   const logRef = useRef(null);
   const fileInputRef = useRef(null);
   const textareaRef = useRef(null);
@@ -662,19 +689,30 @@ export const BookAiPanel = ({
   };
 
   const addFiles = async (fileList) => {
-    const files = Array.from(fileList || []).slice(0, MAX_ATTACHMENTS - attachments.length);
+    const all = Array.from(fileList || []);
+    const remaining = Math.max(0, MAX_ATTACHMENTS - attachments.length);
+    const skipped = [];
+    if (all.length > remaining) {
+      skipped.push(`${all.length - remaining} file(s) skipped (max ${MAX_ATTACHMENTS} attachments)`);
+    }
+    const files = all.slice(0, remaining);
     const next = [];
     for (const file of files) {
       if (file.type.startsWith('image/')) {
-        if (file.size > 5 * 1024 * 1024) continue;
-
+        if (file.size > 5 * 1024 * 1024) {
+          skipped.push(`"${file.name}" is over 5 MB`);
+          continue;
+        }
         next.push({ kind: 'image', name: file.name, dataUrl: await readFileAsDataUrl(file) });
       } else {
-        if (file.size > 200 * 1024) continue;
-
+        if (file.size > 200 * 1024) {
+          skipped.push(`"${file.name}" is over 200 KB`);
+          continue;
+        }
         next.push({ kind: 'text', name: file.name, text: await readFileAsText(file) });
       }
     }
+    setAttachmentError(skipped.join(' · '));
     setAttachments((cur) => [...cur, ...next].slice(0, MAX_ATTACHMENTS));
   };
 
@@ -709,6 +747,20 @@ export const BookAiPanel = ({
     }
   };
 
+  useEffect(() => {
+    if (embedded || !isOpen) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        if (switcherOpen) setSwitcherOpen(false);
+        else if (historyOpen) setHistoryOpen(false);
+        else if (settingsOpen) setSettingsOpen(false);
+        else closePanel();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [embedded, isOpen, switcherOpen, historyOpen, settingsOpen]);
+
   if (!embedded && !isOpen) {
     if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />;
     return (
@@ -716,13 +768,13 @@ export const BookAiPanel = ({
         <button
           type='button'
           onClick={handleOpen}
-          className='fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 px-4 py-3 text-xs font-bold text-white shadow-xl shadow-indigo-600/30 hover:from-indigo-500 hover:to-purple-500'
+          className='fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-full bg-[#145b43] px-4 py-3 text-xs font-bold text-white shadow-xl hover:bg-[#104a36] focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18]'
         >
-          <LuSparkles className='size-4 text-amber-300' />
+          <LuSparkles className='size-4 text-[#f2b799] dark:text-[#8d422b]' aria-hidden='true' />
           Ask AI
           {attention && (
             <span
-              className={`size-2 rounded-full ${attention === 'ask' ? 'bg-amber-300' : 'bg-white animate-pulse'}`}
+              className={`size-2 rounded-full ${attention === 'ask' ? 'bg-[#d38b30]' : 'bg-white motion-safe:animate-pulse'}`}
             />
           )}
         </button>
@@ -733,17 +785,29 @@ export const BookAiPanel = ({
 
   const busy = chat ? isChatBusy(chat.id) || chat.status === 'running' : false;
   const wrapperClass = embedded
-    ? 'flex h-full w-full flex-col rounded-2xl border border-slate-200 bg-white font-sans text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
-    : 'fixed inset-y-0 right-0 z-50 flex w-full max-w-[440px] flex-col border-l border-slate-200 bg-white font-sans text-slate-800 shadow-2xl dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100';
+    ? 'flex h-full w-full flex-col rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] font-sans text-[#302821] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+    : 'fixed inset-y-0 right-0 z-50 flex h-[100dvh] w-full max-w-[440px] flex-col border-l border-[#dfd7c8] bg-[#fcf8ef] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] font-sans text-[#302821] shadow-2xl dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]';
 
   return (
     <>
-      <aside className={wrapperClass}>
+      <aside
+        className={wrapperClass}
+        role={embedded ? undefined : 'dialog'}
+        aria-modal={embedded ? undefined : 'false'}
+        aria-label='Book AI assistant'
+      >
         {/* HEADER */}
-        <div className='flex items-center gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-slate-800'>
-          <LuSparkles className='size-4 shrink-0 text-amber-500' />
+        <div className='flex items-center gap-2 border-b border-[#dfd7c8] bg-[#f7f1e3] px-3 py-2.5 dark:border-[#463f37] dark:bg-[#191a18]'>
+          <LuSparkles className='size-4 shrink-0 text-[#d38b30]' aria-hidden='true' />
           <div className='relative min-w-0'>
-            <button type='button' onClick={() => setSwitcherOpen((v) => !v)} className='block min-w-0 rounded-full'>
+            <button
+              type='button'
+              aria-haspopup='menu'
+              aria-expanded={switcherOpen}
+              aria-label='Switch AI provider or model for this chat'
+              onClick={() => setSwitcherOpen((v) => !v)}
+              className='block min-w-0 rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+            >
               <ChatModelBadge info={activeModel} className='min-w-0' />
             </button>
             {switcherOpen && (
@@ -760,27 +824,41 @@ export const BookAiPanel = ({
             )}
           </div>
           <span className='flex-1' />
+          {permissionMode === 'auto' && (
+            <button
+              type='button'
+              onClick={() => setSettingsOpen(true)}
+              title='Changes apply automatically — click to change'
+              className='shrink-0 rounded-full border border-[#d38b30]/50 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-[#8d422b] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:bg-amber-950/40 dark:text-[#f2b799]'
+            >
+              Auto-apply
+            </button>
+          )}
           <div className='relative'>
             <button
               type='button'
               title='Chats'
+              aria-label='Chat history'
+              aria-expanded={historyOpen}
               onClick={() => setHistoryOpen((v) => !v)}
-              className='relative rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              className='relative rounded-lg p-1.5 text-[#635648] hover:bg-[#dfd7c8]/50 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
-              <FiClock className='size-4' />
+              <FiClock className='size-4' aria-hidden='true' />
               {attention && (
                 <i
-                  className={`absolute right-0.5 top-0.5 block size-2 rounded-full ${attention === 'ask' ? 'bg-amber-500' : 'bg-indigo-500'}`}
+                  className={`absolute right-0.5 top-0.5 block size-2 rounded-full ${attention === 'ask' ? 'bg-[#d38b30]' : 'bg-[#145b43] dark:bg-[#88dbb6]'}`}
                 />
               )}
             </button>
             {historyOpen && (
-              <div className='absolute right-0 top-9 z-10 w-72 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900'>
-                {chats.length === 0 && <p className='px-2 py-3 text-center text-xs text-slate-400'>No chats yet.</p>}
+              <div className='absolute right-0 top-9 z-10 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'>
+                {chats.length === 0 && (
+                  <p className='px-2 py-3 text-center text-xs text-[#635648] dark:text-[#c9bbaa]'>No chats yet.</p>
+                )}
                 {chats.map((c) => (
                   <div
                     key={c.id}
-                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-slate-100 dark:hover:bg-slate-800 ${c.id === activeChatId ? 'bg-slate-100 dark:bg-slate-800' : ''}`}
+                    className={`flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b] ${c.id === activeChatId ? 'bg-[#f7f1e3] dark:bg-[#2f302b]' : ''}`}
                   >
                     <button
                       type='button'
@@ -788,22 +866,23 @@ export const BookAiPanel = ({
                         setActivePanelChat(c.id);
                         setHistoryOpen(false);
                       }}
-                      className='flex min-w-0 flex-1 items-center gap-1.5 text-left'
+                      className='flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-2 focus-visible:outline-[#d38b30] rounded'
                     >
                       <ProviderMark instance={{ kind: c.provider }} size={14} />
                       <i
-                        className={`size-1.5 shrink-0 rounded-full ${c.status === 'needs-approval' ? 'bg-amber-500' : c.status === 'running' ? 'bg-indigo-500 animate-pulse' : c.status === 'error' ? 'bg-rose-500' : 'bg-slate-300 dark:bg-slate-600'}`}
+                        className={`size-1.5 shrink-0 rounded-full ${c.status === 'needs-approval' ? 'bg-[#d38b30]' : c.status === 'running' ? 'bg-[#145b43] motion-safe:animate-pulse dark:bg-[#88dbb6]' : c.status === 'error' ? 'bg-rose-600' : 'bg-[#c9bbaa] dark:bg-[#463f37]'}`}
                       />
-                      <span className='truncate font-medium text-slate-700 dark:text-slate-200'>{c.title}</span>
+                      <span className='truncate font-medium text-[#302821] dark:text-[#faf3e6]'>{c.title}</span>
                     </button>
                     {c.status === 'running' ? (
                       <button
                         type='button'
                         onClick={() => stopChat(c.id)}
                         title='Stop'
-                        className='shrink-0 text-slate-400 hover:text-rose-600'
+                        aria-label={`Stop ${c.title}`}
+                        className='shrink-0 text-[#635648] hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-rose-300'
                       >
-                        <FiSquare className='size-3' />
+                        <FiSquare className='size-3' aria-hidden='true' />
                       </button>
                     ) : (
                       <button
@@ -813,9 +892,10 @@ export const BookAiPanel = ({
                           if (c.id === activeChatId) setActivePanelChat(null);
                         }}
                         title='Delete'
-                        className='shrink-0 text-slate-400 hover:text-rose-600'
+                        aria-label={`Delete ${c.title}`}
+                        className='shrink-0 text-[#635648] hover:text-rose-700 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-rose-300'
                       >
-                        <FiTrash2 className='size-3' />
+                        <FiTrash2 className='size-3' aria-hidden='true' />
                       </button>
                     )}
                   </div>
@@ -826,23 +906,26 @@ export const BookAiPanel = ({
           <button
             type='button'
             title='New chat'
+            aria-label='New chat'
             onClick={handleNewChat}
-            className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+            className='rounded-lg p-1.5 text-[#635648] hover:bg-[#dfd7c8]/50 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
           >
-            <FiPlus className='size-4' />
+            <FiPlus className='size-4' aria-hidden='true' />
           </button>
           <div className='relative'>
             <button
               type='button'
               title='Settings'
+              aria-label='Assistant settings'
+              aria-expanded={settingsOpen}
               onClick={() => setSettingsOpen((v) => !v)}
-              className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              className='rounded-lg p-1.5 text-[#635648] hover:bg-[#dfd7c8]/50 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
-              <FiSettings className='size-4' />
+              <FiSettings className='size-4' aria-hidden='true' />
             </button>
             {settingsOpen && (
-              <div className='absolute right-0 top-9 z-10 w-64 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900'>
-                <p className='mb-2 font-bold text-slate-700 dark:text-slate-200'>
+              <div className='absolute right-0 top-9 z-10 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 text-xs shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'>
+                <p className='mb-2 font-bold text-[#302821] dark:text-[#faf3e6]'>
                   When the assistant wants to change {isArticle ? 'the article' : 'a book'}
                 </p>
                 {[
@@ -851,7 +934,7 @@ export const BookAiPanel = ({
                 ].map((opt) => (
                   <label
                     key={opt.id}
-                    className='mb-1 flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    className='mb-1 flex items-center gap-2 rounded-lg px-1.5 py-1 hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
                   >
                     <input
                       type='radio'
@@ -859,7 +942,7 @@ export const BookAiPanel = ({
                       checked={permissionMode === opt.id}
                       onChange={() => handlePermissionChange(opt.id)}
                     />
-                    <span className='text-slate-600 dark:text-slate-300'>{opt.label}</span>
+                    <span className='text-[#302821] dark:text-[#faf3e6]'>{opt.label}</span>
                   </label>
                 ))}
               </div>
@@ -869,40 +952,41 @@ export const BookAiPanel = ({
             <button
               type='button'
               title='Close'
+              aria-label='Close AI assistant'
               onClick={closePanel}
-              className='rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-slate-100'
+              className='rounded-lg p-1.5 text-[#635648] hover:bg-[#dfd7c8]/50 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
-              <FiX className='size-4' />
+              <FiX className='size-4' aria-hidden='true' />
             </button>
           )}
         </div>
 
         {isArticle && (
-          <div className='flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/40'>
-            <FiFileText className='size-3.5 shrink-0 text-slate-400' />
-            <span className='truncate text-slate-600 dark:text-slate-300'>
-              Working on <b className='text-slate-800 dark:text-slate-100'>{focus.title}</b>
+          <div className='flex items-center gap-2 border-b border-[#dfd7c8] bg-[#f7f1e3]/70 px-3 py-2 text-xs dark:border-[#463f37] dark:bg-[#191a18]/70'>
+            <FiFileText aria-hidden='true' className='size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
+            <span className='truncate text-[#635648] dark:text-[#c9bbaa]'>
+              Working on <b className='text-[#302821] dark:text-[#faf3e6]'>{focus.title}</b>
             </span>
           </div>
         )}
 
         {focusedBook && (
-          <div className='flex items-center gap-2 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-950/40'>
-            <FiBookOpen className='size-3.5 shrink-0 text-slate-400' />
-            <span className='truncate text-slate-600 dark:text-slate-300'>
-              Grounded in <b className='text-slate-800 dark:text-slate-100'>{focusedBook.title}</b>
+          <div className='flex items-center gap-2 border-b border-[#dfd7c8] bg-[#f7f1e3]/70 px-3 py-2 text-xs dark:border-[#463f37] dark:bg-[#191a18]/70'>
+            <FiBookOpen aria-hidden='true' className='size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
+            <span className='truncate text-[#635648] dark:text-[#c9bbaa]'>
+              Grounded in <b className='text-[#302821] dark:text-[#faf3e6]'>{focusedBook.title}</b>
             </span>
           </div>
         )}
 
         {/* LOG */}
-        <div ref={logRef} className='flex-1 space-y-3 overflow-y-auto px-3 py-3'>
+        <div ref={logRef} role='log' aria-live='polite' className='flex-1 space-y-3 overflow-y-auto px-3 py-3'>
           {!chat || chat.messages.length === 0 ? (
             <div className='mx-auto max-w-xs py-8 text-center'>
-              <div className='mx-auto mb-3 grid size-10 place-items-center rounded-2xl bg-gradient-to-tr from-indigo-500/20 via-purple-500/20 to-amber-500/20'>
-                <LuSparkles className='size-5 text-amber-500' />
+              <div className='mx-auto mb-3 grid size-10 place-items-center rounded-2xl border border-[#dfd7c8] bg-[#f7f1e3] dark:border-[#463f37] dark:bg-[#191a18]'>
+                <LuSparkles className='size-5 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />
               </div>
-              <p className='text-xs text-slate-500 dark:text-slate-400'>
+              <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
                 {isArticle
                   ? 'Ask about this article, or ask me to write a section, rework a paragraph, or draw a class, sequence or use case diagram. You review each change before it goes in.'
                   : focusedBook
@@ -928,7 +1012,7 @@ export const BookAiPanel = ({
                         readingPosition: getReadingPosition?.() || null
                       })
                     }
-                    className='rounded-full border border-slate-200 bg-white px-2.5 py-1 text-left text-[11px] text-slate-600 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-300'
+                    className='rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1 text-left text-[11px] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
                   >
                     {s}
                   </button>
@@ -952,18 +1036,18 @@ export const BookAiPanel = ({
           {chat?.status === 'needs-approval' && chat.pendingCalls.length > 0 && <PendingApprovalCard chat={chat} />}
 
           {chat?.status === 'running' && !chat.retry && (
-            <div className='flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400'>
-              <span className='flex gap-1'>
+            <div role='status' className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              <span aria-hidden='true' className='flex gap-1'>
                 <span
-                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  className='size-1.5 motion-safe:animate-pulse rounded-full bg-[#145b43] dark:bg-[#88dbb6]'
                   style={{ animationDelay: '0ms' }}
                 />
                 <span
-                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  className='size-1.5 motion-safe:animate-pulse rounded-full bg-[#145b43] dark:bg-[#88dbb6]'
                   style={{ animationDelay: '150ms' }}
                 />
                 <span
-                  className='size-1.5 animate-bounce rounded-full bg-indigo-500'
+                  className='size-1.5 motion-safe:animate-pulse rounded-full bg-[#145b43] dark:bg-[#88dbb6]'
                   style={{ animationDelay: '300ms' }}
                 />
               </span>
@@ -977,36 +1061,68 @@ export const BookAiPanel = ({
           )}
 
           {chat?.retry && (
-            <div className='flex items-center justify-between gap-2 rounded-lg border border-amber-300/70 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/30 dark:text-amber-300'>
+            <div
+              role='status'
+              className='flex items-center justify-between gap-2 rounded-lg border border-[#d38b30]/50 bg-amber-50/80 px-2.5 py-1.5 text-[11px] text-amber-900 dark:border-[#d38b30]/50 dark:bg-amber-950/30 dark:text-amber-200'
+            >
               <span>
                 The provider is busy — retrying in {chat.retry.waitSeconds}s (attempt {chat.retry.attempt}/
                 {chat.retry.maxAttempts})
               </span>
-              <button type='button' onClick={() => stopChat(chat.id)} className='font-semibold underline'>
+              <button type='button' onClick={() => stopChat(chat.id)} className='min-h-8 font-semibold underline'>
                 Stop
               </button>
             </div>
           )}
 
           {chat?.status === 'error' && chat.error && (
-            <div className='rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300'>
-              {chat.error}
-              {chat.errorTookMs > 0 && (
-                <span className='tabular-nums opacity-80'> (after {formatDuration(chat.errorTookMs)})</span>
-              )}
+            <div
+              role='alert'
+              className='space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+            >
+              <p>
+                {chat.error}
+                {chat.errorTookMs > 0 && (
+                  <span className='tabular-nums opacity-80'> (after {formatDuration(chat.errorTookMs)})</span>
+                )}
+              </p>
+              <div className='flex flex-wrap items-center gap-2'>
+                <button
+                  type='button'
+                  onClick={() => {
+                    const lastUser = [...(chat.messages || [])]
+                      .reverse()
+                      .find((m) => m.role === 'user' && typeof m.content === 'string');
+                    if (lastUser) handleReuse(lastUser.content);
+                  }}
+                  className='min-h-8 rounded border border-rose-300 px-2 py-0.5 font-semibold hover:bg-rose-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-rose-700 dark:hover:bg-rose-900/50'
+                >
+                  Retry message
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setSwitcherOpen(true)}
+                  className='min-h-8 rounded px-2 py-0.5 font-semibold underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+                >
+                  Switch model
+                </button>
+              </div>
             </div>
           )}
         </div>
 
         {/* COMPOSER */}
-        <form onSubmit={handleSend} className='border-t border-slate-200 p-2.5 dark:border-slate-800'>
+        <form
+          onSubmit={handleSend}
+          className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 p-2.5 dark:border-[#463f37] dark:bg-[#191a18]/60'
+        >
           {!busy && attachments.length === 0 && !isArticle && (
             <button
               type='button'
               onClick={handleAddFromPhoto}
-              className='mb-2 inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/60 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70'
+              className='mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#145b43]/35 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-[#145b43] hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6]/35 dark:bg-emerald-950/40 dark:text-[#88dbb6] dark:hover:bg-emerald-950/70'
             >
-              <FiCamera className='size-3' /> Add books from a photo
+              <FiCamera className='size-3' aria-hidden='true' /> Add books from a photo
             </button>
           )}
           {hasImageAttachment && visionStatus !== 'yes' && (
@@ -1022,7 +1138,7 @@ export const BookAiPanel = ({
                   <b>{activeProviderLabel}</b> ({activeModel.shortModel || 'no model set'}) likely can&apos;t read
                   images — switch to {VISION_RECOMMENDATION} in{' '}
                   <button type='button' onClick={() => setSwitcherOpen(true)} className='font-semibold underline'>
-                    Settings
+                    Switch model
                   </button>
                   .
                 </>
@@ -1034,16 +1150,37 @@ export const BookAiPanel = ({
               )}
             </div>
           )}
+          {attachmentError && (
+            <p
+              role='alert'
+              className='mb-2 flex items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+            >
+              <span>{attachmentError}</span>
+              <button
+                type='button'
+                aria-label='Dismiss attachment error'
+                onClick={() => setAttachmentError('')}
+                className='shrink-0 rounded p-0.5 hover:bg-rose-100 dark:hover:bg-rose-900/50'
+              >
+                <FiX className='size-3' aria-hidden='true' />
+              </button>
+            </p>
+          )}
           {attachments.length > 0 && (
             <div className='mb-2 flex flex-wrap gap-1.5'>
               {attachments.map((a, i) => (
                 <span
                   key={i}
-                  className='inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] dark:border-slate-700 dark:bg-slate-800'
+                  className='inline-flex items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2 py-1 text-[11px] text-[#302821] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
                 >
                   {a.name}
-                  <button type='button' onClick={() => setAttachments((cur) => cur.filter((_, j) => j !== i))}>
-                    <FiX className='size-3' />
+                  <button
+                    type='button'
+                    aria-label={`Remove ${a.name}`}
+                    onClick={() => setAttachments((cur) => cur.filter((_, j) => j !== i))}
+                    className='rounded focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+                  >
+                    <FiX className='size-3' aria-hidden='true' />
                   </button>
                 </span>
               ))}
@@ -1054,9 +1191,10 @@ export const BookAiPanel = ({
               type='button'
               onClick={() => fileInputRef.current?.click()}
               title='Attach files or images'
-              className='shrink-0 rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200'
+              aria-label='Attach files or images'
+              className='shrink-0 rounded-lg p-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
-              <FiPaperclip className='size-4' />
+              <FiPaperclip className='size-4' aria-hidden='true' />
             </button>
             <input
               ref={fileInputRef}
@@ -1080,29 +1218,31 @@ export const BookAiPanel = ({
               aria-label='Message the assistant'
               placeholder={busy ? 'Working…' : inputPlaceholder}
               disabled={busy}
-              className='max-h-28 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
+              className='max-h-28 flex-1 resize-none rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-2 text-base sm:text-[13px] text-[#302821] placeholder:text-[#635648]/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] disabled:opacity-60 dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75'
             />
             {busy ? (
               <button
                 type='button'
                 onClick={() => stopChat(chat.id)}
                 title='Stop'
-                className='shrink-0 rounded-xl bg-slate-200 p-2.5 text-slate-700 hover:bg-slate-300 dark:bg-slate-800 dark:text-slate-200'
+                aria-label='Stop generating'
+                className='shrink-0 rounded-xl bg-[#dfd7c8] p-2.5 text-[#302821] hover:bg-[#c9bbaa] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:bg-[#2f302b] dark:text-[#faf3e6]'
               >
-                <FiSquare className='size-4' />
+                <FiSquare className='size-4' aria-hidden='true' />
               </button>
             ) : (
               <button
                 type='submit'
                 disabled={!input.trim()}
                 title='Send (Enter)'
-                className='shrink-0 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 p-2.5 text-white disabled:opacity-40'
+                aria-label='Send message'
+                className='shrink-0 rounded-xl bg-[#145b43] p-2.5 text-white hover:bg-[#104a36] disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18]'
               >
-                <FiSend className='size-4' />
+                <FiSend className='size-4' aria-hidden='true' />
               </button>
             )}
           </div>
-          <div className='mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-slate-400'>
+          <div className='mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-[#635648] dark:text-[#c9bbaa]'>
             <span className='truncate'>
               {isArticle ? focus.title : focusedBook ? focusedBook.title : 'Whole library'}
             </span>

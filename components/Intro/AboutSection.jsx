@@ -85,7 +85,7 @@ const AboutSection = ({ classProps = '' }) => {
         <div className='relative z-20 flex justify-center -mb-12 md:-mb-14'>
           <div className='relative h-24 w-24 md:h-28 md:w-28 rounded-full border-4 border-white shadow-2xl overflow-hidden bg-slate-950 dark:border-slate-800 shrink-0'>
             <Image
-              src='/singhbuildstech-logo.png'
+              src='/singhbuildstech-logo-256.png'
               alt='SinghBuildsTech emblem'
               width={112}
               height={112}

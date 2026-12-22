@@ -96,7 +96,7 @@ const Navbar = ({ homepage, classprops }) => {
           className='inline-flex size-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-800 shadow-2xs transition hover:bg-slate-100 sm:w-auto sm:gap-1.5 sm:px-3 sm:py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700'
           title='Search articles and commands (Cmd + K)'
         >
-          <BiSearch aria-hidden='true' className='text-sm text-orange-600 dark:text-orange-400' />
+          <BiSearch aria-hidden='true' className='text-base text-slate-700 dark:text-slate-200' />
           <span className='hidden sm:inline'>Search</span>
           <kbd className='hidden rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 sm:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300'>
             ⌘K
@@ -132,11 +132,11 @@ const Navbar = ({ homepage, classprops }) => {
             className='relative flex h-dvh w-[min(85vw,22rem)] flex-col bg-slate-100 p-5 text-slate-900 shadow-2xl dark:bg-slate-800 dark:text-slate-100'
           >
             <div className='mb-6 flex items-center justify-between border-b border-slate-300 pb-3.5 dark:border-slate-700'>
-              <span className='font-Rajdhani text-2xl font-bold tracking-wide'>Menu</span>
+              <span className='font-Monda text-xl font-bold'>Menu</span>
               <button
                 type='button'
                 aria-label='Close navigation menu'
-                className='flex size-10 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-700'
+                className='flex size-11 items-center justify-center rounded-lg text-slate-700 transition hover:bg-slate-200 dark:text-slate-200 dark:hover:bg-slate-700'
                 onClick={closeMenu}
               >
                 <AiOutlineClose aria-hidden='true' className='text-2xl' />

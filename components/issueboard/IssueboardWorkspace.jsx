@@ -46,9 +46,9 @@ const viewTitles = {
 
 const badgeClass = (status) => {
   if (status === 'Done') return 'bg-emerald-200 text-emerald-900 dark:bg-emerald-900 dark:text-emerald-100';
-  if (status === 'In progress') return 'bg-blue-200 text-blue-900 dark:bg-blue-900 dark:text-blue-100';
-  if (status === 'Review') return 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100';
-  return 'bg-slate-200 text-slate-900 dark:bg-slate-700 dark:text-slate-100';
+  if (status === 'In progress') return 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100';
+  if (status === 'Review') return 'bg-orange-200 text-orange-900 dark:bg-orange-900 dark:text-orange-100';
+  return 'bg-stone-200 text-stone-900 dark:bg-stone-700 dark:text-stone-100';
 };
 
 const isClosedSprintState = (state) => ['completed', 'closed', 'cancelled'].includes(state);
@@ -67,7 +67,7 @@ const formatSprintDates = (startsAt, endsAt) => {
 const priorityClass = (priority) => {
   if (priority === 'Highest') return 'text-rose-700 dark:text-rose-300';
   if (priority === 'High') return 'text-orange-700 dark:text-orange-300';
-  if (priority === 'Low') return 'text-sky-700 dark:text-sky-300';
+  if (priority === 'Low') return 'text-stone-600 dark:text-stone-300';
   return 'text-amber-700 dark:text-amber-300';
 };
 
@@ -78,40 +78,41 @@ const workStateClass = (workState) => {
     return 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30';
   }
   if (workState === 'Rejected') {
-    return 'border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800';
+    return 'border-stone-300 bg-stone-100 dark:border-stone-700 dark:bg-stone-800';
   }
   if (workState === 'Approved') {
     return 'border-emerald-300 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/30';
   }
   if (workState === 'Active') {
-    return 'border-sky-300 bg-sky-50 dark:border-sky-700 dark:bg-sky-950/30';
+    return 'border-amber-300 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/30';
   }
   if (workState === 'Done') {
-    return 'border-purple-300 bg-purple-50 dark:border-purple-700 dark:bg-purple-950/30';
+    return 'border-emerald-400 bg-emerald-50/80 dark:border-emerald-700 dark:bg-emerald-950/40';
   }
-  return 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-950';
+  return 'border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#191a18]';
 };
 
 const stateCapsulePresentation = {
   Approved:
-    'bg-emerald-500/25 text-emerald-800 border-emerald-500/40 dark:bg-emerald-500/30 dark:text-emerald-200 dark:border-emerald-500/50',
-  Active: 'bg-sky-500/25 text-sky-800 border-sky-500/40 dark:bg-sky-500/30 dark:text-sky-200 dark:border-sky-500/50',
+    'bg-emerald-500/20 text-emerald-800 border-emerald-500/40 dark:bg-emerald-500/25 dark:text-emerald-200 dark:border-emerald-500/50',
+  Active:
+    'bg-amber-500/20 text-amber-900 border-amber-500/40 dark:bg-amber-500/25 dark:text-amber-200 dark:border-amber-500/50',
   Blocked:
-    'bg-rose-500/30 text-rose-800 border-rose-500/50 dark:bg-rose-500/40 dark:text-rose-200 dark:border-rose-500/60',
-  Done: 'bg-purple-500/25 text-purple-800 border-purple-500/40 dark:bg-purple-500/30 dark:text-purple-200 dark:border-purple-500/50',
+    'bg-rose-500/25 text-rose-800 border-rose-500/45 dark:bg-rose-500/35 dark:text-rose-200 dark:border-rose-500/60',
+  Done: 'bg-emerald-600/20 text-emerald-900 border-emerald-600/40 dark:bg-emerald-600/30 dark:text-emerald-200 dark:border-emerald-500/50',
   Rejected:
-    'bg-slate-500/25 text-slate-800 border-slate-500/40 dark:bg-slate-500/30 dark:text-slate-200 dark:border-slate-500/50',
+    'bg-stone-500/20 text-stone-800 border-stone-500/40 dark:bg-stone-500/30 dark:text-stone-200 dark:border-stone-500/50',
   Normal:
-    'bg-slate-500/20 text-slate-800 border-slate-400/30 dark:bg-slate-500/25 dark:text-slate-200 dark:border-slate-400/40'
+    'bg-stone-500/15 text-stone-800 border-stone-400/30 dark:bg-stone-500/25 dark:text-stone-200 dark:border-stone-400/40'
 };
 
 const stateDotClass = {
-  Approved: 'bg-emerald-500',
-  Active: 'bg-sky-500',
-  Blocked: 'bg-rose-500',
-  Done: 'bg-purple-500',
-  Rejected: 'bg-slate-500',
-  Normal: 'bg-slate-400'
+  Approved: 'bg-emerald-600',
+  Active: 'bg-amber-600',
+  Blocked: 'bg-rose-600',
+  Done: 'bg-emerald-700',
+  Rejected: 'bg-stone-500',
+  Normal: 'bg-stone-400'
 };
 
 // Backlog rows show a work state only when it says something: Normal/Active is the default and stays quiet.
@@ -135,7 +136,8 @@ const severityCapsulePresentation = {
   Highest:
     'bg-rose-600/15 text-rose-700 border-rose-500/30 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
   High: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
-  Medium: 'bg-sky-500/15 text-sky-700 border-sky-500/30 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/60',
+  Medium:
+    'bg-amber-500/15 text-amber-800 border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
   Low: 'bg-slate-500/15 text-slate-700 border-slate-400/30 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   Lowest:
     'bg-slate-500/10 text-slate-500 border-slate-400/20 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
@@ -344,10 +346,10 @@ const CreatorAvatar = ({ creator }) => (
 
 const typePresentation = {
   Bug: { Icon: FaBug, className: 'text-rose-600 dark:text-rose-300' },
-  Story: { Icon: FiBookmark, className: 'text-emerald-600 dark:text-emerald-300' },
-  Task: { Icon: FiCheckSquare, className: 'text-blue-600 dark:text-blue-300' },
-  Epic: { Icon: FiZap, className: 'text-violet-600 dark:text-violet-300' },
-  Subtask: { Icon: FiLayers, className: 'text-cyan-600 dark:text-cyan-300' }
+  Story: { Icon: FiBookmark, className: 'text-emerald-700 dark:text-emerald-300' },
+  Task: { Icon: FiCheckSquare, className: 'text-stone-700 dark:text-stone-300' },
+  Epic: { Icon: FiZap, className: 'text-amber-700 dark:text-amber-300' },
+  Subtask: { Icon: FiLayers, className: 'text-emerald-600 dark:text-emerald-400' }
 };
 
 const TypeIcon = ({ type }) => {
@@ -438,15 +440,15 @@ const Filters = ({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const count = [type, priority, assignee].filter(Boolean).length;
   return (
-    <div className='mb-3 flex flex-wrap gap-2 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-800 dark:bg-slate-900'>
+    <div className='mb-3 flex flex-wrap gap-2 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-3 dark:border-[#463f37] dark:bg-[#21221f]'>
       <label className='relative min-w-0 basis-0 flex-1 sm:basis-60'>
-        <FiSearch className='absolute left-3 top-3 text-slate-400' />
+        <FiSearch className='absolute left-3 top-3.5 text-[#635648] dark:text-[#c9bbaa]' />
         <span className='sr-only'>Search issues</span>
         <input
           type='search'
           value={search}
           onChange={(event) => onSearchChange?.(event.target.value)}
-          className='w-full rounded-lg border border-slate-300 bg-transparent py-2 pl-9 pr-3 text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 dark:border-slate-700'
+          className='min-h-[44px] w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-9 pr-3 text-base outline-none focus:border-[#145b43] focus:ring-2 focus:ring-[#d38b30] sm:min-h-[38px] sm:text-sm dark:border-[#463f37] dark:bg-[#191a18]'
           placeholder='Search issue key, title, or description…'
         />
       </label>
@@ -455,7 +457,7 @@ const Filters = ({
         aria-expanded={filtersOpen}
         aria-controls='issue-filter-options'
         onClick={() => setFiltersOpen((open) => !open)}
-        className='flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-sm font-semibold sm:hidden dark:border-slate-700'
+        className='flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-sm font-semibold sm:hidden dark:border-[#463f37] dark:bg-[#191a18]'
       >
         Filters{count > 0 ? ` (${count})` : ''}
         <FiChevronDown className={filtersOpen ? 'rotate-180' : ''} />
@@ -467,7 +469,7 @@ const Filters = ({
         <select
           value={type}
           onChange={(event) => onTypeChange?.(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
           aria-label='Filter by type'
         >
           <option value=''>All types</option>
@@ -480,7 +482,7 @@ const Filters = ({
         <select
           value={priority}
           onChange={(event) => onPriorityChange?.(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
           aria-label='Filter by priority'
         >
           <option value=''>All priorities</option>
@@ -493,7 +495,7 @@ const Filters = ({
         <select
           value={assignee}
           onChange={(event) => onAssigneeChange?.(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-8 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900'
+          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
           aria-label='Filter by assignee'
         >
           <option value=''>All assignees</option>
@@ -507,7 +509,7 @@ const Filters = ({
         {(search || type || priority || assignee) && (
           <button
             type='button'
-            className='rounded-lg px-3 py-2 text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
+            className='min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold text-[#145b43] hover:bg-[#145b43]/10 sm:min-h-[38px] dark:text-[#88dbb6]'
             onClick={() => {
               onSearchChange('');
               onTypeChange('');
@@ -980,15 +982,15 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
       <button
         type='button'
         onClick={() => setOpen((prev) => !prev)}
-        className='flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 shadow-2xs transition'
+        className='flex min-h-[44px] sm:min-h-0 items-center gap-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] shadow-2xs transition'
         aria-haspopup='true'
         aria-expanded={open}
       >
         <span className='flex items-center gap-1.5'>
-          {currentSprint?.state === 'active' && <span className='size-2 rounded-full bg-emerald-500 animate-pulse' />}
+          {currentSprint?.state === 'active' && <span className='size-2 rounded-full bg-emerald-600' />}
           {currentSprint?.state === 'planned' && <span className='size-2 rounded-full bg-amber-500' />}
-          {isClosedSprintState(currentSprint?.state) && <span className='size-2 rounded-full bg-purple-500' />}
-          <span className='font-bold text-slate-900 dark:text-slate-100 max-w-[9rem] truncate'>
+          {isClosedSprintState(currentSprint?.state) && <span className='size-2 rounded-full bg-stone-500' />}
+          <span className='font-bold text-[#302821] dark:text-[#faf3e6] max-w-[9rem] truncate'>
             {currentSprint?.name || 'Select Sprint'}
           </span>
         </span>
@@ -1004,7 +1006,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
           </span>
         )}
         {isClosedSprintState(currentSprint?.state) && (
-          <span className='hidden sm:inline-block rounded-md bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800'>
+          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
             Archived
           </span>
         )}
@@ -1107,8 +1109,8 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
             {/* Closed Sprints */}
             {closedSprints.length > 0 && (
               <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold text-purple-600 dark:text-purple-400 uppercase tracking-wider'>
-                  <span className='size-1.5 rounded-full bg-purple-500' />
+                <div className='flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
+                  <span className='size-1.5 rounded-full bg-amber-500' />
                   <span>Completed Sprints ({closedSprints.length})</span>
                 </div>
                 {closedSprints.map((s) => {
@@ -1125,14 +1127,14 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
                       }}
                       className={`w-full text-left rounded-xl p-2 transition flex items-center justify-between gap-2 ${
                         isSelected
-                          ? 'bg-purple-50 border border-purple-300 dark:bg-purple-950/50 dark:border-purple-800'
+                          ? 'bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-800'
                           : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                       }`}
                     >
                       <div className='min-w-0'>
                         <div className='flex items-center gap-1.5'>
                           <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-[10px] text-purple-600 font-bold'>✓</span>}
+                          {isSelected && <span className='text-[10px] text-amber-600 font-bold'>✓</span>}
                           <span className='rounded bg-slate-100 dark:bg-slate-800 px-1 text-[9px] text-slate-500 font-medium'>
                             Archived
                           </span>
@@ -1191,16 +1193,15 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
   const isPlanned = sprint.state === 'planned';
 
   return (
-    <div
-      onClick={() => onOpenBoard(sprint.id)}
-      className={`group relative rounded-2xl border p-3.5 shadow-xs transition hover:shadow-md cursor-pointer ${
+    <article
+      className={`group relative rounded-2xl border p-3.5 shadow-xs transition hover:shadow-md ${
         isActive
-          ? 'border-emerald-400/80 bg-white dark:border-emerald-800/80 dark:bg-slate-900'
-          : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700'
+          ? 'border-[#145b43]/60 bg-[#fcf8ef] dark:border-[#88dbb6]/50 dark:bg-[#21221f]'
+          : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f]'
       }`}
     >
       {/* Top status line */}
-      <div className='flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/60'>
+      <div className='flex items-center justify-between gap-2 pb-2 border-b border-[#dfd7c8]/80 dark:border-[#463f37]'>
         <div className='flex items-center gap-1.5'>
           {isActive ? (
             <span className='inline-flex items-center gap-1.5 rounded-full bg-emerald-100/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200 border border-emerald-300/60 dark:border-emerald-800'>
@@ -1209,16 +1210,16 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
             </span>
           ) : (
             <span className='inline-flex items-center gap-1.5 rounded-full bg-amber-100/80 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-200 border border-amber-300/60 dark:border-amber-800'>
-              ⏳ Upcoming
+              Upcoming
             </span>
           )}
         </div>
         {isActive && sprint.endsAt ? (
-          <span className='text-[10px] font-bold text-emerald-600 dark:text-emerald-400 font-mono'>
+          <span className='text-[10px] font-bold text-[#145b43] dark:text-[#88dbb6] font-mono'>
             {daysRemaining(sprint.endsAt)}d left
           </span>
         ) : (
-          <span className='text-[10px] font-mono text-slate-400'>{sprintIssues.length} issues</span>
+          <span className='text-[10px] font-mono text-[#635648] dark:text-[#c9bbaa]'>{sprintIssues.length} issues</span>
         )}
       </div>
 
@@ -1226,29 +1227,26 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
       <div className='pt-2 flex items-center justify-between gap-2'>
         <button
           type='button'
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenBoard(sprint.id);
-          }}
-          className='font-bold text-sm text-slate-800 dark:text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 flex items-center gap-1.5 text-left'
+          onClick={() => onOpenBoard(sprint.id)}
+          className='font-bold text-sm text-[#302821] dark:text-[#faf3e6] hover:text-[#145b43] dark:hover:text-[#88dbb6] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] rounded flex items-center gap-1.5 text-left min-w-0'
         >
           <span className='truncate'>{sprint.name}</span>
-          <FiExternalLink className='size-3 text-slate-400 group-hover:text-emerald-500 transition shrink-0' />
+          <FiExternalLink className='size-3 text-[#635648] dark:text-[#c9bbaa] group-hover:text-[#145b43] dark:group-hover:text-[#88dbb6] transition shrink-0' />
         </button>
-        <span className='font-mono text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0'>
+        <span className='font-mono text-xs font-bold text-[#302821] dark:text-[#faf3e6] shrink-0'>
           {totalPoints} pts
         </span>
       </div>
 
       {/* Planned Dates */}
-      <div className='flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400 pt-1'>
+      <div className='flex items-center gap-1.5 text-[11px] text-[#635648] dark:text-[#c9bbaa] pt-1'>
         <FiCalendar className='size-3 shrink-0' />
         <span className='truncate'>{formatSprintDates(sprint.startsAt, sprint.endsAt)}</span>
       </div>
 
       {/* Goal if any */}
       {sprint.goal && (
-        <p className='text-[11px] text-slate-500 dark:text-slate-400 italic pt-1 truncate'>
+        <p className='text-[11px] text-[#635648] dark:text-[#c9bbaa] italic pt-1 truncate'>
           &ldquo;{sprint.goal}&rdquo;
         </p>
       )}
@@ -1257,64 +1255,71 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
       <div className='flex flex-wrap items-center gap-1.5 pt-2.5'>
         {typeCounts.story > 0 && (
           <span
+            aria-label={`${typeCounts.story} ${typeCounts.story === 1 ? 'User Story' : 'User Stories'}`}
             className='inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 cursor-default shadow-2xs'
             title={`${typeCounts.story} ${typeCounts.story === 1 ? 'User Story' : 'User Stories'}`}
           >
-            <FiBookmark className='size-3 text-emerald-600 dark:text-emerald-400 shrink-0' />
+            <FiBookmark aria-hidden='true' className='size-3 text-emerald-600 dark:text-emerald-400 shrink-0' />
             <span className='font-mono leading-none'>{typeCounts.story}</span>
           </span>
         )}
         {typeCounts.task > 0 && (
           <span
-            className='inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-xs font-bold text-blue-700 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800/80 cursor-default shadow-2xs'
+            aria-label={`${typeCounts.task} ${typeCounts.task === 1 ? 'Task' : 'Tasks'}`}
+            className='inline-flex items-center gap-1 rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-1.5 py-0.5 text-xs font-bold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] cursor-default shadow-2xs'
             title={`${typeCounts.task} ${typeCounts.task === 1 ? 'Task' : 'Tasks'}`}
           >
-            <FiCheckSquare className='size-3 text-blue-600 dark:text-blue-400 shrink-0' />
+            <FiCheckSquare aria-hidden='true' className='size-3 text-[#635648] dark:text-[#c9bbaa] shrink-0' />
             <span className='font-mono leading-none'>{typeCounts.task}</span>
           </span>
         )}
         {typeCounts.bug > 0 && (
           <span
+            aria-label={`${typeCounts.bug} ${typeCounts.bug === 1 ? 'Bug' : 'Bugs'}`}
             className='inline-flex items-center gap-1 rounded-md bg-rose-50 px-1.5 py-0.5 text-xs font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-200/80 dark:border-rose-800/80 cursor-default shadow-2xs'
             title={`${typeCounts.bug} ${typeCounts.bug === 1 ? 'Bug' : 'Bugs'}`}
           >
-            <FaBug className='size-3 text-rose-600 dark:text-rose-400 shrink-0' />
+            <FaBug aria-hidden='true' className='size-3 text-rose-600 dark:text-rose-400 shrink-0' />
             <span className='font-mono leading-none'>{typeCounts.bug}</span>
           </span>
         )}
         {typeCounts.epic > 0 && (
           <span
-            className='inline-flex items-center gap-1 rounded-md bg-purple-50 px-1.5 py-0.5 text-xs font-bold text-purple-700 dark:bg-purple-950/70 dark:text-purple-300 border border-purple-200/80 dark:border-purple-800/80 cursor-default shadow-2xs'
+            aria-label={`${typeCounts.epic} ${typeCounts.epic === 1 ? 'Epic' : 'Epics'}`}
+            className='inline-flex items-center gap-1 rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 cursor-default shadow-2xs'
             title={`${typeCounts.epic} ${typeCounts.epic === 1 ? 'Epic' : 'Epics'}`}
           >
-            <FiZap className='size-3 text-purple-600 dark:text-purple-400 shrink-0' />
+            <FiZap aria-hidden='true' className='size-3 text-amber-700 dark:text-amber-400 shrink-0' />
             <span className='font-mono leading-none'>{typeCounts.epic}</span>
           </span>
         )}
         {typeCounts.other > 0 && (
           <span
-            className='inline-flex items-center gap-1 rounded-md bg-cyan-50 px-1.5 py-0.5 text-xs font-bold text-cyan-700 dark:bg-cyan-950/70 dark:text-cyan-300 border border-cyan-200/80 dark:border-cyan-800/80 cursor-default shadow-2xs'
+            aria-label={`${typeCounts.other} ${typeCounts.other === 1 ? 'Subtask or Other' : 'Subtasks or Other'}`}
+            className='inline-flex items-center gap-1 rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80 cursor-default shadow-2xs'
             title={`${typeCounts.other} ${typeCounts.other === 1 ? 'Subtask / Other' : 'Subtasks / Other'}`}
           >
-            <FiLayers className='size-3 text-cyan-600 dark:text-cyan-400 shrink-0' />
+            <FiLayers aria-hidden='true' className='size-3 text-emerald-700 dark:text-emerald-400 shrink-0' />
             <span className='font-mono leading-none'>{typeCounts.other}</span>
           </span>
         )}
-        {sprintIssues.length === 0 && <span className='text-[10px] text-slate-400 italic'>No tickets committed</span>}
+        {sprintIssues.length === 0 && (
+          <span className='text-[10px] text-[#635648] dark:text-[#c9bbaa] italic'>No tickets committed</span>
+        )}
       </div>
 
       {/* Progress Bar for Active Sprint */}
       {isActive && sprintIssues.length > 0 && (
         <div className='pt-2.5 space-y-1'>
-          <div className='flex justify-between text-[10px] font-semibold text-slate-500 dark:text-slate-400'>
+          <div className='flex justify-between text-[10px] font-semibold text-[#635648] dark:text-[#c9bbaa]'>
             <span>
               Completed ({doneCount}/{sprintIssues.length})
             </span>
-            <span className='font-bold text-emerald-600 dark:text-emerald-400'>{percentDone}%</span>
+            <span className='font-bold text-[#145b43] dark:text-[#88dbb6]'>{percentDone}%</span>
           </div>
-          <div className='h-1.5 w-full rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800'>
+          <div className='h-1.5 w-full rounded-full bg-[#dfd7c8] overflow-hidden dark:bg-[#463f37]'>
             <div
-              className='h-full bg-gradient-to-r from-emerald-500 to-teal-500 transition-all duration-300'
+              className='h-full bg-[#145b43] dark:bg-[#88dbb6] transition-all duration-300'
               style={{ width: `${percentDone}%` }}
             />
           </div>
@@ -1322,15 +1327,12 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
       )}
 
       {/* Footer quick action */}
-      <div className='flex items-center justify-between gap-2'>
+      <div className='mt-2.5 flex items-center justify-between gap-2'>
         {isActive && onComplete && (
           <button
             type='button'
-            onClick={(event) => {
-              event.stopPropagation();
-              onComplete(sprint);
-            }}
-            className='rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold dark:border-slate-700'
+            onClick={() => onComplete(sprint)}
+            className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-3 py-1.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
           >
             Complete sprint
           </button>
@@ -1338,11 +1340,8 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
         {isPlanned && onStart && (
           <button
             type='button'
-            onClick={(e) => {
-              e.stopPropagation();
-              setStarting((prev) => !prev);
-            }}
-            className='rounded-lg bg-emerald-600 px-2.5 py-0.5 text-[10px] font-bold text-white shadow-xs hover:bg-emerald-500 transition'
+            onClick={() => setStarting((prev) => !prev)}
+            className='min-h-[44px] sm:min-h-0 rounded-lg bg-[#145b43] px-3 py-1 text-xs sm:text-[10px] font-bold text-white shadow-xs hover:bg-[#104a36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18] transition'
           >
             {starting ? 'Cancel' : 'Start Sprint'}
           </button>
@@ -1350,7 +1349,7 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
       </div>
 
       {starting && onStart && (
-        <div className='mt-2 pt-2 border-t border-slate-100 dark:border-slate-800' onClick={(e) => e.stopPropagation()}>
+        <div className='mt-2 pt-2 border-t border-[#dfd7c8] dark:border-[#463f37]'>
           <StartSprintForm
             onStart={async (input) => {
               await onStart(input);
@@ -1360,7 +1359,7 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
           />
         </div>
       )}
-    </div>
+    </article>
   );
 };
 
@@ -1453,7 +1452,7 @@ const BacklogSprintSidebar = ({
                 >
                   <div className='flex items-center justify-between'>
                     <span className='font-bold text-slate-700 dark:text-slate-300'>{sprint.name}</span>
-                    <span className='text-[10px] text-purple-600 dark:text-purple-400 font-semibold'>Archived</span>
+                    <span className='text-[10px] text-amber-600 dark:text-amber-400 font-semibold'>Archived</span>
                   </div>
                   <div className='flex items-center justify-between text-[10px] text-slate-400 pt-1'>
                     <span>{formatSprintDates(sprint.startsAt, sprint.endsAt)}</span>
@@ -1478,33 +1477,43 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
   return (
     <div
       key={issue.key}
-      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
+      className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
         isChild
-          ? 'border-slate-200/80 bg-slate-50/60 hover:border-purple-300 dark:border-slate-800/80 dark:bg-slate-950/60 dark:hover:border-purple-800'
-          : 'border-slate-100 bg-slate-50/50 hover:border-slate-300 dark:border-slate-800/80 dark:bg-slate-950/50 dark:hover:border-slate-700'
+          ? 'border-[#dfd7c8] bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
+          : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40'
       }`}
     >
-      <div className='flex items-center gap-2.5 min-w-0 flex-1'>
-        <TypeIcon type={issue.type} />
-        <IssueLink
-          issue={issue}
-          returnTo={returnTo}
-          className='w-20 shrink-0 font-mono font-bold text-slate-600 hover:underline dark:text-slate-400'
+      <div className='flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5 min-w-0 flex-1'>
+        <div className='flex items-center gap-2 min-w-0'>
+          <TypeIcon type={issue.type} />
+          <IssueLink
+            issue={issue}
+            returnTo={returnTo}
+            className='w-20 shrink-0 font-mono font-bold text-[#635648] hover:text-[#145b43] hover:underline dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
+          >
+            {issue.key}
+          </IssueLink>
+          <span className='ml-auto sm:hidden'>
+            <WorkStateBadge workState={issue.workState} />
+          </span>
+        </div>
+        <span
+          className='line-clamp-2 sm:line-clamp-1 sm:truncate font-medium text-[#302821] dark:text-[#faf3e6]'
+          title={issue.title}
         >
-          {issue.key}
-        </IssueLink>
-        <span className='truncate font-medium text-slate-800 dark:text-slate-200' title={issue.title}>
           {issue.title}
         </span>
-        <WorkStateBadge workState={issue.workState} />
+        <span className='hidden sm:inline-flex shrink-0'>
+          <WorkStateBadge workState={issue.workState} />
+        </span>
       </div>
-      <div className='flex items-center gap-2.5 shrink-0'>
+      <div className='flex flex-wrap items-center gap-2 sm:shrink-0'>
         <span
           title={sprintLabel}
-          className={`w-24 shrink-0 text-center truncate inline-flex h-5 items-center justify-center rounded-full px-2 text-[10px] font-bold ${
+          className={`hidden sm:inline-flex max-w-full sm:w-24 shrink-0 text-center truncate min-h-6 items-center justify-center rounded-full px-2 text-[10px] font-bold ${
             issue.sprintId
               ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+              : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
           }`}
         >
           {movePending ? 'Moving…' : sprintLabel}
@@ -1514,7 +1523,7 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
           value={issue.sprintId || ''}
           onChange={(e) => onMoveSprint(issue, e.target.value || null)}
           aria-label={`Move ${issue.key} to sprint`}
-          className='w-28 shrink-0 rounded-lg border border-slate-200 bg-white pl-2 pr-6 py-0.5 text-[10px] font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 truncate'
+          className='min-h-[44px] sm:min-h-0 flex-1 sm:flex-none sm:w-28 shrink-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] pl-2 pr-6 py-0.5 text-base sm:text-[10px] font-medium text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] truncate'
         >
           <option value=''>Backlog</option>
           {sprints.map((sp) => (
@@ -1526,7 +1535,7 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
         <span className={`w-16 shrink-0 text-center text-[10px] font-bold ${priorityClass(issue.priority)}`}>
           {issue.priority}
         </span>
-        <span className='w-14 shrink-0 text-center px-1.5 py-0.5 rounded bg-slate-200/60 text-[10px] font-mono font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+        <span className='w-14 shrink-0 text-center px-1.5 py-0.5 rounded bg-[#f7f1e3] text-[10px] font-mono font-bold text-[#302821] dark:bg-[#2f302b] dark:text-[#faf3e6]'>
           {issue.estimate ?? issue.storyPoints ?? 0} pts
         </span>
       </div>
@@ -1641,11 +1650,14 @@ const BacklogEpicTree = ({
     }
   };
 
+  const [childError, setChildError] = useState('');
+
   const handleCreateChild = async (e, epic) => {
     e.preventDefault();
     const title = childTitle.trim();
     if (!title || title.length < 3 || submittingChild) return;
     setSubmittingChild(true);
+    setChildError('');
     try {
       await onCreateIssue({
         projectKey: projectKey || epic.key?.split('-')[0],
@@ -1658,6 +1670,7 @@ const BacklogEpicTree = ({
       setActiveChildInputFor(null);
     } catch (err) {
       console.error('Failed to create child issue:', err);
+      setChildError(err?.message || 'Could not create issue. Please try again.');
     } finally {
       setSubmittingChild(false);
     }
@@ -1674,46 +1687,70 @@ const BacklogEpicTree = ({
     );
   }, [issues, epicIdSet]);
 
+  const allEpicsCollapsed = epics.length > 0 && epics.every((e) => collapsedEpics[e.id]);
+  const toggleAllEpics = () => {
+    if (allEpicsCollapsed) {
+      setCollapsedEpics({});
+    } else {
+      const next = {};
+      epics.forEach((e) => {
+        next[e.id] = true;
+      });
+      setCollapsedEpics(next);
+    }
+  };
+
   return (
     <div className='space-y-4'>
       {/* Top Action Bar for Epics */}
-      <div className='flex items-center justify-between'>
+      <div className='flex flex-wrap items-center justify-between gap-2'>
         <div className='flex items-center gap-2'>
-          <span className='size-6 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-xs'>
-            👑
+          <span className='size-6 rounded-lg bg-[#d38b30]/15 border border-[#d38b30]/40 text-[#8d422b] dark:text-[#f2b799] font-bold grid place-items-center text-xs'>
+            <FiZap className='size-3.5' aria-hidden='true' />
           </span>
-          <span className='text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300'>
+          <span className='text-xs font-bold uppercase tracking-wider text-[#302821] dark:text-[#faf3e6]'>
             Epics & Themes ({epics.length})
           </span>
         </div>
-        {!creatingEpic && (
-          <button
-            type='button'
-            onClick={() => setCreatingEpic(true)}
-            className='rounded-lg border border-purple-300 bg-purple-50 px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-100 dark:border-purple-800 dark:bg-purple-950/60 dark:text-purple-300 dark:hover:bg-purple-900/60 transition shadow-2xs'
-          >
-            + New Epic
-          </button>
-        )}
+        <div className='flex items-center gap-2'>
+          {epics.length > 1 && (
+            <button
+              type='button'
+              onClick={toggleAllEpics}
+              className='inline-flex min-h-[44px] sm:min-h-0 items-center rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-xs font-semibold text-[#635648] hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa]'
+            >
+              {allEpicsCollapsed ? 'Expand all' : 'Collapse all'}
+            </button>
+          )}
+          {!creatingEpic && (
+            <button
+              type='button'
+              onClick={() => setCreatingEpic(true)}
+              className='inline-flex min-h-[44px] sm:min-h-0 items-center rounded-lg border border-[#d38b30]/40 bg-[#d38b30]/12 px-2.5 py-1 text-xs font-bold text-[#8d422b] hover:bg-[#d38b30]/20 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#f2b799]/40 dark:bg-[#f2b799]/10 dark:text-[#f2b799] transition shadow-2xs'
+            >
+              + New Epic
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Inline Quick Epic Creator */}
       {creatingEpic && (
         <form
           onSubmit={handleCreateEpic}
-          className='rounded-2xl border border-dashed border-purple-400 bg-purple-50/40 p-4 dark:border-purple-800 dark:bg-purple-950/30 space-y-2'
+          className='rounded-2xl border border-dashed border-amber-400 bg-amber-50/40 p-4 dark:border-amber-800 dark:bg-amber-950/30 space-y-2'
         >
           <div className='flex items-center justify-between'>
             <div className='flex items-center gap-2'>
-              <span className='size-5 rounded bg-purple-500/20 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-[10px]'>
-                👑
+              <span className='size-5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-[10px]'>
+                ★
               </span>
               <strong className='text-xs text-slate-800 dark:text-slate-200'>Create New Epic</strong>
             </div>
             <button
               type='button'
               onClick={() => onCreateIssueModal?.({ issueType: 'epic' })}
-              className='text-[11px] text-purple-600 hover:underline dark:text-purple-400'
+              className='text-[11px] text-amber-600 hover:underline dark:text-amber-400'
             >
               Open full modal →
             </button>
@@ -1724,13 +1761,13 @@ const BacklogEpicTree = ({
               value={epicTitle}
               onChange={(e) => setEpicTitle(e.target.value)}
               placeholder='Epic title (e.g. Realtime Collaboration Engine)…'
-              className='w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-purple-500 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+              className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-2 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
             />
             <input
               value={epicDescription}
               onChange={(e) => setEpicDescription(e.target.value)}
               placeholder='Strategic goal or milestone description (optional)…'
-              className='w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-purple-500 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
             />
           </div>
           {epicError && <p className='text-xs font-semibold text-rose-600 dark:text-rose-400'>{epicError}</p>}
@@ -1738,7 +1775,7 @@ const BacklogEpicTree = ({
             <button
               type='submit'
               disabled={submittingEpic || !epicTitle.trim()}
-              className='button text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white disabled:opacity-60'
+              className='button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white disabled:opacity-60'
             >
               {submittingEpic ? 'Creating…' : 'Create Epic'}
             </button>
@@ -1757,10 +1794,10 @@ const BacklogEpicTree = ({
       )}
 
       {epics.length === 0 && !creatingEpic && (
-        <div className='flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-200 bg-purple-50/50 p-4 dark:border-purple-900/50 dark:bg-purple-950/20'>
+        <div className='flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900/40 dark:bg-amber-950/20'>
           <div className='flex items-center gap-2.5'>
-            <span className='size-7 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-xs'>
-              👑
+            <span className='size-7 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-xs'>
+              ★
             </span>
             <div>
               <h4 className='text-xs font-bold text-slate-800 dark:text-slate-200'>No Epics Created Yet</h4>
@@ -1773,7 +1810,7 @@ const BacklogEpicTree = ({
           <button
             type='button'
             onClick={() => setCreatingEpic(true)}
-            className='rounded-lg bg-purple-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-purple-500 transition'
+            className='rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-500 transition'
           >
             + Create Epic
           </button>
@@ -1797,7 +1834,7 @@ const BacklogEpicTree = ({
         return (
           <div
             key={epic.id}
-            className='rounded-2xl border border-purple-300/60 bg-white p-4 shadow-sm dark:border-purple-900/40 dark:bg-slate-900/90'
+            className='rounded-2xl border border-amber-300/60 bg-white p-4 shadow-sm dark:border-amber-900/40 dark:bg-slate-900/90'
           >
             {/* Epic Header Row or Inline Editor */}
             {isEditing ? (
@@ -1806,21 +1843,21 @@ const BacklogEpicTree = ({
                   e.preventDefault();
                   handleSaveEpic(epic);
                 }}
-                className='pb-3 border-b border-purple-200 dark:border-purple-900/60 space-y-2'
+                className='pb-3 border-b border-amber-200 dark:border-amber-900/40 space-y-2'
               >
                 <div className='flex items-center justify-between gap-2'>
                   <div className='flex items-center gap-2'>
-                    <span className='size-5 rounded bg-purple-500/20 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-[10px]'>
-                      👑
+                    <span className='size-5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-[10px]'>
+                      ★
                     </span>
-                    <span className='font-mono text-xs font-bold text-purple-700 dark:text-purple-300'>
+                    <span className='font-mono text-xs font-bold text-amber-700 dark:text-amber-300'>
                       Edit {epic.key}
                     </span>
                   </div>
                   <IssueLink
                     issue={epic}
                     returnTo={returnTo}
-                    className='text-[11px] text-purple-600 hover:underline dark:text-purple-400'
+                    className='text-[11px] text-amber-600 hover:underline dark:text-amber-400'
                   >
                     Open full details →
                   </IssueLink>
@@ -1831,13 +1868,13 @@ const BacklogEpicTree = ({
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder='Epic title…'
-                    className='w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-purple-500 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+                    className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
                   />
                   <input
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
                     placeholder='Epic milestone description (optional)…'
-                    className='w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-purple-500 outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
                   />
                 </div>
                 <div className='flex flex-wrap items-center justify-between gap-2 pt-1'>
@@ -1859,7 +1896,7 @@ const BacklogEpicTree = ({
                     <button
                       type='submit'
                       disabled={savingEpic || !editTitle.trim()}
-                      className='button text-xs font-bold bg-purple-600 hover:bg-purple-500 text-white disabled:opacity-60 py-1'
+                      className='button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white disabled:opacity-60 py-1'
                     >
                       {savingEpic ? 'Saving…' : 'Save Epic'}
                     </button>
@@ -1876,42 +1913,43 @@ const BacklogEpicTree = ({
               </form>
             ) : (
               <div className='flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80'>
-                <div className='flex items-center gap-3 min-w-0 flex-1'>
+                <div className='flex items-center gap-2.5 min-w-0 flex-1'>
                   <button
                     type='button'
                     onClick={() => toggleEpic(epic.id)}
-                    className='text-purple-600 dark:text-purple-400 text-xs font-bold hover:scale-110 transition shrink-0'
+                    className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 text-[#8d422b] dark:text-[#f2b799] text-xs font-bold rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30] transition shrink-0'
                     title={isCollapsed ? 'Expand Epic' : 'Collapse Epic'}
                     aria-expanded={!isCollapsed}
                     aria-label={isCollapsed ? `Expand ${epic.key}` : `Collapse ${epic.key}`}
                   >
                     {isCollapsed ? '▶' : '▼'}
                   </button>
-                  <span className='size-6 rounded-lg bg-purple-500/20 border border-purple-500/40 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-xs shrink-0'>
-                    👑
+                  <span className='size-6 rounded-lg bg-[#d38b30]/15 border border-[#d38b30]/40 text-[#8d422b] dark:text-[#f2b799] font-bold grid place-items-center text-xs shrink-0'>
+                    <FiZap className='size-3.5' aria-hidden='true' />
                   </span>
                   <div className='min-w-0 flex flex-col justify-center leading-tight'>
-                    <div className='flex items-center gap-2 truncate leading-snug'>
+                    <div className='flex flex-wrap items-center gap-1.5 sm:gap-2 leading-snug'>
                       <IssueLink
                         issue={epic}
                         returnTo={returnTo}
-                        className='font-mono text-xs font-bold text-purple-700 hover:underline dark:text-purple-400 shrink-0'
+                        className='font-mono text-xs font-bold text-[#8d422b] hover:underline dark:text-[#f2b799] shrink-0'
                       >
                         {epic.key}
                       </IssueLink>
-                      <span className='truncate text-xs font-bold text-slate-900 dark:text-slate-100'>
+                      <span className='text-xs font-bold text-[#302821] dark:text-[#faf3e6] break-words sm:truncate'>
                         {epic.title}
                       </span>
-                      <span className='hidden sm:inline-flex rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-mono font-bold text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-300 dark:border-purple-800 shrink-0'>
+                      <span className='hidden sm:inline-flex rounded bg-[#d38b30]/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#8d422b] dark:bg-[#f2b799]/15 dark:text-[#f2b799] border border-[#d38b30]/40 shrink-0'>
                         EPIC
                       </span>
                       <button
                         type='button'
                         onClick={() => startEditEpic(epic)}
+                        aria-label={`Edit epic ${epic.key}`}
                         title='Edit Epic title & description'
-                        className='p-1 text-slate-400 hover:text-purple-600 dark:hover:text-purple-300 rounded transition shrink-0'
+                        className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 p-1 text-[#635648] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-[#88dbb6] rounded transition shrink-0'
                       >
-                        <FiEdit2 className='size-3' />
+                        <FiEdit2 className='size-3.5 sm:size-3' />
                       </button>
                     </div>
                     {epic.description && (
@@ -1927,13 +1965,13 @@ const BacklogEpicTree = ({
                   <div className='w-28 sm:w-36'>
                     <div className='flex justify-between text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1'>
                       <span>Rollup</span>
-                      <span className='font-bold text-purple-600 dark:text-purple-400'>
+                      <span className='font-bold text-amber-600 dark:text-amber-400'>
                         {percent}% ({doneCount}/{children.length})
                       </span>
                     </div>
                     <div className='h-1.5 w-full bg-slate-100 rounded-full overflow-hidden dark:bg-slate-800'>
                       <div
-                        className='h-full bg-purple-500 transition-all duration-300'
+                        className='h-full bg-amber-500 transition-all duration-300'
                         style={{ width: `${percent}%` }}
                       />
                     </div>
@@ -1943,8 +1981,9 @@ const BacklogEpicTree = ({
                     onClick={() => {
                       setActiveChildInputFor((prev) => (prev === epic.id ? null : epic.id));
                       setChildTitle('');
+                      setChildError('');
                     }}
-                    className='text-xs font-semibold text-purple-600 hover:underline dark:text-purple-400'
+                    className='inline-flex min-h-[44px] sm:min-h-0 items-center px-2 text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
                   >
                     {isAddingChild ? 'Cancel' : '+ Add Issue'}
                   </button>
@@ -1954,42 +1993,51 @@ const BacklogEpicTree = ({
 
             {/* Tree Rail & Child Issues */}
             {!isCollapsed && (
-              <div className='pl-5 border-l-2 border-purple-500/20 dark:border-purple-500/30 space-y-2 mt-3 ml-3'>
+              <div className='pl-5 border-l-2 border-amber-500/20 dark:border-amber-500/30 space-y-2 mt-3 ml-3'>
                 {/* Inline Child Issue Creator */}
                 {isAddingChild && (
                   <form
                     onSubmit={(e) => handleCreateChild(e, epic)}
-                    className='flex items-center gap-2 rounded-xl border border-dashed border-purple-400 bg-purple-50/30 p-2 dark:border-purple-800 dark:bg-purple-950/20'
+                    className='flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-[#d38b30] bg-[#fcf8ef] p-2 dark:border-[#f2b799]/50 dark:bg-[#191a18]'
                   >
                     <input
                       autoFocus
                       value={childTitle}
                       onChange={(e) => setChildTitle(e.target.value)}
                       placeholder={`New issue in ${epic.key} (press Enter to create)…`}
-                      className='flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-purple-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+                      className='min-w-0 min-h-[44px] sm:min-h-0 flex-1 rounded-lg border border-[#dfd7c8] bg-white px-3 py-1.5 text-base sm:text-xs text-[#302821] outline-none focus:border-[#145b43] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
                     />
                     <button
                       type='submit'
                       disabled={submittingChild || !childTitle.trim()}
-                      className='button text-xs font-bold disabled:opacity-60 shrink-0'
+                      className='button min-h-[44px] sm:min-h-0 text-xs font-bold disabled:opacity-60 shrink-0'
                     >
                       {submittingChild ? 'Adding…' : 'Add'}
                     </button>
                     <button
                       type='button'
                       onClick={() => onCreateIssueModal?.({ parentIssueId: epic.id })}
-                      className='text-[10px] text-purple-600 hover:underline dark:text-purple-400 whitespace-nowrap px-1'
+                      className='min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6] whitespace-nowrap px-2'
                       title='Open full modal with this epic linked'
                     >
                       Modal →
                     </button>
                     <button
                       type='button'
-                      onClick={() => setActiveChildInputFor(null)}
-                      className='text-slate-400 hover:text-slate-600 text-xs px-1'
+                      aria-label='Cancel new child issue'
+                      onClick={() => {
+                        setActiveChildInputFor(null);
+                        setChildError('');
+                      }}
+                      className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 text-[#635648] hover:text-[#302821] text-xs px-1'
                     >
                       ✕
                     </button>
+                    {childError && (
+                      <p role='alert' className='basis-full text-xs font-semibold text-rose-700 dark:text-rose-300'>
+                        {childError}
+                      </p>
+                    )}
                   </form>
                 )}
 
@@ -2156,9 +2204,9 @@ const BacklogHighDensity = ({
         </div>
       )}
       {visibleSelection.size > 0 && (
-        <div className='flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-teal-500/40 bg-teal-50/80 p-3 shadow-md dark:border-teal-500/40 dark:bg-teal-950/60'>
-          <div className='flex items-center gap-2 text-xs font-semibold text-teal-900 dark:text-teal-200'>
-            <span className='size-2 rounded-full bg-teal-500 animate-pulse' />
+        <div className='flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#145b43]/40 bg-emerald-50/80 p-3 shadow-md dark:border-[#88dbb6]/40 dark:bg-emerald-950/60'>
+          <div className='flex items-center gap-2 text-xs font-semibold text-[#145b43] dark:text-[#88dbb6]'>
+            <span className='size-2 rounded-full bg-[#145b43] dark:bg-[#88dbb6] animate-pulse' />
             <span>{visibleSelection.size} issues selected</span>
           </div>
 
@@ -2174,7 +2222,7 @@ const BacklogHighDensity = ({
                   e.target.value = '';
                 }
               }}
-              className='rounded-lg border border-teal-400/60 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 dark:border-teal-700 dark:bg-slate-900 dark:text-slate-200'
+              className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-base sm:text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
             >
               <option value='' disabled>
                 Move to Sprint…
@@ -2198,7 +2246,7 @@ const BacklogHighDensity = ({
                   e.target.value = '';
                 }
               }}
-              className='rounded-lg border border-teal-400/60 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 dark:border-teal-700 dark:bg-slate-900 dark:text-slate-200'
+              className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-base sm:text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
             >
               <option value='' disabled>
                 Batch Assign…
@@ -2262,8 +2310,8 @@ const BacklogHighDensity = ({
                   key={issue.key}
                   className={`transition ${
                     isSelected
-                      ? 'bg-teal-500/10 dark:bg-teal-950/30'
-                      : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/40'
+                      ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/15'
+                      : 'hover:bg-[#f7f1e3]/80 dark:hover:bg-[#2f302b]/60'
                   }`}
                 >
                   <td className='p-2.5 text-center'>
@@ -2547,9 +2595,9 @@ const Backlog = ({
             <section className='mb-4'>
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                 <div className='flex items-center gap-2'>
-                  <span className='size-2.5 rounded-full bg-teal-500' />
-                  <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog table</h3>
-                  <span className='text-xs text-slate-500 font-mono'>
+                  <span className='size-2.5 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' />
+                  <h3 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>Backlog table</h3>
+                  <span className='text-xs text-[#635648] dark:text-[#c9bbaa] font-mono'>
                     ({nonEpicBacklogIssues.length} {filtersActive ? `of ${totalNonEpicCount} issues` : 'issues'})
                   </span>
                 </div>
@@ -2570,7 +2618,7 @@ const Backlog = ({
             <section className='mb-4'>
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                 <div className='flex items-center gap-2'>
-                  <span className='size-2.5 rounded-full bg-purple-500' />
+                  <span className='size-2.5 rounded-full bg-amber-500' />
                   <h3 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog epic tree</h3>
                   <span className='text-xs text-slate-500 font-mono'>
                     ({backlogIssues.length}{' '}
@@ -2814,8 +2862,15 @@ const ParentIssueCard = ({
         setStateMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setStateMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [stateMenuOpen]);
 
   useEffect(() => {
@@ -2897,7 +2952,7 @@ const ParentIssueCard = ({
             stateCapsulePresentation[workState] || stateCapsulePresentation.Active
           }`}
         >
-          <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-sky-500'}`} aria-hidden='true' />
+          <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-amber-600'}`} aria-hidden='true' />
           <span>{workState}</span>
           <FiChevronDown
             className={`ml-0.5 size-2.5 transition duration-150 ${stateMenuOpen ? 'rotate-180' : ''}`}
@@ -3065,8 +3120,15 @@ const StoryPod = ({
         setStateMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setStateMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', handleOutsideClick);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, [stateMenuOpen]);
 
   useEffect(() => {
@@ -3121,25 +3183,27 @@ const StoryPod = ({
 
   return (
     <section
-      className={`rounded-2xl border transition-all duration-200 shadow-sm overflow-hidden ${
+      className={`rounded-2xl border transition-all duration-200 shadow-sm ${
         isBlocked
-          ? 'border-rose-300 bg-white dark:border-rose-800 dark:bg-slate-900'
-          : 'border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900/60'
+          ? 'border-rose-300 bg-[#fcf8ef] dark:border-rose-800 dark:bg-[#21221f]'
+          : 'border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#21221f]'
       }`}
     >
       {/* Pod Header Bar with distinctly darker / accent background */}
       <header
-        className={`flex flex-wrap items-center justify-between gap-3 p-3.5 border-b transition-colors ${
+        className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-t-2xl border-b transition-colors ${
+          isCollapsed ? 'rounded-b-2xl border-b-0' : ''
+        } ${
           isBlocked
             ? 'border-rose-200 bg-rose-50 text-rose-950 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-100'
-            : 'border-slate-200 bg-slate-50 text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-100'
+            : 'border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
         }`}
       >
         <div className='flex items-center gap-3 min-w-0'>
           <button
             type='button'
             onClick={onToggleCollapse}
-            className='size-7 rounded-lg border border-slate-400/60 bg-white/90 text-xs font-bold text-slate-800 shadow-sm hover:bg-white dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 grid place-items-center transition shrink-0'
+            className='min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:size-7 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] text-xs font-bold text-[#302821] shadow-sm hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] grid place-items-center transition shrink-0'
             title={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
             aria-expanded={!isCollapsed}
             aria-label={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
@@ -3153,14 +3217,14 @@ const StoryPod = ({
               <IssueLink
                 issue={issue}
                 returnTo={returnTo}
-                className='font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:underline'
+                className='font-mono text-xs font-bold text-[#145b43] dark:text-[#88dbb6] hover:underline'
               >
                 {issue.key}
               </IssueLink>
-              <h3 className='text-sm font-bold text-slate-900 dark:text-slate-100 truncate'>{issue.title}</h3>
+              <h3 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] truncate'>{issue.title}</h3>
             </div>
-            <div className='flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 mt-1 flex-wrap'>
-              <span className='text-[11px] font-semibold text-slate-500'>Assignee:</span>
+            <div className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa] mt-1 flex-wrap'>
+              <span className='text-[11px] font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
               <AssigneeDropdown
                 currentAssignee={issue.assignee}
                 readOnly={readOnly}
@@ -3175,16 +3239,12 @@ const StoryPod = ({
               <span className='font-medium'>
                 · {parentSubtasks.length} {parentSubtasks.length === 1 ? 'subtask' : 'subtasks'}
               </span>
-              {checklistError && (
-                <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
-                  {checklistError}
-                </p>
-              )}
               {checklistTotal > 0 && (
                 <button
                   type='button'
                   onClick={() => setChecklistOpen((open) => !open)}
-                  className='inline-flex items-center gap-1 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-100/90 dark:bg-emerald-950/80 dark:text-emerald-300 px-2 py-0.5 rounded-md hover:bg-emerald-200/90 dark:hover:bg-emerald-900/60 transition shadow-xs'
+                  aria-expanded={checklistOpen}
+                  className='inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-100/90 dark:bg-emerald-950/80 dark:text-emerald-300 px-2.5 sm:px-2 py-0.5 rounded-md hover:bg-emerald-200/90 dark:hover:bg-emerald-900/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition shadow-xs'
                   title={checklistOpen ? 'Hide checklist' : 'Show checklist'}
                 >
                   <FiCheckSquare className='size-3 shrink-0' />
@@ -3207,13 +3267,14 @@ const StoryPod = ({
               type='button'
               onClick={() => setStateMenuOpen((open) => !open)}
               disabled={readOnly}
+              aria-haspopup='listbox'
               aria-expanded={stateMenuOpen}
               aria-label={`State for ${issue.key}`}
-              className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[10px] font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 ${
+              className={`inline-flex min-h-[44px] sm:min-h-0 sm:h-5 items-center gap-1 rounded-full border px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d38b30] ${
                 stateCapsulePresentation[workState] || stateCapsulePresentation.Active
               }`}
             >
-              <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-sky-500'}`} />
+              <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-amber-600'}`} />
               <span>{workState}</span>
               <FiChevronDown
                 className={`ml-0.5 size-2.5 transition duration-150 ${stateMenuOpen ? 'rotate-180' : ''}`}
@@ -3222,24 +3283,27 @@ const StoryPod = ({
             {stateMenuOpen && !readOnly && (
               <div
                 role='listbox'
-                className='absolute right-0 top-6 z-30 w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-900'
+                aria-label={`Work state options for ${issue.key}`}
+                className='absolute right-0 top-12 sm:top-7 z-30 w-36 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
               >
                 {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((st) => (
                   <button
                     key={st}
                     type='button'
+                    role='option'
+                    aria-selected={workState === st}
                     onClick={async () => {
                       setStateMenuOpen(false);
                       if (st.toLowerCase() === workState.toLowerCase()) return;
                       await onStateChange(issue, st.toLowerCase());
                     }}
-                    className={`flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] font-semibold transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                    className={`flex min-h-[44px] sm:min-h-[36px] w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold transition hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b] ${
                       workState === st
-                        ? 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white'
-                        : 'text-slate-600 dark:text-slate-300'
+                        ? 'bg-[#f7f1e3] text-[#145b43] dark:bg-[#2f302b] dark:text-[#88dbb6]'
+                        : 'text-[#635648] dark:text-[#c9bbaa]'
                     }`}
                   >
-                    <span className={`size-1.5 rounded-full ${stateDotClass[st] || 'bg-slate-400'}`} />
+                    <span className={`size-1.5 rounded-full ${stateDotClass[st] || 'bg-stone-400'}`} />
                     <span>{st}</span>
                   </button>
                 ))}
@@ -3258,9 +3322,9 @@ const StoryPod = ({
         </p>
       )}
       {checklistOpen && checklistItems && checklistItems.length > 0 && (
-        <div className='border-b border-slate-300/80 bg-slate-100/90 dark:border-slate-800 dark:bg-slate-900/90 px-4 py-2.5'>
+        <div className='border-b border-[#dfd7c8] bg-[#f7f1e3]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 px-4 py-2.5'>
           <div className='flex items-center justify-between mb-1.5'>
-            <span className='text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+            <span className='text-[10px] font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
               Parent Task Checklist ({checklistDone}/{checklistTotal})
             </span>
           </div>
@@ -3269,7 +3333,7 @@ const StoryPod = ({
               <li
                 key={item.id}
                 onClick={(e) => toggleChecklistItem(e, item)}
-                className='flex items-center gap-2.5 rounded-lg bg-white/80 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/60 px-3 py-1.5 cursor-pointer hover:bg-white dark:hover:bg-slate-800 hover:border-emerald-400 transition shadow-2xs'
+                className='flex items-center gap-2.5 rounded-lg bg-[#fcf8ef] dark:bg-[#21221f] border border-[#dfd7c8] dark:border-[#463f37] px-3 py-1.5 cursor-pointer hover:border-[#145b43] dark:hover:border-[#88dbb6] transition shadow-2xs'
               >
                 <input
                   type='checkbox'
@@ -3348,20 +3412,20 @@ const StoryPod = ({
                     columnStatus.id === availableStatuses[0]?.id &&
                     (quickCreateParent === issue.key ? (
                       <form
-                        className='rounded-xl border border-dashed border-slate-400 bg-white p-2 dark:bg-slate-900 mt-2'
+                        className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
                         onSubmit={(event) => onCreateSubtask(event, issue)}
                       >
                         <input
                           autoFocus
                           value={quickTitle}
                           onChange={(event) => setQuickTitle(event.target.value)}
-                          className='w-full bg-transparent px-1 py-1 text-xs outline-none'
+                          className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
                           placeholder='Subtask title'
                         />
-                        <div className='mt-2 flex justify-end gap-1'>
+                        <div className='mt-2 flex justify-end gap-1.5'>
                           <button
                             type='button'
-                            className='h-6 px-2 text-[10px] leading-none'
+                            className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
                             onClick={() => setQuickCreateParent(null)}
                           >
                             Cancel
@@ -3369,7 +3433,7 @@ const StoryPod = ({
                           <button
                             type='submit'
                             disabled={quickCreateBusy}
-                            className='h-6 rounded bg-emerald-700 px-2 text-[10px] font-bold leading-none text-white disabled:opacity-60'
+                            className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
                           >
                             {quickCreateBusy ? 'Adding…' : 'Add'}
                           </button>
@@ -3426,7 +3490,7 @@ const Board = ({
     setAssigneeFilter
   ] = useWorkspaceFilters(returnTo);
   const [collapsedPods, setCollapsedPods] = useState({});
-  const [narrow, setNarrow] = useState(false);
+  const [narrow, setNarrow] = useState(null);
   const [mobileStatus, setMobileStatus] = useState('');
   useEffect(() => {
     const media = window.matchMedia('(max-width: 767px)');
@@ -3633,9 +3697,9 @@ const Board = ({
 
         {/* Sprint Status Context Banner */}
         {targetSprint && isClosedSprint && (
-          <div className='mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-200 bg-purple-50/80 p-3 text-xs text-purple-900 dark:border-purple-800/80 dark:bg-purple-950/40 dark:text-purple-200 shadow-2xs'>
+          <div className='mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/30 dark:text-amber-200 shadow-2xs'>
             <div className='flex items-center gap-2.5'>
-              <span className='size-6 rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-300 font-bold grid place-items-center text-xs shrink-0'>
+              <span className='size-6 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-xs shrink-0'>
                 🏁
               </span>
               <div>
@@ -3651,7 +3715,7 @@ const Board = ({
               <button
                 type='button'
                 onClick={() => onSelectSprint(activeSprint.id)}
-                className='rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-purple-700 hover:bg-purple-100 border border-purple-300 dark:border-purple-700 dark:bg-slate-900 dark:text-purple-300 transition shrink-0'
+                className='rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-100 border border-amber-300 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-300 transition shrink-0'
               >
                 Switch to Active Sprint →
               </button>
@@ -3676,7 +3740,7 @@ const Board = ({
             <div className='flex items-center gap-2 shrink-0'>
               <Link
                 href={`/admin/issues?project=${project?.key}&view=backlog`}
-                className='rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 border border-amber-300 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-300 transition'
+                className='inline-flex min-h-[44px] sm:min-h-0 items-center rounded-lg bg-[#fcf8ef] px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 border border-amber-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-amber-700 dark:bg-[#21221f] dark:text-amber-300 transition'
               >
                 Manage in Backlog →
               </Link>
@@ -3693,25 +3757,33 @@ const Board = ({
         </p>
       )}
       {narrow && (
-        <label className='mb-3 block shrink-0 text-sm font-semibold'>
-          Show status
-          <select
-            value={visibleStatuses[0]?.id || ''}
-            onChange={(event) => setMobileStatus(event.target.value)}
-            className={`${issueFormControl} mt-1`}
-          >
-            {sprintStatuses.map((status) => (
-              <option key={status.id} value={status.id}>
-                {status.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div role='group' aria-label='Filter board status' className='mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1'>
+          {sprintStatuses.map((status) => {
+            const active = visibleStatuses[0]?.id === status.id;
+            const count = filteredIssues.filter((i) => i.status?.id === status.id).length;
+            return (
+              <button
+                key={status.id}
+                type='button'
+                aria-pressed={active}
+                onClick={() => setMobileStatus(status.id)}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition ${
+                  active
+                    ? 'border-[#145b43] bg-[#145b43] text-white dark:border-[#88dbb6] dark:bg-[#88dbb6] dark:text-[#191a18]'
+                    : 'border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                }`}
+              >
+                <span>{status.name}</span>
+                <span className='font-mono text-[11px] opacity-80'>({count})</span>
+              </button>
+            );
+          })}
+        </div>
       )}
       {/* ========================================================================= */}
       {/* LAYOUT 1: TREE-RAIL SWIMLANE MATRIX                                      */}
       {/* ========================================================================= */}
-      {boardLayout === 'swimlane' && !narrow && (
+      {boardLayout === 'swimlane' && narrow === false && (
         <div
           onScroll={handleBoardScroll}
           data-board-scroll
@@ -3839,20 +3911,20 @@ const Board = ({
                             columnStatus.id === sprintStatuses[0]?.id &&
                             (quickCreateParent === issue.key ? (
                               <form
-                                className='rounded-xl border border-dashed border-slate-400 bg-white p-2 dark:bg-slate-900 mt-2'
+                                className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
                                 onSubmit={(event) => createSubtask(event, issue)}
                               >
                                 <input
                                   autoFocus
                                   value={quickTitle}
                                   onChange={(event) => setQuickTitle(event.target.value)}
-                                  className='w-full bg-transparent px-1 py-1 text-xs outline-none'
+                                  className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
                                   placeholder='Subtask title'
                                 />
-                                <div className='mt-2 flex justify-end gap-1'>
+                                <div className='mt-2 flex justify-end gap-1.5'>
                                   <button
                                     type='button'
-                                    className='h-6 px-2 text-[10px] leading-none'
+                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
                                     onClick={() => setQuickCreateParent(null)}
                                   >
                                     Cancel
@@ -3860,7 +3932,7 @@ const Board = ({
                                   <button
                                     type='submit'
                                     disabled={quickCreateBusy}
-                                    className='h-6 rounded bg-emerald-700 px-2 text-[10px] font-bold leading-none text-white disabled:opacity-60'
+                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
                                   >
                                     Create
                                   </button>
@@ -4951,7 +5023,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               type='button'
               onClick={() => setCompleteTarget(currentBoardSprint)}
               disabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
-              className='flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              className='flex min-h-[44px] sm:min-h-9 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
               title='Complete Sprint'
               aria-label='Complete Sprint'
             >
@@ -4964,71 +5036,137 @@ const IssueboardWorkspace = ({ adminEmail }) => {
 
     if (view === 'backlog') {
       return (
-        <div className='flex flex-wrap items-center gap-2'>
-          {/* Backlog layout selection */}
-          <div className='flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
+        <>
+          <details className='relative sm:hidden'>
+            <summary className='flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+              <span>View &amp; Sprint</span>
+              <FiChevronDown className='size-3.5' />
+            </summary>
+            <div className='mt-2 flex flex-col gap-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-2.5 shadow-lg dark:border-[#463f37] dark:bg-[#21221f]'>
+              <div className='grid grid-cols-2 gap-1.5'>
+                <button
+                  type='button'
+                  onClick={(e) => {
+                    handleSwitchBacklogLayout('epic-tree');
+                    const d = e.currentTarget.closest('details');
+                    if (d) d.open = false;
+                  }}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold ${
+                    backlogLayout === 'epic-tree'
+                      ? 'border-[#145b43] bg-[#145b43]/12 text-[#145b43] dark:border-[#88dbb6] dark:text-[#88dbb6]'
+                      : 'border-[#dfd7c8] text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'
+                  }`}
+                >
+                  <FiGitBranch className='size-4' /> Epic tree
+                </button>
+                <button
+                  type='button'
+                  onClick={(e) => {
+                    handleSwitchBacklogLayout('high-density');
+                    const d = e.currentTarget.closest('details');
+                    if (d) d.open = false;
+                  }}
+                  className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border px-2 text-xs font-semibold ${
+                    backlogLayout === 'high-density'
+                      ? 'border-[#145b43] bg-[#145b43]/12 text-[#145b43] dark:border-[#88dbb6] dark:text-[#88dbb6]'
+                      : 'border-[#dfd7c8] text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'
+                  }`}
+                >
+                  <FiList className='size-4' /> Table
+                </button>
+              </div>
+              <button
+                type='button'
+                onClick={(e) => {
+                  toggleSprintSidebar();
+                  const d = e.currentTarget.closest('details');
+                  if (d) d.open = false;
+                }}
+                className='flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:text-[#faf3e6]'
+              >
+                <FiSidebar className='size-4' /> {showSprintSidebar ? 'Hide sprints' : 'Show sprints'}
+              </button>
+              <button
+                type='button'
+                onClick={(e) => {
+                  setCreatingSprint((prev) => !prev);
+                  const d = e.currentTarget.closest('details');
+                  if (d) d.open = false;
+                }}
+                disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
+                className='flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] disabled:opacity-50 dark:border-[#463f37] dark:text-[#faf3e6]'
+              >
+                <FiCalendar className='size-4' /> Create sprint
+              </button>
+            </div>
+          </details>
+
+          <div className='hidden flex-wrap items-center gap-2 sm:flex'>
+            {/* Backlog layout selection */}
+            <div className='flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
+              <button
+                type='button'
+                onClick={() => handleSwitchBacklogLayout('epic-tree')}
+                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
+                  backlogLayout === 'epic-tree'
+                    ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+                title='Epic tree'
+                aria-label='Epic tree'
+                aria-pressed={backlogLayout === 'epic-tree'}
+              >
+                <FiGitBranch className='size-4' /> <span className='inline'>Epic tree</span>
+              </button>
+              <button
+                type='button'
+                onClick={() => handleSwitchBacklogLayout('high-density')}
+                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
+                  backlogLayout === 'high-density'
+                    ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
+                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+                title='Table'
+                aria-label='Table'
+                aria-pressed={backlogLayout === 'high-density'}
+              >
+                <FiList className='size-4' /> <span className='inline'>Table</span>
+              </button>
+            </div>
+
+            {/* Toggle Sprints Sidebar button (icon button) */}
             <button
               type='button'
-              onClick={() => handleSwitchBacklogLayout('epic-tree')}
-              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
-                backlogLayout === 'epic-tree'
-                  ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+              onClick={toggleSprintSidebar}
+              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                showSprintSidebar
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
+                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
               }`}
-              title='Epic tree'
-              aria-label='Epic tree'
-              aria-pressed={backlogLayout === 'epic-tree'}
+              title={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
+              aria-label={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
+              aria-pressed={showSprintSidebar}
             >
-              <FiGitBranch className='size-4' /> <span className='inline'>Epic tree</span>
+              <FiSidebar className='size-4' /> <span>{showSprintSidebar ? 'Hide sprints' : 'Show sprints'}</span>
             </button>
+
+            {/* Create sprint button */}
             <button
               type='button'
-              onClick={() => handleSwitchBacklogLayout('high-density')}
-              className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
-                backlogLayout === 'high-density'
-                  ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+              onClick={() => setCreatingSprint((prev) => !prev)}
+              disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
+              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                creatingSprint
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
+                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
               }`}
-              title='Table'
-              aria-label='Table'
-              aria-pressed={backlogLayout === 'high-density'}
+              title='Create sprint'
+              aria-label='Create sprint'
             >
-              <FiList className='size-4' /> <span className='inline'>Table</span>
+              <FiCalendar className='size-4' /> <span>Create sprint</span>
             </button>
           </div>
-
-          {/* Toggle Sprints Sidebar button (icon button) */}
-          <button
-            type='button'
-            onClick={toggleSprintSidebar}
-            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-              showSprintSidebar
-                ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
-                : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
-            }`}
-            title={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
-            aria-label={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
-            aria-pressed={showSprintSidebar}
-          >
-            <FiSidebar className='size-4' /> <span>{showSprintSidebar ? 'Hide sprints' : 'Show sprints'}</span>
-          </button>
-
-          {/* Create sprint button */}
-          <button
-            type='button'
-            onClick={() => setCreatingSprint((prev) => !prev)}
-            disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
-            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-              creatingSprint
-                ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
-                : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
-            }`}
-            title='Create sprint'
-            aria-label='Create sprint'
-          >
-            <FiCalendar className='size-4' /> <span>Create sprint</span>
-          </button>
-        </div>
+        </>
       );
     }
 
@@ -5088,7 +5226,12 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           className='mb-3 shrink-0 flex items-center justify-between rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
         >
           <span>{notice}</span>
-          <button type='button' aria-label='Dismiss confirmation' onClick={() => setNotice('')}>
+          <button
+            type='button'
+            aria-label='Dismiss confirmation'
+            onClick={() => setNotice('')}
+            className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+          >
             <FiX />
           </button>
         </div>

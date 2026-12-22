@@ -7,8 +7,8 @@ class MyDocument extends Document {
     return (
       <Html>
         <Head>
-          <link rel='icon' href='/favicon.png' type='image/png' />
-          <link rel='apple-touch-icon' href='/singhbuildstech-logo.png' />
+          <link rel='icon' href='/favicon-48.png' type='image/png' sizes='48x48' />
+          <link rel='apple-touch-icon' href='/apple-touch-icon.png' />
           <link rel='preconnect' href='https://fonts.googleapis.com' />
           <link rel='preconnect' href='https://fonts.gstatic.com' crossOrigin='anonymous' />
           <link

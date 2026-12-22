@@ -48,6 +48,17 @@ module.exports = {
           }
         }
       }),
+      // Warm, green-leaning near-blacks for dark reading surfaces (articles,
+      // article lists). They match the code blocks; Tailwind's slate reads navy.
+      colors: {
+        graphite: {
+          600: '#3b4540',
+          700: '#2a322e',
+          800: '#1c2320',
+          900: '#121816',
+          950: '#0b100e'
+        }
+      },
       fontFamily: {
         Merriweather: ['Merriweather', 'serif'],
         Lora: ['Lora', 'serif'],

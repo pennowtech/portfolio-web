@@ -44,9 +44,12 @@ export default function ReaderAiModelControl({ className = '', mobile = false })
     <div className={`relative ${className}`}>
       <button
         type='button'
+        aria-haspopup='menu'
+        aria-expanded={open}
+        aria-label='Switch default AI provider or model'
         onClick={() => setOpen((v) => !v)}
-        title='Switch the AI provider or model'
-        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight transition ${
+        title='Switch the default AI provider or model for new chats'
+        className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold leading-tight transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] ${
           info.builtin
             ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
             : 'border-emerald-500/30 bg-emerald-50/60 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-300'

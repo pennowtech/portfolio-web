@@ -10,7 +10,7 @@ const Footer = () => {
   const analyticsAvailable = Boolean(process.env.NEXT_PUBLIC_GOOGLE_ANALYTICS);
 
   return (
-    <footer className='not-prose border-t border-slate-600 bg-slate-800 font-RobotoCond text-slate-300'>
+    <footer className='not-prose border-t border-slate-600 bg-slate-800 font-Monda text-slate-300'>
       <div className='mx-auto w-full max-w-[1048px] px-4 py-10 md:px-6 md:py-12 lg:px-8'>
         <div className='grid gap-10 md:grid-cols-2 md:gap-12 lg:grid-cols-[1.4fr_0.7fr_0.9fr]'>
           <div>
@@ -95,24 +95,24 @@ const Footer = () => {
           </p>
           <nav
             aria-label='Legal, privacy, and author links'
-            className='flex flex-wrap items-center justify-center gap-x-4 gap-y-2'
+            className='flex flex-wrap items-center justify-center gap-x-3'
           >
             <Link
               href='/privacy'
-              className='rounded-sm text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
+              className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
             >
               {t('footer.privacy', 'Privacy')}
             </Link>
             <Link
               href='/imprint'
-              className='rounded-sm text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
+              className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
             >
               {t('footer.imprint', 'Imprint')}
             </Link>
             <Link
               href='/write'
               rel='nofollow'
-              className='rounded-sm text-slate-400 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
+              className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-400 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
             >
               Write
             </Link>
@@ -120,7 +120,7 @@ const Footer = () => {
               <button
                 type='button'
                 onClick={() => window.dispatchEvent(new Event(OPEN_PRIVACY_SETTINGS_EVENT))}
-                className='rounded-sm text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
+                className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
               >
                 {t('footer.privacySettings', 'Privacy settings')}
               </button>
