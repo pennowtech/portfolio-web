@@ -20,6 +20,7 @@ import {
   FiX
 } from 'react-icons/fi';
 import { fetchBooks } from '@utils/books/bookApi';
+import { createCollection, fetchCollections } from '@utils/books/collectionsApi';
 import { loadBookSettings, saveBookSettings } from '@utils/books/bookSettingsStore';
 import { fileTypeLabel } from '@utils/books/bookFormats';
 import { PICKABLE_EXTENSIONS, extensionOfName, readPickedBook } from '@utils/books/library/browserBookMeta';
@@ -112,8 +113,22 @@ const DetailField = ({ label, children, className = '' }) => (
 
 /** Full detail editor for one picked book, opened with "Edit details" -- the same fields
     available when editing a book already in the library, so nothing needs fixing up later. */
-const ItemDetailEditor = ({ item, setEdit }) => (
+const ItemDetailEditor = ({ item, setEdit, collections }) => (
   <div className='grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40'>
+    <DetailField label='Collection' className='col-span-2 sm:col-span-1'>
+      <select
+        className={detailInputClass}
+        value={item.edit.shelfOverride || ''}
+        onChange={(e) => setEdit({ shelfOverride: e.target.value })}
+      >
+        <option value=''>Use batch collection</option>
+        {collections.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.label}
+          </option>
+        ))}
+      </select>
+    </DetailField>
     <DetailField label='Genre' className='col-span-2 sm:col-span-1'>
       <input
         className={detailInputClass}
@@ -196,6 +211,11 @@ const DeviceBookPicker = () => {
   const [library, setLibrary] = useState(null);
   const [libraryError, setLibraryError] = useState('');
   const [shelf, setShelf] = useState('auto');
+  const [collections, setCollections] = useState(SHELF_OPTIONS);
+  const [showNewCollection, setShowNewCollection] = useState(false);
+  const [newCollectionLabel, setNewCollectionLabel] = useState('');
+  const [creatingCollection, setCreatingCollection] = useState(false);
+  const [collectionError, setCollectionError] = useState('');
   const [status, setStatus] = useState('shelved');
   const [saving, setSaving] = useState(false);
   // Upload the picked files to Cloudflare R2 after saving, so the books open on any device.
@@ -252,6 +272,13 @@ const DeviceBookPicker = () => {
     const narrowed = (saved || []).filter((ext) => PICKABLE_EXTENSIONS.includes(ext));
     if (narrowed.length) setFileTypes(narrowed);
     loadLibrary();
+    fetchCollections()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) setCollections(list);
+      })
+      .catch(() => {
+        // Keep built-in SHELF_OPTIONS fallback if collections API is unavailable
+      });
     const previews = previewsRef.current;
     return () => previews.forEach((url) => URL.revokeObjectURL(url));
   }, [loadLibrary]);
@@ -482,6 +509,25 @@ const DeviceBookPicker = () => {
     return summary;
   };
 
+  const handleCreateCollection = async (event) => {
+    event?.preventDefault?.();
+    const trimmed = newCollectionLabel.trim();
+    if (!trimmed || creatingCollection) return;
+    setCreatingCollection(true);
+    setCollectionError('');
+    try {
+      const created = await createCollection(trimmed);
+      setCollections((cur) => (cur.some((c) => c.id === created.id) ? cur : [...cur, created]));
+      setShelf(created.id);
+      setNewCollectionLabel('');
+      setShowNewCollection(false);
+    } catch (error) {
+      setCollectionError(error.message || 'Could not create collection.');
+    } finally {
+      setCreatingCollection(false);
+    }
+  };
+
   const cancelUpload = () => uploadAbortRef.current?.abort();
 
   const save = async () => {
@@ -515,7 +561,7 @@ const DeviceBookPicker = () => {
             ...(item.add && !item.match
               ? {
                   add: {
-                    shelf: shelf === 'auto' ? item.edit.shelf || 'wishlist' : shelf,
+                    shelf: item.edit.shelfOverride || (shelf === 'auto' ? item.edit.shelf || 'wishlist' : shelf),
                     status,
                     details: {
                       ...Object.fromEntries(
@@ -755,18 +801,28 @@ const DeviceBookPicker = () => {
                 {!busyReading && !busyLookup ? ` · ${toAdd.length} to add to the library` : ''}
               </p>
             </div>
-            <div className='flex flex-wrap gap-2'>
+            <div className='flex flex-wrap items-end gap-2'>
               <label className='text-xs font-semibold text-stone-700 dark:text-stone-300'>
-                <span className='mb-1 block'>Shelf for new books</span>
+                <span className='mb-1 block'>Collection for new books</span>
                 <select value={shelf} onChange={(e) => setShelf(e.target.value)} className={`${inputClass} w-auto`}>
                   <option value='auto'>Best guess per book</option>
-                  {SHELF_OPTIONS.map((s) => (
+                  {collections.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
                   ))}
                 </select>
               </label>
+              <button
+                type='button'
+                onClick={() => {
+                  setShowNewCollection((v) => !v);
+                  setCollectionError('');
+                }}
+                className='inline-flex min-h-11 items-center gap-1 rounded-xl border border-stone-300 bg-white px-3 text-xs font-semibold text-stone-800 hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 dark:hover:bg-stone-800'
+              >
+                + New collection
+              </button>
               <label className='text-xs font-semibold text-stone-700 dark:text-stone-300'>
                 <span className='mb-1 block'>Status</span>
                 <select value={status} onChange={(e) => setStatus(e.target.value)} className={`${inputClass} w-auto`}>
@@ -778,6 +834,49 @@ const DeviceBookPicker = () => {
                 </select>
               </label>
             </div>
+            {showNewCollection && (
+              <form
+                onSubmit={handleCreateCollection}
+                className='flex w-full flex-wrap items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5 dark:border-stone-800 dark:bg-stone-900/60'
+              >
+                <label className='sr-only' htmlFor='new-collection-name'>
+                  New collection name
+                </label>
+                <input
+                  id='new-collection-name'
+                  type='text'
+                  value={newCollectionLabel}
+                  onChange={(e) => setNewCollectionLabel(e.target.value)}
+                  placeholder='e.g. German Learning, History…'
+                  maxLength={60}
+                  className={`${inputClass} min-w-[200px] flex-1`}
+                  autoFocus
+                />
+                <button
+                  type='submit'
+                  disabled={creatingCollection || !newCollectionLabel.trim()}
+                  className='inline-flex min-h-11 items-center rounded-xl bg-amber-600 px-3.5 text-xs font-bold text-white hover:bg-amber-500 disabled:opacity-50'
+                >
+                  {creatingCollection ? 'Creating…' : 'Create'}
+                </button>
+                <button
+                  type='button'
+                  onClick={() => {
+                    setShowNewCollection(false);
+                    setNewCollectionLabel('');
+                    setCollectionError('');
+                  }}
+                  className='inline-flex min-h-11 items-center rounded-xl px-3 text-xs font-semibold text-stone-600 hover:bg-stone-200 dark:text-stone-300 dark:hover:bg-stone-800'
+                >
+                  Cancel
+                </button>
+                {collectionError && (
+                  <p role='alert' className='w-full text-xs font-medium text-rose-700 dark:text-rose-400'>
+                    {collectionError}
+                  </p>
+                )}
+              </form>
+            )}
           </div>
 
           <ul className='divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-950/60'>
@@ -903,6 +1002,7 @@ const DeviceBookPicker = () => {
                         {expanded.has(item.id) && (
                           <ItemDetailEditor
                             item={item}
+                            collections={collections}
                             setEdit={(patch) => update(item.id, (it) => ({ edit: { ...it.edit, ...patch } }))}
                           />
                         )}

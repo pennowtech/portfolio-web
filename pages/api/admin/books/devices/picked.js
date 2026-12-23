@@ -8,7 +8,6 @@ import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/iss
 import { insertBook } from '@utils/books/bookRepository';
 import { linkCatalogFile, pickedFilePath, recordPickedFiles } from '@utils/books/fileCatalogRepository';
 
-const SHELVES = ['technical', 'philosophy', 'fiction', 'business', 'wishlist'];
 const STATUSES = ['wishlist', 'shelved', 'queued', 'reading', 'completed', 'reference'];
 // Details may come from an AI lookup: trim overlong values rather than rejecting the whole batch.
 const text = (max) =>
@@ -81,7 +80,7 @@ const fileSchema = z.object({
   // Add as a new library book.
   add: z
     .object({
-      shelf: z.enum(SHELVES),
+      shelf: z.string().trim().min(1).max(80),
       status: z.enum(STATUSES),
       details: detailsSchema.optional()
     })
