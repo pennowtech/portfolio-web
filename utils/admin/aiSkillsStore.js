@@ -1,8 +1,8 @@
-// Client-side registry of reusable AI chat skills & plugins, referenced with `#slug`.
-// Each skill carries a deterministic content hash (FNV-1a 32-bit hex) so custom
-// skills and plugin revisions can be identified and verified cleanly.
+// Client-side registry of user-installed AI chat skills & plugins, referenced with `#slug`.
+// No stub/placeholder skills are pre-installed: users install real SKILL.md files from
+// GitHub URLs, direct .md links, local file uploads, or custom instructions.
 
-const STORAGE_KEY = 'sb_ai_skills_v1';
+const STORAGE_KEY = 'sb_ai_skills_v2';
 
 export const computeSkillHash = (text) => {
   const input = String(text || '');
@@ -21,163 +21,155 @@ export const normalizeSkillSlug = (value) =>
     .replace(/^#+/, '')
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 32);
+    .slice(0, 40);
 
-const rawBuiltIns = [
-  {
-    id: 'builtin-humanizer',
-    slug: 'humanizer',
-    name: 'Humanizer',
-    description: 'Rewrite prose so it sounds natural, direct, and free of AI clichés.',
-    prompt:
-      'Write in clear, natural human prose. Avoid filler openers, forced triads, exaggerated claims, em-dash spam, and stock AI phrasing.',
-    builtIn: true,
-    enabled: true
-  },
-  {
-    id: 'builtin-diagram-design',
-    slug: 'diagram-design',
-    name: 'Diagram Design',
-    description: 'Include clean Mermaid flowcharts, sequence, or ER diagrams.',
-    prompt:
-      'Visualize relationships and workflows using concise, valid Mermaid diagrams (flowchart, sequenceDiagram, stateDiagram-v2, or erDiagram). Quote labels containing parentheses.',
-    builtIn: true,
-    enabled: true
-  },
-  {
-    id: 'builtin-concise-summary',
-    slug: 'summary',
-    name: 'Concise Summary',
-    description: 'Distill content into crisp takeaways and action items.',
-    prompt: 'Summarize concisely with key takeaways first, followed by concrete next actions in short bullet points.',
-    builtIn: true,
-    enabled: true
-  },
-  {
-    id: 'builtin-checklist-builder',
-    slug: 'checklist',
-    name: 'Checklist Builder',
-    description: 'Turn requirements into actionable, verifiable checkboxes.',
-    prompt:
-      'Break the request into a clear, ordered checklist of concrete, independently verifiable steps using markdown checkboxes.',
-    builtIn: true,
-    enabled: true
-  },
-  {
-    id: 'builtin-code-review',
-    slug: 'review',
-    name: 'Code Review',
-    description: 'Audit for bugs, security risks, and missing edge cases.',
-    prompt:
-      'Review rigorously for correctness bugs, security issues, edge cases, and maintainability. Prioritize findings by impact and keep suggestions minimal.',
-    builtIn: true,
-    enabled: true
+/** Parses YAML frontmatter from a SKILL.md file without external dependencies. */
+export const parseSkillMarkdown = (rawText, fallbackSlug = 'skill') => {
+  const text = String(rawText || '').replace(/\r\n/g, '\n');
+  let meta = {};
+  let body = text.trim();
+
+  const fmMatch = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  if (fmMatch) {
+    const frontmatter = fmMatch[1];
+    body = fmMatch[2].trim();
+    const lines = frontmatter.split('\n');
+    let currentKey = '';
+    for (const line of lines) {
+      const kv = /^([a-zA-Z0-9_-]+):\s*(.*)$/.exec(line);
+      if (kv && !line.startsWith(' ')) {
+        currentKey = kv[1].toLowerCase();
+        const val = kv[2].trim();
+        if (val && val !== '|' && val !== '>') {
+          meta[currentKey] = val.replace(/^["']|["']$/g, '');
+        } else {
+          meta[currentKey] = '';
+        }
+      } else if (currentKey && line.startsWith('  ')) {
+        const trimmed = line.trim();
+        const nested = /^version:\s*(.+)$/i.exec(trimmed);
+        if (currentKey === 'metadata' && nested) {
+          meta.version = nested[1].trim().replace(/^["']|["']$/g, '');
+        } else if (currentKey === 'description' && trimmed) {
+          meta.description = meta.description ? `${meta.description} ${trimmed}` : trimmed;
+        }
+      }
+    }
   }
-];
 
-export const BUILT_IN_SKILLS = rawBuiltIns.map((skill) => ({
-  ...skill,
-  hash: computeSkillHash(`${skill.slug}\n${skill.prompt}`)
-}));
+  const slug = normalizeSkillSlug(meta.name || fallbackSlug) || 'skill';
+  const name = meta.name || slug;
+  const description = String(meta.description || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
 
-const readStoredState = () => {
-  if (typeof window === 'undefined') return { custom: [], disabledIds: [] };
+  return {
+    slug,
+    name: String(name).slice(0, 80),
+    description,
+    version: meta.version ? String(meta.version).slice(0, 40) : '',
+    license: meta.license ? String(meta.license).slice(0, 40) : '',
+    body
+  };
+};
+
+const readStoredSkills = () => {
+  if (typeof window === 'undefined') return [];
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}');
-    return {
-      custom: Array.isArray(parsed.custom) ? parsed.custom : [],
-      disabledIds: Array.isArray(parsed.disabledIds) ? parsed.disabledIds : []
-    };
+    const parsed = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return { custom: [], disabledIds: [] };
+    return [];
   }
 };
 
-const writeStoredState = (state) => {
+const writeStoredSkills = (list) => {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
   } catch {
     // ignore storage quota / privacy mode errors
   }
 };
 
-export const loadAiSkills = () => {
-  const { custom, disabledIds } = readStoredState();
-  const disabledSet = new Set(disabledIds);
-  const builtIns = BUILT_IN_SKILLS.map((s) => ({ ...s, enabled: !disabledSet.has(s.id) }));
-  const customSkills = custom.map((s) => ({
-    ...s,
-    builtIn: false,
-    enabled: !disabledSet.has(s.id),
-    hash: computeSkillHash(`${s.slug}\n${s.prompt}`)
+export const loadAiSkills = () =>
+  readStoredSkills().map((skill) => ({
+    ...skill,
+    enabled: skill.enabled !== false,
+    hash: skill.hash || computeSkillHash(`${skill.slug}\n${skill.prompt}`)
   }));
-  return [...builtIns, ...customSkills];
-};
 
-export const saveCustomAiSkill = ({ name, slug, description, prompt }) => {
-  const cleanName = String(name || '').trim();
-  const cleanSlug = normalizeSkillSlug(slug || cleanName);
-  const cleanPrompt = String(prompt || '').trim();
-  if (!cleanName || !cleanSlug || !cleanPrompt) {
-    throw new Error('Name, #slug, and instructions are required.');
+export const installAiSkill = (skillInput) => {
+  const cleanSlug = normalizeSkillSlug(skillInput?.slug || skillInput?.name);
+  const cleanPrompt = String(skillInput?.prompt || skillInput?.raw || '').trim();
+  if (!cleanSlug || !cleanPrompt) {
+    throw new Error('A valid #slug and skill instructions are required.');
   }
-  const state = readStoredState();
-  if (BUILT_IN_SKILLS.some((s) => s.slug === cleanSlug)) {
-    throw new Error(`#${cleanSlug} is reserved by a built-in skill.`);
-  }
-  const existingIndex = state.custom.findIndex((s) => s.slug === cleanSlug);
+  const current = readStoredSkills();
+  const existingIndex = current.findIndex((s) => s.slug === cleanSlug);
   const entry = {
-    id: existingIndex >= 0 ? state.custom[existingIndex].id : `custom-${cleanSlug}-${Date.now()}`,
+    id: existingIndex >= 0 ? current[existingIndex].id : `skill-${cleanSlug}-${Date.now()}`,
     slug: cleanSlug,
-    name: cleanName.slice(0, 60),
-    description: String(description || '')
+    name: String(skillInput?.name || cleanSlug)
       .trim()
-      .slice(0, 140),
-    prompt: cleanPrompt.slice(0, 2000),
-    builtIn: false,
-    hash: computeSkillHash(`${cleanSlug}\n${cleanPrompt}`)
+      .slice(0, 80),
+    description: String(skillInput?.description || '')
+      .trim()
+      .slice(0, 220),
+    version: String(skillInput?.version || '')
+      .trim()
+      .slice(0, 40),
+    license: String(skillInput?.license || '')
+      .trim()
+      .slice(0, 40),
+    sourceUrl: String(skillInput?.sourceUrl || '').trim(),
+    resolvedUrl: String(skillInput?.resolvedUrl || '').trim(),
+    prompt: cleanPrompt,
+    hash: skillInput?.hash || computeSkillHash(`${cleanSlug}\n${cleanPrompt}`),
+    sha256: skillInput?.sha256 || '',
+    installedAt: skillInput?.installedAt || new Date().toISOString(),
+    enabled: skillInput?.enabled !== false
   };
-  if (existingIndex >= 0) state.custom[existingIndex] = entry;
-  else state.custom.push(entry);
-  writeStoredState(state);
+  if (existingIndex >= 0) current[existingIndex] = entry;
+  else current.push(entry);
+  writeStoredSkills(current);
   return loadAiSkills();
 };
 
-export const deleteCustomAiSkill = (id) => {
-  const state = readStoredState();
-  state.custom = state.custom.filter((s) => s.id !== id);
-  state.disabledIds = state.disabledIds.filter((entry) => entry !== id);
-  writeStoredState(state);
+export const uninstallAiSkill = (id) => {
+  const next = readStoredSkills().filter((s) => s.id !== id);
+  writeStoredSkills(next);
   return loadAiSkills();
 };
 
 export const toggleAiSkillEnabled = (id, enabled) => {
-  const state = readStoredState();
-  const disabledSet = new Set(state.disabledIds);
-  if (enabled) disabledSet.delete(id);
-  else disabledSet.add(id);
-  state.disabledIds = Array.from(disabledSet);
-  writeStoredState(state);
+  const next = readStoredSkills().map((s) => (s.id === id ? { ...s, enabled: Boolean(enabled) } : s));
+  writeStoredSkills(next);
   return loadAiSkills();
 };
 
 /** Returns all enabled skills referenced via `#slug` in the given message text. */
 export const resolveHashSkills = (text, skills = loadAiSkills()) => {
   const matches = new Set();
-  const regex = /(?:^|\s)#([a-z0-9][a-z0-9-]{0,31})\b/gi;
+  const regex = /(?:^|\s)#([a-z0-9][a-z0-9-]{0,39})\b/gi;
   let match;
   while ((match = regex.exec(String(text || '')))) {
     matches.add(match[1].toLowerCase());
   }
   if (!matches.size) return [];
-  return skills.filter((s) => s.enabled && matches.has(s.slug.toLowerCase()));
+  return skills.filter((s) => s.enabled !== false && matches.has(s.slug.toLowerCase()));
 };
 
-/** Injects active `#skill` directives into the prompt sent to the model. */
+/** Injects active `#skill` full instructions into the prompt sent to the model. */
 export const applySkillsToPrompt = (text, skills = loadAiSkills()) => {
   const active = resolveHashSkills(text, skills);
   if (!active.length) return { text, applied: [] };
-  const header = active.map((s) => `[Skill #${s.slug} (${s.hash})]: ${s.prompt}`).join('\n');
-  return { text: `${header}\n\n${text}`, applied: active };
+  const header = active
+    .map(
+      (s) =>
+        `=== Installed Skill #${s.slug}${s.version ? ` v${s.version}` : ''} (hash: ${s.hash}) ===\n${s.prompt}\n=== End Skill #${s.slug} ===`
+    )
+    .join('\n\n');
+  return { text: `${header}\n\nUser request:\n${text}`, applied: active };
 };
