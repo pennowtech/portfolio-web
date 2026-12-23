@@ -41,6 +41,8 @@ export default function MobileBookshelf({
   onReset,
   shelf,
   onShelf,
+  collections,
+  onManageCollections,
   view,
   onView,
   query,
@@ -221,7 +223,8 @@ export default function MobileBookshelf({
       )}
       <div className={s.controls}>
         <button onClick={() => setSheet('Choose shelf')} className={s.shelf}>
-          {BOOK_SHELVES.find((b) => b.id === shelf && shelf !== 'all')?.label || 'Collection'} <FiChevronDown />
+          {(collections || BOOK_SHELVES).find((b) => b.id === shelf && shelf !== 'all')?.label || 'Collection'}{' '}
+          <FiChevronDown />
         </button>
         <button onClick={() => setSheet('View options')} aria-label={`View options, ${view}`}>
           <ViewIcon />
@@ -291,7 +294,7 @@ export default function MobileBookshelf({
         ) : (
           <div className={s.menu}>
             {sheet === 'Choose shelf' &&
-              BOOK_SHELVES.map(({ id, label }) => (
+              (collections || BOOK_SHELVES).map(({ id, label }) => (
                 <button
                   key={id}
                   aria-pressed={shelf === id}
@@ -304,6 +307,18 @@ export default function MobileBookshelf({
                   {shelf === id && <FiCheck />}
                 </button>
               ))}
+            {sheet === 'Choose shelf' && onManageCollections && (
+              <button
+                type='button'
+                onClick={() => {
+                  close();
+                  onManageCollections();
+                }}
+              >
+                <FiPlus />
+                Add / manage collections
+              </button>
+            )}
             {sheet === 'View options' &&
               views.map(([key, label, Icon], index) => (
                 <button

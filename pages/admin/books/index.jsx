@@ -2243,6 +2243,8 @@ const BooksPage = ({ adminEmail }) => {
               onReset={resetFilters}
               shelf={activeShelf}
               onShelf={changeShelf}
+              collections={collections}
+              onManageCollections={() => setManageCollectionsOpen(true)}
               view={viewMode}
               onView={changeView}
               query={search}
