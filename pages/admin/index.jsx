@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import AdminLayout from '@components/admin/AdminLayout';
 import LibraryInsightsPanel from '@components/admin/LibraryInsightsPanel';
+import IssueboardInsightsPanel from '@components/admin/IssueboardInsightsPanel';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { isIssueboardDevAuthBypassEnabled, issueboardDevIdentity } from '@utils/issueboardAuth';
 import { loadAdminOverview } from '@utils/admin/overviewData';
@@ -25,45 +26,6 @@ const statusBadgeClass = (category) => {
     return 'border-[#d38b30]/40 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/35 dark:bg-[#f2b799]/10 dark:text-[#f2b799]';
   }
   return 'border-[#dfd7c8] bg-[#f7f1e3] text-[#635648] dark:border-[#463f37] dark:bg-[#272823] dark:text-[#c9bbaa]';
-};
-
-const StackedMetricBar = ({ title, doneLabel, openLabel, doneCount, openCount, totalCount }) => {
-  const safeTotal = Math.max(0, totalCount);
-  const donePct = safeTotal > 0 ? Math.round((doneCount / safeTotal) * 100) : 0;
-  const openPct = safeTotal > 0 ? Math.max(0, 100 - donePct) : 0;
-
-  return (
-    <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3.5 dark:border-[#463f37] dark:bg-[#191a18]'>
-      <div className='mb-2 flex items-center justify-between gap-2 text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
-        <span>{title}</span>
-        <span className='font-mono tabular-nums text-[#635648] dark:text-[#c9bbaa]'>
-          {safeTotal > 0 ? `${doneCount} / ${safeTotal}` : 'No items yet'}
-        </span>
-      </div>
-      <div
-        className='flex h-2.5 w-full overflow-hidden rounded-full bg-[#dfd7c8] dark:bg-[#463f37]'
-        role='img'
-        aria-label={
-          safeTotal > 0
-            ? `${title}: ${doneLabel} ${doneCount}, ${openLabel} ${openCount}, Total ${safeTotal}`
-            : `${title}: No items yet`
-        }
-      >
-        {donePct > 0 && <div className='h-full bg-[#145b43] dark:bg-[#88dbb6]' style={{ width: `${donePct}%` }} />}
-        {openPct > 0 && <div className='h-full bg-[#d38b30] dark:bg-[#f2b799]' style={{ width: `${openPct}%` }} />}
-      </div>
-      <div className='mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#635648] dark:text-[#c9bbaa]'>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-2 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' aria-hidden='true' />
-          {doneLabel} ({doneCount})
-        </span>
-        <span className='inline-flex items-center gap-1.5'>
-          <span className='size-2 rounded-full bg-[#d38b30] dark:bg-[#f2b799]' aria-hidden='true' />
-          {openLabel} ({openCount})
-        </span>
-      </div>
-    </div>
-  );
 };
 
 export const AdminOverviewPage = ({ adminEmail, overview }) => {
@@ -356,27 +318,7 @@ export const AdminOverviewPage = ({ adminEmail, overview }) => {
               </div>
             ) : (
               <>
-                {/* Issues (Bugs & Tasks): Total vs Closed/Fixed */}
-                <StackedMetricBar
-                  title='Issues (Bugs & Tasks)'
-                  doneLabel='Closed / Fixed'
-                  openLabel='Open'
-                  doneCount={activeIssueboard.issueStats.closed}
-                  openCount={activeIssueboard.issueStats.open}
-                  totalCount={activeIssueboard.issueStats.total}
-                />
-
-                {/* Features (Stories & Epics): Total vs Implemented */}
-                <StackedMetricBar
-                  title='Features (Stories & Epics)'
-                  doneLabel='Implemented'
-                  openLabel='Remaining'
-                  doneCount={activeIssueboard.featureStats.implemented}
-                  openCount={activeIssueboard.featureStats.remaining}
-                  totalCount={activeIssueboard.featureStats.total}
-                />
-
-                {/* Active Sprint + Open Queue */}
+                {/* Active Sprint + Open Queue (kept compact at the top alongside the 3 charts) */}
                 <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3.5 dark:border-[#463f37] dark:bg-[#191a18]'>
                   <div className='mb-2 flex flex-wrap items-center justify-between gap-2'>
                     <h3 className='text-xs font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
@@ -428,6 +370,37 @@ export const AdminOverviewPage = ({ adminEmail, overview }) => {
                     </div>
                   )}
                 </div>
+
+                {/* Open / In Progress / Done KPI tiles matching Bookshelf column */}
+                <div className='grid grid-cols-3 gap-2'>
+                  <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#191a18]'>
+                    <div className='text-[11px] text-[#635648] dark:text-[#c9bbaa]'>To do</div>
+                    <div className='mt-0.5 text-xl font-semibold tabular-nums text-[#302821] dark:text-[#faf3e6]'>
+                      {activeIssueboard.counts.todo}
+                    </div>
+                  </div>
+                  <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#191a18]'>
+                    <div className='text-[11px] text-[#635648] dark:text-[#c9bbaa]'>In progress</div>
+                    <div className='mt-0.5 text-xl font-semibold tabular-nums text-[#8d422b] dark:text-[#f2b799]'>
+                      {activeIssueboard.counts.inProgress}
+                    </div>
+                  </div>
+                  <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#191a18]'>
+                    <div className='text-[11px] text-[#635648] dark:text-[#c9bbaa]'>Done</div>
+                    <div className='mt-0.5 text-xl font-semibold tabular-nums text-[#145b43] dark:text-[#88dbb6]'>
+                      {activeIssueboard.counts.done}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Issueboard Charts: Status donut, Priority bars, 6-month activity line */}
+                <IssueboardInsightsPanel
+                  metrics={activeIssueboard.metrics}
+                  issueStats={activeIssueboard.issueStats}
+                  featureStats={activeIssueboard.featureStats}
+                  projectKey={activeIssueboard.project.key}
+                  totalCount={activeIssueboard.counts.total}
+                />
               </>
             )}
           </section>
