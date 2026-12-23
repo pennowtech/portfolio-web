@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { signOut } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
-import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
+import { Dialog, DialogPanel, DialogTitle, Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/react';
+import { useTheme } from 'next-themes';
 import {
   FiActivity,
   FiArrowLeft,
@@ -14,13 +15,14 @@ import {
   FiHome,
   FiList,
   FiMenu,
+  FiMoon,
   FiPlus,
   FiSearch,
   FiSettings,
+  FiSun,
   FiX
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
-import ThemeToggle from '@components/ThemeToggle';
 import SettingsModal from '@components/admin/SettingsModal';
 import AdminMobileNav from '@components/admin/AdminMobileNav';
 import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
@@ -51,8 +53,35 @@ const SECONDARY_NAV = [
 export const FOCUS_RING =
   'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#d38b30] focus-visible:outline-offset-2';
 
-const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNavigate }) => {
-  const [switcherOpen, setSwitcherOpen] = useState(false);
+// A 44px icon button; the label names the theme it switches to.
+const ThemeButton = () => {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const isDark = mounted && resolvedTheme === 'dark';
+  const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+  return (
+    <button
+      type='button'
+      onClick={() => setTheme(isDark ? 'light' : 'dark')}
+      aria-label={label}
+      title={label}
+      className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-[#faf3e6]/85 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
+    >
+      {isDark ? <FiSun aria-hidden='true' className='size-4' /> : <FiMoon aria-hidden='true' className='size-4' />}
+    </button>
+  );
+};
+
+const Sidebar = ({
+  adminEmail,
+  currentView,
+  currentProject,
+  projects = [],
+  allProjects = false,
+  inDrawer = false,
+  onNavigate
+}) => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const navExtra = currentProject ? { project: currentProject.key } : {};
   const secondaryActive = SECONDARY_NAV.some((item) => item.view === currentView);
@@ -68,52 +97,64 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
         </Link>
       </div>
 
-      <div className='relative'>
-        <button
-          type='button'
-          onClick={() => setSwitcherOpen((open) => !open)}
-          aria-expanded={switcherOpen}
+      <Menu as='div' className='relative'>
+        <MenuButton
           disabled={projects.length === 0}
           className={`flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/20 bg-black/15 px-3 py-2 text-left disabled:cursor-default ${FOCUS_RING}`}
         >
           <span className='min-w-0'>
-            <strong className='block truncate text-sm'>{currentProject?.name || 'No project'}</strong>
+            <span className='sr-only'>Project: </span>
+            <strong className='block truncate text-sm'>
+              {allProjects ? 'All projects' : currentProject?.name || 'No project'}
+            </strong>
           </span>
           {projects.length > 0 && <FiChevronDown aria-hidden='true' className='shrink-0' />}
-        </button>
-        {switcherOpen && (
-          <div className='absolute inset-x-0 top-full z-10 mt-1.5 overflow-hidden rounded-xl border border-[#463f37] bg-[#21221f] shadow-xl'>
-            {projects.map((project) => (
+        </MenuButton>
+        <MenuItems
+          anchor='bottom start'
+          className='z-[60] mt-1.5 w-[var(--button-width)] overflow-hidden rounded-xl border border-white/15 bg-[#0f4533] font-sans text-[#faf3e6] shadow-xl focus:outline-none'
+        >
+          {projects.length > 1 && (
+            <MenuItem>
               <Link
-                key={project.key}
+                href={workspaceHref('overview', { project: 'all' })}
+                onClick={onNavigate}
+                className={`flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-sm data-[focus]:bg-white/10 ${
+                  allProjects ? 'bg-black/25 font-semibold text-white' : 'text-[#faf3e6]/85'
+                }`}
+              >
+                <span>All projects</span>
+                <span className='shrink-0 text-xs text-[#faf3e6]/70'>Overview</span>
+              </Link>
+            </MenuItem>
+          )}
+          {projects.map((project) => (
+            <MenuItem key={project.key}>
+              <Link
                 href={workspaceHref(currentView, { project: project.key })}
-                onClick={() => {
-                  setSwitcherOpen(false);
-                  onNavigate?.();
-                }}
-                className={`flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-sm ${
-                  project.key === currentProject?.key
-                    ? 'bg-[#145b43] font-semibold text-white'
-                    : 'text-[#faf3e6]/85 hover:bg-white/10 hover:text-white'
+                onClick={onNavigate}
+                className={`flex min-h-[44px] items-center justify-between gap-2 px-3 py-2 text-sm data-[focus]:bg-white/10 ${
+                  !allProjects && project.key === currentProject?.key
+                    ? 'bg-black/25 font-semibold text-white'
+                    : 'text-[#faf3e6]/85'
                 }`}
               >
                 <span className='min-w-0 truncate'>{project.name}</span>
-                <span className='shrink-0 font-mono text-xs font-bold uppercase text-[#c9bbaa]'>{project.key}</span>
+                <span className='shrink-0 font-mono text-xs font-bold uppercase text-[#faf3e6]/70'>{project.key}</span>
               </Link>
-            ))}
+            </MenuItem>
+          ))}
+          <MenuItem>
             <Link
               href={workspaceHref('projects')}
-              onClick={() => {
-                setSwitcherOpen(false);
-                onNavigate?.();
-              }}
-              className='flex min-h-[44px] items-center border-t border-[#463f37] px-3 py-2 text-xs font-semibold text-[#88dbb6] hover:bg-white/10'
+              onClick={onNavigate}
+              className='flex min-h-[44px] items-center border-t border-white/15 px-3 py-2 text-xs font-semibold text-[#9fe6c4] data-[focus]:bg-white/10'
             >
               Manage projects
             </Link>
-          </div>
-        )}
-      </div>
+          </MenuItem>
+        </MenuItems>
+      </Menu>
 
       <p className='mb-2 mt-6 px-2 text-xs font-semibold text-[#faf3e6]/80'>Plan and deliver</p>
       <nav aria-label='Issueboard navigation' className='space-y-1'>
@@ -162,10 +203,11 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
         </details>
       </nav>
 
-      <div className='mt-auto border-t border-white/15 pt-4'>
+      {/* On phones the bottom bar's More sheet already holds account and display controls. */}
+      <div className={`mt-auto border-t border-white/15 pt-4 ${inDrawer ? 'hidden md:block' : ''}`}>
         <p className='truncate text-xs text-[#faf3e6]/75'>{adminEmail}</p>
         <div className='mt-2 flex items-center justify-between gap-1'>
-          <ThemeToggle />
+          <ThemeButton />
           <button
             type='button'
             onClick={() => setSettingsOpen(true)}
@@ -197,6 +239,8 @@ const IssueboardShell = ({
   projects,
   title,
   titleAs: TitleTag = 'h1',
+  breadcrumb,
+  allProjects = false,
   subtitle,
   headerActions,
   currentIssue = null,
@@ -261,17 +305,24 @@ const IssueboardShell = ({
   return (
     <BookAiProvider scope='issues' project={currentProject} issue={currentIssue}>
       <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+        <a
+          href='#issueboard-main'
+          className='sr-only z-[80] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:outline focus:outline-3 focus:outline-[#d38b30]'
+        >
+          Skip to content
+        </a>
         <div className='fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block'>
           <Sidebar
             adminEmail={adminEmail}
             currentView={currentView}
             currentProject={currentProject}
             projects={projects}
+            allProjects={allProjects}
           />
         </div>
         <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} className='fixed inset-0 z-50 lg:hidden'>
           <div className='absolute inset-0 bg-[#191a18]/60' aria-hidden='true' />
-          <DialogPanel className='relative h-full w-[min(86vw,17rem)]'>
+          <DialogPanel className='relative h-full w-[min(86vw,17rem)] font-sans'>
             <DialogTitle className='sr-only'>Issueboard navigation</DialogTitle>
             <Sidebar
               onNavigate={() => setMenuOpen(false)}
@@ -279,6 +330,8 @@ const IssueboardShell = ({
               currentView={currentView}
               currentProject={currentProject}
               projects={projects}
+              allProjects={allProjects}
+              inDrawer
             />
             <button
               type='button'
@@ -303,7 +356,7 @@ const IssueboardShell = ({
             </button>
             <div className='min-w-0 flex-1'>
               <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>
-                Issueboard{currentProject ? ` / ${currentProject.name}` : ''}
+                {breadcrumb || `Issueboard${currentProject ? ` / ${currentProject.name}` : ''}`}
               </span>
               <div className='flex items-center gap-2'>
                 {/* Pages whose content carries the real heading (e.g. an issue's title) render this as a label. */}
@@ -376,7 +429,8 @@ const IssueboardShell = ({
 
           <main
             id='issueboard-main'
-            className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
+            tabIndex={-1}
+            className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 focus:outline-none pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
               currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
             }`}
           >

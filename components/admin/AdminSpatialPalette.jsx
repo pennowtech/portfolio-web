@@ -36,6 +36,7 @@ import {
 const KIND_ICON = { article: FiEdit3, issue: FiTrello, book: FiBookOpen };
 const SOURCE_KIND = { articles: 'article', issues: 'issue', books: 'book' };
 const SOURCE_PREFIX = { articles: 'a', issues: 'i', books: 'b' };
+const DEFAULT_QUICK_ADD = ['issue', 'book'];
 const PER_GROUP = 5;
 const PER_SCOPED_GROUP = 30;
 
@@ -64,8 +65,16 @@ const Kbd = ({ children }) => (
   </kbd>
 );
 
-export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
+export const AdminSpatialPalette = ({ onOpenQuickAdd, quickAddKinds = DEFAULT_QUICK_ADD }) => {
   const router = useRouter();
+  // Search results for the area you are in come first; other areas' load errors drop to one footer line.
+  const currentSource = router.pathname.startsWith('/admin/issues')
+    ? 'issues'
+    : router.pathname.startsWith('/admin/books')
+      ? 'books'
+      : router.pathname.startsWith('/admin/articles')
+        ? 'articles'
+        : null;
   const [isOpen, setIsOpen] = useState(false);
   const [shown, setShown] = useState(false);
   const [query, setQuery] = useState('');
@@ -167,29 +176,32 @@ export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
     }));
     const createItems = [
       { id: 'new-article', title: 'New article', subtitle: 'Open the editor', href: '/admin/articles/new' },
-      onOpenQuickAdd && {
-        id: 'new-issue',
-        title: 'New issue',
-        subtitle: 'Task or bug in a project',
-        run: () => onOpenQuickAdd('issue')
-      },
-      onOpenQuickAdd && {
-        id: 'new-book',
-        title: 'New book',
-        subtitle: 'Add a book to the library',
-        run: () => onOpenQuickAdd('book')
-      }
+      onOpenQuickAdd &&
+        quickAddKinds.includes('issue') && {
+          id: 'new-issue',
+          title: 'New issue',
+          subtitle: 'Task or bug in a project',
+          run: () => onOpenQuickAdd('issue')
+        },
+      onOpenQuickAdd &&
+        quickAddKinds.includes('book') && {
+          id: 'new-book',
+          title: 'New book',
+          subtitle: 'Add a book to the library',
+          run: () => onOpenQuickAdd('book')
+        }
     ]
       .filter(Boolean)
       .map((item) => ({ ...item, kind: 'create', icon: FiPlus, keywords: 'new create add' }));
     return { areaItems, createItems };
-  }, [onOpenQuickAdd]);
+  }, [onOpenQuickAdd, quickAddKinds]);
 
   const { scope, text } = parseQuery(query);
 
   // Groups shown in the list. Each option gets a flat index for keyboard selection.
   const view = useMemo(() => {
     const groups = [];
+    const failed = [];
     if (!text && !scope) {
       if (recents.length)
         groups.push({ id: 'recent', label: 'Recent', items: recents.map((r) => ({ ...r, icon: FiClock })) });
@@ -203,7 +215,10 @@ export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
           .sort((a, b) => scoreItem(b, text) - scoreItem(a, text));
         if (matched.length) groups.push({ id: 'actions', label: 'Go to and create', items: matched });
       }
-      for (const key of SOURCE_KEYS) {
+      const orderedKeys = currentSource
+        ? [currentSource, ...SOURCE_KEYS.filter((key) => key !== currentSource)]
+        : SOURCE_KEYS;
+      for (const key of orderedKeys) {
         if (scope && scope !== key) continue;
         const source = data[key];
         const ranked = source.items
@@ -221,16 +236,20 @@ export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
             query: `${SOURCE_PREFIX[key]}: ${text}`
           });
         const pending = source.state === 'loading' || source.state === 'idle';
+        if (source.state === 'error' && !scope && key !== currentSource && !items.length) {
+          failed.push({ key, error: source.error });
+          continue;
+        }
         if (items.length || pending || source.state === 'error')
           groups.push({ id: key, label: sourceLabel(key), count: ranked.length, items, source, sourceKey: key });
       }
     }
     let index = 0;
     for (const g of groups) g.items = g.items.map((item) => ({ ...item, index: index++ }));
-    return { groups, options: groups.flatMap((g) => g.items) };
-  }, [text, scope, recents, actions, data]);
+    return { groups, failed, options: groups.flatMap((g) => g.items) };
+  }, [text, scope, recents, actions, data, currentSource]);
 
-  const { groups, options } = view;
+  const { groups, failed, options } = view;
   const stillLoading = SOURCE_KEYS.some((k) => (!scope || scope === k) && ['idle', 'loading'].includes(data[k].state));
   const noMatches = Boolean(text || scope) && options.length === 0 && !stillLoading;
   const fallbackOptions = noMatches ? actions.createItems.map((item, i) => ({ ...item, index: i })) : [];
@@ -623,6 +642,30 @@ export const AdminSpatialPalette = ({ onOpenQuickAdd }) => {
               ))
             )}
           </ul>
+          {failed.length > 0 && (
+            <div className='mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 px-3 pb-1 pt-2 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400'>
+              <span>Couldn&rsquo;t search {failed.map((f) => sourceLabel(f.key).toLowerCase()).join(' and ')}.</span>
+              {failed.some((f) => /session/i.test(f.error || '')) ? (
+                <a
+                  href='/admin/login'
+                  className='font-semibold text-emerald-800 underline underline-offset-2 dark:text-emerald-300'
+                >
+                  Sign in again
+                </a>
+              ) : (
+                <button
+                  type='button'
+                  onClick={() => {
+                    failed.forEach((f) => loadSource(f.key, { force: true }));
+                    inputRef.current?.focus();
+                  }}
+                  className='min-h-9 font-semibold text-emerald-800 underline underline-offset-2 dark:text-emerald-300'
+                >
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className='hidden items-center justify-between gap-4 border-t border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600 pointer-fine:flex dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'>

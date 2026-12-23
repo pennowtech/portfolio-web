@@ -37,6 +37,8 @@ const throwFromResponse = (payload, fallbackMessage) => {
 export const useIssueboardData = (projectKey) => {
   const [state, setState] = useState(initialState);
   const loadVersion = useRef(0);
+  // Key of the project whose data is loaded, so adding ?project= for that same project doesn't refetch it.
+  const loadedKey = useRef(null);
 
   const load = useCallback(async () => {
     const version = ++loadVersion.current;
@@ -96,6 +98,7 @@ export const useIssueboardData = (projectKey) => {
         return;
       }
 
+      if (version === loadVersion.current) loadedKey.current = project.key;
       commit({
         status: 'ready',
         project,
@@ -129,10 +132,13 @@ export const useIssueboardData = (projectKey) => {
   }, [projectKey]);
 
   useEffect(() => {
+    if (projectKey && projectKey === loadedKey.current) return undefined;
     load();
     return () => {
       loadVersion.current += 1;
     };
+    // `load` changes with projectKey; skipping a same-project key is the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
   const createIssue = useCallback(

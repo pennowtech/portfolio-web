@@ -50,7 +50,7 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
       <nav className={s.nav} aria-label='Admin navigation'>
         <Link href='/admin' aria-current={path === '/admin' ? 'page' : undefined} className={FOCUS_RING}>
           <FiGrid />
-          Overview
+          Hub
         </Link>
         <Link
           href='/admin/articles'
@@ -82,17 +82,22 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
         </button>
       </nav>
 
-      <dialog ref={dialog} className={s.sheet} aria-label='Admin actions' onClick={handleBackdropClick}>
+      <dialog
+        ref={dialog}
+        className={`${s.sheet} font-sans`}
+        aria-labelledby='admin-more-title'
+        onClick={handleBackdropClick}
+      >
         <div className={s.head}>
-          <h2>Workspace</h2>
+          <h2 id='admin-more-title' className='font-sans! text-2xl! font-semibold! tracking-tight!'>
+            More
+          </h2>
           <button type='button' aria-label='Close' onClick={close} className={FOCUS_RING}>
             <FiX />
           </button>
         </div>
         <div className={s.menu}>
-          <h3 className='pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
-            Actions
-          </h3>
+          <h3 className='pb-1 pt-2 text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Actions</h3>
           <button
             type='button'
             className={FOCUS_RING}
@@ -125,9 +130,7 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
             </button>
           )}
 
-          <h3 className='pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
-            Account and display
-          </h3>
+          <h3 className='pb-1 pt-3 text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Account and display</h3>
           <button
             type='button'
             className={FOCUS_RING}
