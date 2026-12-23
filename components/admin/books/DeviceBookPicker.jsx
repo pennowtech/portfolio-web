@@ -444,7 +444,15 @@ const DeviceBookPicker = () => {
   const removeItem = (id) => setItems((current) => current.filter((item) => item.id !== id));
 
   const readyItems = items.filter((item) => item.state !== 'reading');
-  const toAdd = readyItems.filter((item) => item.add && !item.match);
+  const selectableItems = readyItems.filter((item) => !item.match && !item.duplicateOf);
+  const toAdd = selectableItems.filter((item) => item.add);
+  const allSelected = selectableItems.length > 0 && toAdd.length === selectableItems.length;
+  const setAllSelected = (checked) =>
+    setItems((current) =>
+      current.map((item) =>
+        item.state !== 'reading' && !item.match && !item.duplicateOf ? { ...item, add: checked } : item
+      )
+    );
   const busyReading = items.some((item) => item.state === 'reading');
   const busyLookup = items.some((item) => item.lookup === 'loading');
   const label = device.label.trim();
@@ -531,14 +539,15 @@ const DeviceBookPicker = () => {
   const cancelUpload = () => uploadAbortRef.current?.abort();
 
   const save = async () => {
-    if (saving || library === null || !label || labelInvalid || !readyItems.length) return;
+    if (saving || library === null || !label || labelInvalid || !toAdd.length) return;
     setSaving(true);
     setSaveResult(null);
     setMessage('');
     const results = [];
+    const targetsToSave = toAdd;
     try {
-      for (let i = 0; i < readyItems.length; i += SAVE_BATCH) {
-        const chunk = readyItems.slice(i, i + SAVE_BATCH);
+      for (let i = 0; i < targetsToSave.length; i += SAVE_BATCH) {
+        const chunk = targetsToSave.slice(i, i + SAVE_BATCH);
         // New books without an online cover keep the cover embedded in the file.
         const covers = await Promise.all(
           chunk.map((item) =>
@@ -879,6 +888,41 @@ const DeviceBookPicker = () => {
             )}
           </div>
 
+          {selectableItems.length > 0 && (
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs dark:border-stone-800 dark:bg-stone-900/50'>
+              <label className='inline-flex min-h-8 cursor-pointer items-center gap-2 font-semibold text-stone-800 dark:text-stone-200'>
+                <input
+                  type='checkbox'
+                  checked={allSelected}
+                  onChange={(e) => setAllSelected(e.target.checked)}
+                  className='size-4 accent-amber-600'
+                />
+                Select all ({toAdd.length} of {selectableItems.length} selected)
+              </label>
+              <div className='flex items-center gap-2'>
+                <button
+                  type='button'
+                  onClick={() => setAllSelected(true)}
+                  disabled={allSelected}
+                  className='font-semibold text-amber-800 hover:underline disabled:opacity-40 dark:text-amber-300'
+                >
+                  Select all
+                </button>
+                <span aria-hidden='true' className='text-stone-300 dark:text-stone-700'>
+                  ·
+                </span>
+                <button
+                  type='button'
+                  onClick={() => setAllSelected(false)}
+                  disabled={toAdd.length === 0}
+                  className='font-semibold text-stone-600 hover:underline disabled:opacity-40 dark:text-stone-400'
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
+
           <ul className='divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-950/60'>
             {items.map((item) => {
               const cover = item.preview || item.edit.coverUrl;
@@ -1123,8 +1167,12 @@ const DeviceBookPicker = () => {
                   </>
                 ) : (
                   <>
-                    {readyItems.length} selected · {toAdd.length} new ·{' '}
-                    {library === null ? 'Loading library…' : 'Tap Save to continue'}
+                    {toAdd.length} of {selectableItems.length} selected ·{' '}
+                    {library === null
+                      ? 'Loading library…'
+                      : toAdd.length === 0
+                        ? 'Select at least one book'
+                        : 'Tap Save to continue'}
                   </>
                 )}
               </p>
@@ -1156,7 +1204,10 @@ const DeviceBookPicker = () => {
               <button
                 type='button'
                 onClick={libraryError ? loadLibrary : save}
-                disabled={!libraryError && (saving || busyReading || !label || labelInvalid || library === null)}
+                disabled={
+                  !libraryError &&
+                  (saving || busyReading || !label || labelInvalid || library === null || !toAdd.length)
+                }
                 className='inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-800 px-5 text-sm font-bold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50'
               >
                 {saving ? (
@@ -1164,7 +1215,15 @@ const DeviceBookPicker = () => {
                 ) : (
                   <FiCheck className='size-4' aria-hidden='true' />
                 )}
-                {libraryError ? 'Retry' : saving ? (uploadProgress ? 'Uploading…' : 'Saving…') : 'Save'}
+                {libraryError
+                  ? 'Retry'
+                  : saving
+                    ? uploadProgress
+                      ? 'Uploading…'
+                      : 'Saving…'
+                    : toAdd.length > 0
+                      ? `Save (${toAdd.length})`
+                      : 'Save'}
               </button>
             </div>
           </div>
