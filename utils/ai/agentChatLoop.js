@@ -84,6 +84,74 @@ export const agentChatRequestFields = {
 export const hasUsableProvider = ({ provider, apiKey }) =>
   Boolean(provider) && (Boolean(apiKey?.trim()) || Boolean(PROVIDER_KINDS[provider]?.local));
 
+// Providers reject a request that is bigger than the model or plan allows
+// (Groq's free tier: 8,000 tokens per request) with a 413 or a "context
+// length" error. Waiting doesn't help, so instead of retrying the same
+// request the loop trims the history and tries again.
+const TOO_LARGE = /HTTP 413|request too large|context[_ ]length|maximum context|prompt is too long|too many tokens/i;
+const MAX_SHRINK_ATTEMPTS = 2;
+const OLD_TOOL_RESULT_CHARS = 200;
+const OLD_ASSISTANT_CHARS = 600;
+
+// "Limit 8000, Requested 8135" (Groq, OpenAI) -> { limit, requested }.
+const parseTokenLimit = (message = '') => {
+  const match = /limit\D{0,20}?(\d[\d,]*)\D{1,30}?requested\D{0,5}?(\d[\d,]*)/i.exec(message);
+  if (!match) return null;
+  const toNumber = (value) => Number(value.replace(/,/g, ''));
+  return { limit: toNumber(match[1]), requested: toNumber(match[2]) };
+};
+
+const sizeOf = (value) => (typeof value === 'string' ? value.length : JSON.stringify(value ?? '').length);
+
+const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}… (trimmed)` : text);
+
+// Returns a shorter copy of `messages` that is at least `cutChars` smaller,
+// or null when nothing more can go. Everything from the last user message on
+// (the question being answered and any tool calls made for it) is kept whole.
+const shrinkHistory = (messages, cutChars) => {
+  const lastUser = messages.map((message) => message.role).lastIndexOf('user');
+  if (lastUser <= 0) return null;
+  const before = sizeOf(messages);
+  const enough = (candidate) => before - sizeOf(candidate) >= cutChars;
+
+  // 1. Shorten old tool results and long assistant replies.
+  let older = messages.slice(0, lastUser).map((message) => {
+    if (message.role === 'tool') {
+      const text = typeof message.content === 'string' ? message.content : JSON.stringify(message.content ?? '');
+      return text.length > OLD_TOOL_RESULT_CHARS ? { ...message, content: clip(text, OLD_TOOL_RESULT_CHARS) } : message;
+    }
+    if (message.role === 'assistant' && typeof message.content === 'string') {
+      return { ...message, content: clip(message.content, OLD_ASSISTANT_CHARS) };
+    }
+    return message;
+  });
+  const recent = messages.slice(lastUser);
+  let candidate = [...older, ...recent];
+  if (enough(candidate)) return candidate;
+
+  // 2. Drop the oldest whole turns (a user message and everything up to the
+  // next one), so no tool result is left without the call it answers.
+  while (older.length) {
+    const nextUser = older.findIndex((message, index) => index > 0 && message.role === 'user');
+    older = nextUser === -1 ? [] : older.slice(nextUser);
+    candidate = [...older, ...recent];
+    if (enough(candidate)) return candidate;
+  }
+  return sizeOf(candidate) < before ? candidate : null;
+};
+
+const tooLargeMessage = ({ limit, requested, fixedTokens }) => {
+  const sizes =
+    limit && requested
+      ? ` (limit ${limit.toLocaleString('en')} tokens; this one needed about ${requested.toLocaleString('en')})`
+      : '';
+  // When the instructions and grounding (e.g. the whole article) are the problem, a new chat won't help.
+  if (fixedTokens && limit && fixedTokens > limit * 0.8) {
+    return `This request is too large for the selected model${sizes}. The instructions and the content this chat works on take about ${fixedTokens.toLocaleString('en')} tokens on their own, so leaving out earlier messages isn't enough. Choose a model or provider with a higher limit in Settings.`;
+  }
+  return `This request is too large for the selected model${sizes}, even after leaving out earlier messages. Start a new chat, or choose a model or provider with a higher limit in Settings.`;
+};
+
 /**
  * Runs the loop and writes the ndjson stream to `res`.
  * `buildSystemPrompt({ messages, isAborted })` is called once per request,
@@ -169,6 +237,15 @@ export const runAgentChat = async ({
     const systemPrompt = await buildSystemPrompt({ messages, isAborted });
     if (systemPrompt == null || aborted) return res.end();
 
+    // What the provider sees. Starts as the full history and only shrinks when
+    // a provider says the request is too large; the client keeps the full chat.
+    let sentMessages = messages;
+    let shrinkAttempts = 0;
+    const record = (message) => {
+      messages.push(message);
+      if (sentMessages !== messages) sentMessages.push(message);
+    };
+
     for (let iteration = 0; iteration < maxIterations; iteration += 1) {
       if (aborted) return res.end();
       let result;
@@ -180,7 +257,7 @@ export const runAgentChat = async ({
               baseUrl,
               model,
               systemPrompt,
-              messages,
+              messages: sentMessages,
               tools,
               imageDataUrls: iteration === 0 ? imageDataUrls : undefined,
               temperature,
@@ -189,10 +266,31 @@ export const runAgentChat = async ({
           { onRetry: (info) => send({ type: 'retry', ...info }), isAborted }
         );
       } catch (error) {
-        send({
-          type: 'error',
-          message: error instanceof AiProviderError ? error.message : error.message || 'The assistant hit an error.'
-        });
+        const message =
+          error instanceof AiProviderError ? error.message : error.message || 'The assistant hit an error.';
+        if (TOO_LARGE.test(message)) {
+          const sizes = parseTokenLimit(message);
+          const fixedChars = sizeOf(systemPrompt) + sizeOf(tools);
+          const totalChars = fixedChars + sizeOf(sentMessages);
+          const charsPerToken = sizes ? totalChars / sizes.requested : 4;
+          // Aim 10% under the limit; without numbers, halve the history.
+          const cutChars = sizes
+            ? Math.ceil((sizes.requested - sizes.limit * 0.9) * charsPerToken)
+            : Math.ceil(sizeOf(sentMessages) / 2);
+          const smaller = shrinkAttempts < MAX_SHRINK_ATTEMPTS ? shrinkHistory(sentMessages, cutChars) : null;
+          if (smaller) {
+            shrinkAttempts += 1;
+            sentMessages = smaller;
+            iteration -= 1; // the same step again, not a new tool round
+            continue;
+          }
+          send({
+            type: 'error',
+            message: tooLargeMessage({ ...sizes, fixedTokens: Math.round(fixedChars / charsPerToken) })
+          });
+          return res.end();
+        }
+        send({ type: 'error', message });
         return res.end();
       }
 
@@ -201,7 +299,7 @@ export const runAgentChat = async ({
         return res.end();
       }
 
-      messages.push({ role: 'assistant', content: result.text || '', toolCalls: result.toolCalls });
+      record({ role: 'assistant', content: result.text || '', toolCalls: result.toolCalls });
       // The client only ever learns about individual tool calls/results via
       // 'tool' events -- without also sending this assistant turn itself, the
       // chat's stored history is missing the message every tool result is
@@ -230,7 +328,7 @@ export const runAgentChat = async ({
           result: toolResult,
           applied: true
         });
-        messages.push({ role: 'tool', toolCallId: call.id, name: call.name, content: toolResult });
+        record({ role: 'tool', toolCallId: call.id, name: call.name, content: toolResult });
       }
 
       if (pending.length) {

@@ -10,7 +10,6 @@ import {
   FiDownload,
   FiEdit2,
   FiExternalLink,
-  FiEye,
   FiFileText,
   FiLayers,
   FiMoreHorizontal,
@@ -255,6 +254,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
   const [projects, setProjects] = useState([]);
   const [projectUsers, setProjectUsers] = useState([]);
   const [projectLabels, setProjectLabels] = useState([]);
+  const [projectCategories, setProjectCategories] = useState([]);
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
   const [assigneeSearch, setAssigneeSearch] = useState('');
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
@@ -293,7 +293,8 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         attachments: [`${base}/attachments`, (payload) => setAttachments(payload.attachments)],
         projects: ['/api/issueboard/projects', (payload) => setProjects(payload.projects)],
         users: [`${project}/users`, (payload) => setProjectUsers(payload.users || [])],
-        labels: [`${project}/labels`, (payload) => setProjectLabels(payload.labels || [])]
+        labels: [`${project}/labels`, (payload) => setProjectLabels(payload.labels || [])],
+        categories: [`${project}/categories`, (payload) => setProjectCategories(payload.categories || [])]
       };
       await Promise.all(
         Object.entries(sources)
@@ -485,7 +486,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       () => {
         const active = document.activeElement?.id;
         if (next.some((entry) => entry.expiresAt <= performance.now() && active === `undo-comment-${entry.id}`))
-          commentComposerRef.current?.focus();
+          (commentComposerRef.current?.querySelector('textarea') || commentComposerRef.current)?.focus();
         setDeletedComments((current) =>
           current.filter((entry) => undoingComments.includes(entry.id) || entry.expiresAt > performance.now())
         );
@@ -558,10 +559,15 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
     const nextPriority = patch.priority !== undefined ? patch.priority : previous.priority;
     const nextAssignee = patch.assignee !== undefined ? patch.assignee : previous.assignee || '';
     const nextStatusId = patch.statusId !== undefined ? patch.statusId : previous.status?.id || '';
+    const nextCategoryId = patch.categoryId !== undefined ? patch.categoryId : previous.categoryId || null;
+    const nextCategoryObj = nextCategoryId
+      ? projectCategories.find((c) => c.id === nextCategoryId) || previous.category || null
+      : null;
     const undoPatch = {
       priority: previous.priority,
       assignee: previous.assignee || '',
-      statusId: previous.status?.id || ''
+      statusId: previous.status?.id || '',
+      categoryId: previous.categoryId || null
     };
     const nextStatusObj = data.statuses.find((s) => s.id === nextStatusId) || previous.status;
 
@@ -575,7 +581,9 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         ...current.issue,
         priority: nextPriority,
         assignee: nextAssignee || null,
-        status: nextStatusObj
+        status: nextStatusObj,
+        categoryId: nextCategoryId,
+        category: nextCategoryObj
       }
     }));
     setSaving(true);
@@ -591,6 +599,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         priority: nextPriority,
         assignee: nextAssignee || null,
         statusId: nextStatusId,
+        ...(patch.categoryId !== undefined ? { categoryId: nextCategoryId } : {}),
         expectedUpdatedAt: previous.updatedAt
       })
     });
@@ -719,7 +728,8 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         setDescriptionEditing(true);
       } else if (key === 's' || key === 'p') {
         event.preventDefault();
-        document.getElementById(key === 's' ? 'issue-status-select' : 'issue-priority-select')?.focus();
+        document.getElementById(key === 's' ? 'issue-sidebar-status-select' : 'issue-sidebar-priority-select')?.focus();
+        setPropertiesOpen(true);
       } else if (key === 'a') {
         event.preventDefault();
         setPropertiesOpen(true);
@@ -1434,9 +1444,19 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       currentView=''
       currentProject={currentProject}
       currentIssue={issue}
-      onAiChanged={() => {
+      onAiChanged={async () => {
         loadSections(['subtasks', 'checklist', 'comments']);
-        router.replace(router.asPath, undefined, { scroll: false });
+        if (!dirtyTitle && !dirtyDescription) {
+          const result = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}`);
+          if (result.ok && result.payload?.ok && result.payload.issue) {
+            setData((current) => ({ ...current, issue: result.payload.issue }));
+            setTitle(result.payload.issue.title);
+            setDescription(result.payload.issue.description || '');
+            setStatusId(result.payload.issue.status?.id || '');
+            setPriority(result.payload.issue.priority);
+            setAssignee(result.payload.issue.assignee || '');
+          }
+        }
       }}
       projects={projects}
       title={issue.key}
@@ -1741,62 +1761,43 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                 <> · updated {new Date(issue.updatedAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</>
               )}
             </p>
-            {/* Triage controls sit with the title on every screen size; they save on change with Undo. */}
+            {/* Read-only status & priority summary badges; edit in Properties sidebar (shortcuts: S / P). */}
             <div className='mt-3 flex flex-wrap items-center gap-2'>
               {(() => {
-                const statusCapsule = getSubtaskStatusCapsule(data.statuses.find((item) => item.id === statusId));
+                const currentStatus = data.statuses.find((item) => item.id === statusId);
+                const statusCapsule = getSubtaskStatusCapsule(currentStatus);
                 return (
-                  <label className='relative inline-flex items-center'>
-                    <span className='sr-only'>Status</span>
-                    <span
-                      aria-hidden='true'
-                      className={`pointer-events-none absolute left-3 size-2 rounded-full ${statusCapsule.dot.split(' ')[0]}`}
-                    />
-                    <select
-                      id='issue-status-select'
-                      disabled={saving}
-                      value={statusId}
-                      aria-keyshortcuts='S'
-                      title='Status · S'
-                      onChange={(event) => autoSaveProperty({ statusId: event.target.value }, 'status')}
-                      className={`min-h-11 cursor-pointer appearance-none rounded-full border border-transparent py-1 pl-7 pr-9 text-sm font-semibold disabled:cursor-wait ${statusCapsule.classes} ${FOCUS_RING}`}
-                    >
-                      {data.statuses.map((status) => (
-                        <option key={status.id} value={status.id}>
-                          {status.name}
-                        </option>
-                      ))}
-                    </select>
-                    <FiChevronDown aria-hidden='true' className='pointer-events-none absolute right-3 size-4' />
-                  </label>
+                  <span
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold ${statusCapsule.classes}`}
+                  >
+                    <span aria-hidden='true' className={`size-2 rounded-full ${statusCapsule.dot.split(' ')[0]}`} />
+                    {currentStatus?.name || issue.status?.name || 'Status'}
+                  </span>
                 );
               })()}
-              <label className='relative inline-flex items-center'>
-                <span className='sr-only'>Priority</span>
-                <select
-                  id='issue-priority-select'
-                  disabled={saving}
-                  value={priority}
-                  aria-keyshortcuts='P'
-                  title='Priority · P'
-                  onChange={(event) => autoSaveProperty({ priority: event.target.value }, 'priority')}
-                  className={`min-h-11 cursor-pointer appearance-none rounded-full border py-1 pl-3.5 pr-9 text-sm font-semibold disabled:cursor-wait ${PRIORITY_PILL[priority] || PRIORITY_PILL.default} ${FOCUS_RING}`}
+              <span
+                className={`inline-flex min-h-8 items-center rounded-full border px-3 text-xs font-semibold ${PRIORITY_PILL[priority] || PRIORITY_PILL.default}`}
+              >
+                {capitalize(priority)} priority
+              </span>
+              {issue.category && (
+                <span
+                  className='inline-flex min-h-8 items-center rounded-full px-3 text-xs font-semibold'
+                  style={{
+                    backgroundColor: issue.category.backgroundColor,
+                    color: issue.category.textColor
+                  }}
                 >
-                  {PRIORITY_LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                      {capitalize(level)} priority
-                    </option>
-                  ))}
-                </select>
-                <FiChevronDown aria-hidden='true' className='pointer-events-none absolute right-3 size-4' />
-              </label>
+                  {issue.category.name}
+                </span>
+              )}
               {issue.archivedAt && (
-                <span className='inline-flex min-h-8 items-center rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-sm font-semibold text-[#635648] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
+                <span className='inline-flex min-h-8 items-center rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-xs font-semibold text-[#635648] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
                   Archived
                 </span>
               )}
               {saving && (
-                <span className='text-sm text-[#635648] dark:text-[#c9bbaa]' aria-hidden='true'>
+                <span role='status' className='text-sm text-[#635648] dark:text-[#c9bbaa]'>
                   Saving…
                 </span>
               )}
@@ -1901,7 +1902,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
           </section>
         </div>
         {/* Right Inspector & Relationships Panel */}
-        <aside className='min-w-0 space-y-4 max-xl:order-3 xl:col-start-2 xl:row-start-1 xl:row-span-2'>
+        <aside className='min-w-0 space-y-4 max-xl:order-2 xl:col-start-2 xl:row-start-1 xl:row-span-2'>
           {/* Properties Card */}
           <section
             aria-labelledby='issue-properties-heading'
@@ -1933,8 +1934,62 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                 Properties
               </h2>
               <p className='text-sm text-[#635648] dark:text-[#c9bbaa]'>
-                Assignee and labels save as you change them. Shortcuts: A assign, S status, P priority, E edit.
+                Changes save automatically.
+                <span className='hidden lg:inline'>
+                  {' '}
+                  Shortcuts: A assign, S status, P priority, E edit, J/K navigate, Ctrl/⌘ K search.
+                </span>
               </p>
+              {/* Status */}
+              <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm'>
+                <label htmlFor='issue-sidebar-status-select' className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                  Status
+                </label>
+                <select
+                  id='issue-sidebar-status-select'
+                  name='issue-status'
+                  aria-keyshortcuts='S'
+                  disabled={saving || archiving || deleting || Boolean(conflictIssue)}
+                  value={statusId}
+                  onChange={(event) => autoSaveProperty({ statusId: event.target.value }, 'status')}
+                  className={`min-h-11 w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-base font-semibold text-[#302821] disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+                >
+                  {data.statuses.map((entry) => (
+                    <option
+                      key={entry.id}
+                      value={entry.id}
+                      className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                    >
+                      {entry.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {/* Priority */}
+              <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm'>
+                <label htmlFor='issue-sidebar-priority-select' className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                  Priority
+                </label>
+                <select
+                  id='issue-sidebar-priority-select'
+                  name='issue-priority'
+                  aria-keyshortcuts='P'
+                  disabled={saving || archiving || deleting || Boolean(conflictIssue)}
+                  value={priority}
+                  onChange={(event) => autoSaveProperty({ priority: event.target.value }, 'priority')}
+                  className={`min-h-11 w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-base font-semibold capitalize text-[#302821] disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+                >
+                  {PRIORITY_LEVELS.map((level) => (
+                    <option
+                      key={level}
+                      value={level}
+                      className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                    >
+                      {level.charAt(0).toUpperCase() + level.slice(1)}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {/* Assignee multi-select picker */}
               <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-2 text-sm'>
                 <span className='pt-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>Assignee</span>
@@ -1966,15 +2021,19 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                               key={user}
                               className='inline-flex min-h-11 items-center gap-1 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] pl-2 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
                             >
-                              <span className='grid size-5 place-items-center rounded-full bg-[#145b43] text-xs font-bold text-white dark:bg-[#88dbb6] dark:text-[#191a18]'>
+                              <span
+                                aria-hidden='true'
+                                className='grid size-5 place-items-center rounded-full bg-[#145b43] text-xs font-bold text-white dark:bg-[#88dbb6] dark:text-[#191a18]'
+                              >
                                 {initial}
                               </span>
                               <span className='max-w-[90px] truncate'>{user}</span>
                               <button
                                 type='button'
+                                disabled={saving || archiving || deleting || Boolean(conflictIssue)}
                                 onClick={() => removeAssignee(user)}
                                 aria-label={`Remove assignee ${user}`}
-                                className={`grid size-11 shrink-0 place-items-center rounded-lg hover:bg-[#dfd7c8]/60 dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+                                className={`grid size-11 shrink-0 place-items-center rounded-lg hover:bg-[#dfd7c8]/60 disabled:cursor-not-allowed disabled:opacity-50 dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
                               >
                                 <FiX className='size-4' aria-hidden='true' />
                               </button>
@@ -2061,8 +2120,9 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                         <div className='mt-2 border-t border-[#dfd7c8] pt-1.5 dark:border-[#463f37]'>
                           <button
                             type='button'
-                            onClick={() => !saving && autoSaveProperty({ assignee: '' }, 'assignee')}
-                            className={`min-h-11 w-full rounded-md py-1 text-center text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+                            disabled={saving || archiving || deleting || Boolean(conflictIssue)}
+                            onClick={() => autoSaveProperty({ assignee: '' }, 'assignee')}
+                            className={`min-h-11 w-full rounded-md py-1 text-center text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
                           >
                             Clear all assignees
                           </button>
@@ -2070,6 +2130,43 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                       )}
                     </div>
                   )}
+                </div>
+              </div>
+
+              {/* Category picker (next to Labels) — neutral select + color swatch dot for reliable dark-mode contrast */}
+              <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm'>
+                <label htmlFor='issue-category-select' className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                  Category
+                </label>
+                <div className='flex min-w-0 items-center gap-2'>
+                  <span
+                    aria-hidden='true'
+                    className='size-3 shrink-0 rounded-full border border-black/10'
+                    style={{
+                      backgroundColor: issue.category ? issue.category.backgroundColor : '#dfd7c8'
+                    }}
+                  />
+                  <select
+                    id='issue-category-select'
+                    name='issue-category'
+                    disabled={saving || archiving || deleting || Boolean(conflictIssue)}
+                    value={issue.categoryId || ''}
+                    onChange={(event) => autoSaveProperty({ categoryId: event.target.value || null }, 'category')}
+                    className={`min-h-11 w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-base font-semibold text-[#302821] disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+                  >
+                    <option value='' className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+                      Uncategorized
+                    </option>
+                    {projectCategories.map((cat) => (
+                      <option
+                        key={cat.id}
+                        value={cat.id}
+                        className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                      >
+                        {cat.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -2380,11 +2477,11 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
             )}
           </section>
         </aside>
-        <div className='min-w-0 space-y-4 max-xl:order-2 xl:col-start-1 xl:row-start-2 xl:space-y-6'>
+        <div className='flex min-w-0 flex-col gap-4 max-xl:order-3 xl:col-start-1 xl:row-start-2 xl:gap-6'>
           {/* Activity and Comments Card */}
           <section
             aria-labelledby='issue-comments-heading'
-            className='min-w-0 rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] p-4 sm:p-6 shadow-sm dark:border-[#463f37] dark:bg-[#21221f]'
+            className='order-2 min-w-0 rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] p-4 sm:p-6 shadow-sm dark:border-[#463f37] dark:bg-[#21221f]'
           >
             <div className='mb-4 flex items-center justify-between border-b border-[#dfd7c8] pb-3 dark:border-[#463f37]'>
               <h2 id='issue-comments-heading' className={SECTION_HEADING}>
@@ -2440,7 +2537,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
             )}
             {(deletedComments.length > 0 || undoError || propertyUndo || saveNotice) && (
               <div
-                className='fixed bottom-[calc(88px+env(safe-area-inset-bottom))] left-4 right-4 z-40 space-y-2 md:bottom-4 md:left-auto md:w-80'
+                className='fixed top-20 left-4 right-4 z-40 space-y-2 md:top-auto md:bottom-4 md:left-auto md:w-80'
                 aria-label='Recent notifications and undo actions'
               >
                 {propertyUndo && (
@@ -2537,7 +2634,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                     >
                       {entry.author?.charAt(0).toUpperCase() || 'U'}
                     </div>
-                    <strong className='min-w-0 break-all text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'>
+                    <strong className='min-w-0 break-words text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'>
                       {entry.author}
                     </strong>
                     <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
@@ -2729,34 +2826,36 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                             </Link>
                           )}
                         </div>
-                        <button
-                          type='button'
-                          aria-haspopup='menu'
-                          aria-label={`Open actions for ${item.body}`}
-                          disabled={checklistBusy || pendingChecklist.length > 0}
-                          aria-expanded={menuFor === item.id}
-                          onClick={(event) => {
-                            menuTriggerRef.current = event.currentTarget;
-                            setLinkPickerFor(null);
-                            setMenuFor(menuFor === item.id ? null : item.id);
-                          }}
-                          className={`grid size-11 shrink-0 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6] ${FOCUS_RING}`}
-                        >
-                          <FiMoreHorizontal aria-hidden='true' />
-                        </button>
-                        {menuFor === item.id && (
-                          <QuickMenu
+                        <div className='relative picker-container shrink-0'>
+                          <button
+                            type='button'
+                            aria-haspopup='menu'
+                            aria-label={`Open actions for ${item.body}`}
                             disabled={checklistBusy || pendingChecklist.length > 0}
-                            linked={Boolean(item.linkedSubtask)}
-                            onCreateLinked={() => createLinkedSubtaskFromItem(item.id)}
-                            onLinkExisting={() => {
-                              setMenuFor(null);
-                              setLinkPickerFor(item.id);
+                            aria-expanded={menuFor === item.id}
+                            onClick={(event) => {
+                              menuTriggerRef.current = event.currentTarget;
+                              setLinkPickerFor(null);
+                              setMenuFor(menuFor === item.id ? null : item.id);
                             }}
-                            onUnlink={() => unlinkSubtaskFromItem(item.id)}
-                            onDelete={() => deleteChecklistItem(item.id)}
-                          />
-                        )}
+                            className={`grid size-11 shrink-0 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6] ${FOCUS_RING}`}
+                          >
+                            <FiMoreHorizontal aria-hidden='true' />
+                          </button>
+                          {menuFor === item.id && (
+                            <QuickMenu
+                              disabled={checklistBusy || pendingChecklist.length > 0}
+                              linked={Boolean(item.linkedSubtask)}
+                              onCreateLinked={() => createLinkedSubtaskFromItem(item.id)}
+                              onLinkExisting={() => {
+                                setMenuFor(null);
+                                setLinkPickerFor(item.id);
+                              }}
+                              onUnlink={() => unlinkSubtaskFromItem(item.id)}
+                              onDelete={() => deleteChecklistItem(item.id)}
+                            />
+                          )}
+                        </div>
                       </div>
                       {linkPickerFor === item.id && (
                         <div className='ml-6 mt-1 flex flex-wrap items-center gap-2 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] p-2 text-xs dark:border-[#463f37] dark:bg-[#191a18]'>
@@ -3071,6 +3170,9 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
           {/* One quiet row instead of three empty cards; each opens its section on demand. */}
           <input
             ref={fileInputRef}
+            id='issue-attachment-file-input'
+            name='attachment'
+            aria-label='Attach file'
             type='file'
             className='hidden'
             onChange={(event) => {
@@ -3082,7 +3184,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
           {(!checklistVisible || !subtasksVisible || !attachmentsVisible) && (
             <section
               aria-labelledby='issue-add-heading'
-              className='min-w-0 rounded-2xl border border-dashed border-[#dfd7c8] p-4 sm:p-5 dark:border-[#463f37]'
+              className='order-1 min-w-0 rounded-2xl border border-dashed border-[#dfd7c8] p-4 sm:p-5 dark:border-[#463f37]'
             >
               <h2 id='issue-add-heading' className={SECTION_HEADING}>
                 Break it down
@@ -3174,11 +3276,12 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
             </div>
 
             <div className='grid max-h-[calc(92vh-4.5rem)] place-items-center overflow-auto bg-[#f7f1e3]/70 p-4 dark:bg-[#191a18]/70'>
-              {previewAttachment.mimeType?.startsWith('image/') ? (
+              {previewAttachment.mimeType?.startsWith('image/') && !brokenImages.has(previewAttachment.id) ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={previewAttachment.url}
                   alt={previewAttachment.displayName}
+                  onError={() => setBrokenImages((prev) => new Set(prev).add(previewAttachment.id))}
                   className='max-h-[76vh] w-auto max-w-full rounded-lg object-contain shadow-md'
                 />
               ) : (
@@ -3324,56 +3427,78 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
   );
 };
 
-const QuickMenu = ({ linked, onCreateLinked, onLinkExisting, onUnlink, onDelete, disabled }) => (
-  <div
-    role='menu'
-    aria-label='Checklist item actions'
-    className='absolute right-0 top-11 z-20 w-56 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
-  >
-    {linked ? (
-      <button
-        type='button'
-        role='menuitem'
-        disabled={disabled}
-        onClick={onUnlink}
-        className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
-      >
-        <FiX aria-hidden='true' /> Unlink subtask
-      </button>
-    ) : (
-      <>
+const QuickMenu = ({ linked, onCreateLinked, onLinkExisting, onUnlink, onDelete, disabled }) => {
+  const menuRef = useRef(null);
+  useEffect(() => {
+    const first = menuRef.current?.querySelector('[role="menuitem"]:not(:disabled)');
+    first?.focus();
+  }, []);
+  const handleKeyDown = (event) => {
+    const items = [...(menuRef.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') || [])];
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement);
+    const move = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (move) {
+      event.preventDefault();
+      items[(index + move + items.length) % items.length]?.focus();
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+    }
+  };
+  return (
+    <div
+      ref={menuRef}
+      role='menu'
+      aria-label='Checklist item actions'
+      onKeyDown={handleKeyDown}
+      className='absolute right-0 top-11 z-20 w-56 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
+    >
+      {linked ? (
         <button
           type='button'
           role='menuitem'
           disabled={disabled}
-          onClick={onCreateLinked}
+          onClick={onUnlink}
           className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
         >
-          <FiCheck aria-hidden='true' /> Create linked subtask
+          <FiX aria-hidden='true' /> Unlink subtask
         </button>
+      ) : (
+        <>
+          <button
+            type='button'
+            role='menuitem'
+            disabled={disabled}
+            onClick={onCreateLinked}
+            className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+          >
+            <FiCheck aria-hidden='true' /> Create linked subtask
+          </button>
+          <button
+            type='button'
+            role='menuitem'
+            disabled={disabled}
+            onClick={onLinkExisting}
+            className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+          >
+            <FiLayers aria-hidden='true' /> Link existing subtask
+          </button>
+        </>
+      )}
+      {onDelete && (
         <button
           type='button'
           role='menuitem'
           disabled={disabled}
-          onClick={onLinkExisting}
-          className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+          onClick={onDelete}
+          className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 ${FOCUS_RING}`}
         >
-          <FiLayers aria-hidden='true' /> Link existing subtask
+          <FiTrash2 aria-hidden='true' /> Delete checklist item
         </button>
-      </>
-    )}
-    {onDelete && (
-      <button
-        type='button'
-        role='menuitem'
-        disabled={disabled}
-        onClick={onDelete}
-        className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-rose-700 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/60 ${FOCUS_RING}`}
-      >
-        <FiTrash2 aria-hidden='true' /> Delete checklist item
-      </button>
-    )}
-  </div>
-);
+      )}
+    </div>
+  );
+};
 
 export default IssueDetail;

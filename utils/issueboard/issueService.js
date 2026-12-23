@@ -1,11 +1,16 @@
 import { getIssueboardSupabaseAdmin } from './supabaseAdmin';
 import { getProjectByKey } from './projectService';
 
-const ISSUE_SELECT =
+const ISSUE_SELECT_BASE =
   'id,issue_number,issue_type,title,description,priority,work_state,reporter,assignee,story_points,' +
   'sprint_id,start_at,due_at,completed_at,rank,source,parent_issue_id,archived_at,created_at,updated_at,' +
   'status:issueboard_statuses(id,name,category),' +
   'issueboard_issue_labels(label:issueboard_labels(id,name,background_color,text_color))';
+
+const ISSUE_SELECT = `${ISSUE_SELECT_BASE},category_id,category:issueboard_categories(id,name,background_color,text_color)`;
+
+const isMissingCategorySchema = (error) =>
+  Boolean(error && (error.code === '42703' || error.code === 'PGRST200' || /category/i.test(error.message || '')));
 
 const toIssue = (projectKey) => (row) => ({
   id: row.id,
@@ -15,6 +20,15 @@ const toIssue = (projectKey) => (row) => ({
   title: row.title,
   description: row.description,
   status: row.status ? { id: row.status.id, name: row.status.name, category: row.status.category } : null,
+  categoryId: row.category_id || row.category?.id || null,
+  category: row.category
+    ? {
+        id: row.category.id,
+        name: row.category.name,
+        backgroundColor: row.category.background_color,
+        textColor: row.category.text_color
+      }
+    : null,
   priority: row.priority,
   workState: row.work_state,
   reporter: row.reporter,
@@ -49,7 +63,16 @@ export const listIssues = async ({ projectKey, includeArchived = false }) => {
     .is('deleted_at', null);
   if (!includeArchived) query = query.is('archived_at', null);
 
-  const { data, error } = await query.order('rank');
+  let { data, error } = await query.order('rank');
+  if (isMissingCategorySchema(error)) {
+    let fallbackQuery = getIssueboardSupabaseAdmin()
+      .from('issueboard_issues')
+      .select(ISSUE_SELECT_BASE)
+      .eq('project_id', project.id)
+      .is('deleted_at', null);
+    if (!includeArchived) fallbackQuery = fallbackQuery.is('archived_at', null);
+    ({ data, error } = await fallbackQuery.order('rank'));
+  }
   if (error) throw error;
   return data.map(toIssue(project.key));
 };
@@ -58,19 +81,40 @@ export const getIssueByKey = async (projectKey, issueNumber) => {
   const project = await getProjectByKey(projectKey);
   if (!project) return null;
 
-  const { data, error } = await getIssueboardSupabaseAdmin()
+  let { data, error } = await getIssueboardSupabaseAdmin()
     .from('issueboard_issues')
     .select(ISSUE_SELECT)
     .eq('project_id', project.id)
     .eq('issue_number', issueNumber)
     .is('deleted_at', null)
     .maybeSingle();
+  if (isMissingCategorySchema(error)) {
+    ({ data, error } = await getIssueboardSupabaseAdmin()
+      .from('issueboard_issues')
+      .select(ISSUE_SELECT_BASE)
+      .eq('project_id', project.id)
+      .eq('issue_number', issueNumber)
+      .is('deleted_at', null)
+      .maybeSingle());
+  }
   if (error) throw error;
   return data ? toIssue(project.key)(data) : null;
 };
 
 export const createIssue = async (
-  { projectKey, issueType, title, description, priority, assignee, storyPoints, dueAt, parentIssueId, statusId },
+  {
+    projectKey,
+    issueType,
+    title,
+    description,
+    priority,
+    assignee,
+    storyPoints,
+    dueAt,
+    parentIssueId,
+    statusId,
+    categoryId
+  },
   actor
 ) => {
   const admin = getIssueboardSupabaseAdmin();
@@ -102,8 +146,15 @@ export const createIssue = async (
     if (todoStatus?.id) targetStatusId = todoStatus.id;
   }
 
-  if (targetStatusId) {
-    await admin.from('issueboard_issues').update({ status_id: targetStatusId }).eq('id', data.id);
+  if (targetStatusId || categoryId !== undefined) {
+    const patch = {};
+    if (targetStatusId) patch.status_id = targetStatusId;
+    if (categoryId !== undefined) patch.category_id = categoryId || null;
+    const { error: patchError } = await admin.from('issueboard_issues').update(patch).eq('id', data.id);
+    if (patchError && !isMissingCategorySchema(patchError)) throw patchError;
+    if (patchError && targetStatusId) {
+      await admin.from('issueboard_issues').update({ status_id: targetStatusId }).eq('id', data.id);
+    }
   }
 
   return getIssueByKey(projectKey, data.issue_number);
@@ -112,13 +163,14 @@ export const createIssue = async (
 export const updateIssue = async (
   projectKey,
   issueNumber,
-  { title, description, priority, assignee, statusId, expectedUpdatedAt },
+  { title, description, priority, assignee, statusId, categoryId, expectedUpdatedAt },
   actor
 ) => {
   const current = await getIssueByKey(projectKey, issueNumber);
   if (!current) return null;
 
-  const { error } = await getIssueboardSupabaseAdmin().rpc('issueboard_update_issue', {
+  const admin = getIssueboardSupabaseAdmin();
+  const { error } = await admin.rpc('issueboard_update_issue', {
     issue_id_input: current.id,
     title_input: title,
     description_input: description,
@@ -129,6 +181,13 @@ export const updateIssue = async (
     actor_input: actor
   });
   if (error) throw error;
+  if (categoryId !== undefined) {
+    const { error: catError } = await admin
+      .from('issueboard_issues')
+      .update({ category_id: categoryId || null })
+      .eq('id', current.id);
+    if (catError && !isMissingCategorySchema(catError)) throw catError;
+  }
   return getIssueByKey(projectKey, issueNumber);
 };
 

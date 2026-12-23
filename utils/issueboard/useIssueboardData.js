@@ -8,6 +8,7 @@ const initialState = {
   statuses: [],
   sprints: [],
   projectUsers: [],
+  categories: [],
   error: null,
   partialErrors: []
 };
@@ -78,11 +79,12 @@ export const useIssueboardData = (projectKey) => {
         return;
       }
 
-      const [issuesResult, statusesResult, sprintsResult, usersResult] = await Promise.all([
+      const [issuesResult, statusesResult, sprintsResult, usersResult, categoriesResult] = await Promise.all([
         jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}`),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`).catch(() => ({ ok: false })),
-        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false }))
+        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false })),
+        jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/categories`).catch(() => ({ ok: false }))
       ]);
       if (!issuesResult.ok || !issuesResult.payload?.ok) {
         commit({
@@ -107,6 +109,7 @@ export const useIssueboardData = (projectKey) => {
         statuses: statusesResult.ok && statusesResult.payload?.ok ? statusesResult.payload.statuses : [],
         sprints: sprintsResult.ok && sprintsResult.payload?.ok ? sprintsResult.payload.sprints : [],
         projectUsers: usersResult.ok && usersResult.payload?.ok ? usersResult.payload.users : [],
+        categories: categoriesResult.ok && categoriesResult.payload?.ok ? categoriesResult.payload.categories : [],
         error: null,
         partialErrors: [
           ['workflow statuses', statusesResult],
@@ -245,7 +248,7 @@ export const useIssueboardData = (projectKey) => {
       const { ok, payload } = await jsonFetch(`/api/issueboard/sprints/${sprintId}/complete`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ destinationSprintId })
+        body: JSON.stringify({ destinationSprintId: destinationSprintId || null })
       });
       if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not complete the sprint.');
       replaceSprint(payload.sprint);
@@ -334,6 +337,7 @@ export const useIssueboardData = (projectKey) => {
         priority: (updates.priority || issue.rawPriority || issue.priority || 'medium').toLowerCase(),
         assignee: updates.assignee !== undefined ? updates.assignee : issue.assignee || null,
         statusId: updates.statusId || issue.status?.id || issue.statusId,
+        ...(updates.categoryId !== undefined ? { categoryId: updates.categoryId || null } : {}),
         expectedUpdatedAt: issue.updatedAt
       })
     });

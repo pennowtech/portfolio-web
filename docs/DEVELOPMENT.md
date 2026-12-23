@@ -4,6 +4,8 @@ This guide covers local installation, development, validation, and troubleshooti
 separately in [Notion](NOTION.md), [Contact Form](CONTACT_FORM.md), [reCAPTCHA](RECAPTCHA.md), and
 [Analytics](ANALYTICS.md).
 
+Before starting work, create a branch named as described in [Branching](BRANCHING.md).
+
 ## Requirements
 
 - Node.js 24
