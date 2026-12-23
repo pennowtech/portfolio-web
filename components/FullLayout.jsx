@@ -49,9 +49,9 @@ const FullLayout = ({ metaInfo = {}, title, metaKeywords, metaDesc, children }) 
         <meta name='twitter:description' content={metadata.metaDesc} />
         <meta name='twitter:image' content={socialImage} />
       </Head>
-      <div id='content' className='mx-auto flex w-full flex-grow flex-col'>
+      <main id='main-content' className='mx-auto flex w-full flex-grow flex-col'>
         {children}
-      </div>
+      </main>
       <BackToTopButton />
       <CommandPalette />
     </>

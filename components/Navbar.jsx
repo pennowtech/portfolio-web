@@ -67,19 +67,19 @@ const Navbar = ({ homepage, classprops }) => {
 
   return (
     <nav aria-label='Primary navigation' className={`${classprops} flex items-center`}>
-      <ul className='m-0 hidden w-full list-none flex-row items-center gap-0.5 p-0 md:flex'>
+      <ul className='m-0 hidden w-full list-none flex-row items-center gap-0.5 p-0 md:flex lg:w-auto lg:gap-1'>
         {desktopNavItems}
-        <li className='ml-auto flex items-center gap-1.5 border-l border-slate-300 pl-2 lg:gap-2.5 lg:pl-4 dark:border-slate-700'>
+        <li className='ml-auto flex items-center gap-1.5 border-l border-slate-300 pl-2 lg:ml-2 lg:gap-2 lg:pl-3 dark:border-slate-700'>
           <button
             type='button'
             onClick={triggerCmdK}
             aria-label='Search articles and commands'
-            className='inline-flex size-11 items-center justify-center rounded-lg border border-slate-300 bg-slate-100/80 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-200 lg:w-auto lg:gap-1.5 lg:px-3 lg:py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+            className='inline-flex size-11 items-center justify-center rounded-lg border border-slate-300 bg-slate-100/80 text-xs font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 lg:w-auto lg:gap-1.5 lg:px-3 lg:py-1.5 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 dark:focus-visible:ring-green-400'
             title='Search articles and commands (Cmd + K)'
           >
             <BiSearch aria-hidden='true' className='text-sm text-slate-500 dark:text-slate-400' />
             <span className='hidden lg:inline'>Search</span>
-            <kbd className='hidden rounded border border-slate-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs xl:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400'>
+            <kbd className='hidden rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs font-bold text-slate-500 shadow-2xs xl:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-400'>
               ⌘K
             </kbd>
           </button>
@@ -98,7 +98,7 @@ const Navbar = ({ homepage, classprops }) => {
         >
           <BiSearch aria-hidden='true' className='text-base text-slate-700 dark:text-slate-200' />
           <span className='hidden sm:inline'>Search</span>
-          <kbd className='hidden rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600 sm:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300'>
+          <kbd className='hidden rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-xs font-bold text-slate-600 sm:inline dark:border-slate-600 dark:bg-slate-900 dark:text-slate-300'>
             ⌘K
           </kbd>
         </button>
@@ -108,7 +108,7 @@ const Navbar = ({ homepage, classprops }) => {
           aria-label='Open navigation menu'
           aria-expanded={isMenuVisible}
           aria-controls='mobile-navigation'
-          className='flex size-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-900 shadow-2xs transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700'
+          className='flex size-11 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-900 shadow-2xs transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:bg-slate-700 dark:focus-visible:ring-green-400'
           onClick={() => setMenuVisible(true)}
         >
           <AiOutlineBars aria-hidden='true' className='text-2xl' />

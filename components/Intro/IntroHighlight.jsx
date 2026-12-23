@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import { useLanguage } from '../../utils/LanguageContext';
 
 const MarkdownHeading2 = ({ children }) => (
-  <h3 className='mb-3 mt-0 font-Neuton text-2xl font-semibold leading-tight md:text-3xl'>{children}</h3>
+  <h3 className='mb-3 mt-0 font-Neuton text-2xl font-semibold leading-tight'>{children}</h3>
 );
 
 const MarkdownHeading3 = ({ children }) => (
@@ -27,7 +27,7 @@ const markdownComponents = {
 };
 
 const ContentBlock = ({ children, className = '' }) => (
-  <div className={`border-l-2 border-slate-300 pl-5 dark:border-slate-400 ${className}`}>
+  <div className={className}>
     <ReactMarkdown components={markdownComponents}>{children}</ReactMarkdown>
   </div>
 );
@@ -36,9 +36,9 @@ const IntroHighlight = ({ classProps = '' }) => {
   const { t } = useLanguage();
 
   const profileBlocks = [
-    `## ${t('introHighlight.block1Title', '18+ years across demanding domains')}\n\n${t('introHighlight.block1Text', 'Experience stretches across medical devices, high-frequency trading, autonomous driving, microservices, embedded systems, and network programming. It is an unusual mix, but that variety makes it easier to spot patterns, ask sharper questions, and adapt proven ideas to new problems.')}`,
-    `### ${t('introHighlight.block2Title', 'Still hands-on')}\n\n${t('introHighlight.block2Text', 'Architecture has never meant stepping away from implementation. Strong working knowledge of C, modern C++, MATLAB, Rust, and Python keeps technical decisions realistic—especially for embedded, performance-sensitive, and systems-level software.')}`,
-    `### ${t('introHighlight.block3Title', 'From the wire to the platform')}\n\n${t('introHighlight.block3Text', 'The technical range runs from TCP/IP, SOME/IP, DHCP, SNMP, IPv4/6, CAN, and proprietary protocols to FastAPI, Actix Web, gRPC, PostgreSQL, MongoDB, Redis, Docker, Kubernetes, Ansible, and Argo CD.')}`,
+    `## ${t('introHighlight.block1Title', '10+ years across demanding domains')}\n\n${t('introHighlight.block1Text', 'Experience stretches across medical devices, high-frequency trading, autonomous driving, microservices, embedded systems, and network programming. It is an unusual mix, but that variety makes it easier to spot patterns, ask sharper questions, and adapt proven ideas to new problems.')}`,
+    `## ${t('introHighlight.block2Title', 'Still hands-on')}\n\n${t('introHighlight.block2Text', 'Architecture has never meant stepping away from implementation. Strong working knowledge of C, modern C++, MATLAB, Rust, and Python keeps technical decisions realistic—especially for embedded, performance-sensitive, and systems-level software.')}`,
+    `## ${t('introHighlight.block3Title', 'From the wire to the platform')}\n\n${t('introHighlight.block3Text', 'The technical range runs from TCP/IP, SOME/IP, DHCP, SNMP, IPv4/6, CAN, and proprietary protocols to FastAPI, Actix Web, gRPC, PostgreSQL, MongoDB, Redis, Docker, Kubernetes, Ansible, and Argo CD.')}`,
     `## ${t('introHighlight.block4Title', 'More than design documents')}\n\n${t('introHighlight.block4Text', 'The work covers the full path from algorithm development and model-based software to vehicle dynamics, system testing, integration, and delivery. Experience with both Agile and V-model development helps bridge fast-moving teams and rigorously controlled engineering environments.')}`,
     `## ${t('introHighlight.block5Title', 'Practical, positive, and solution-focused')}\n\n${t('introHighlight.block5Text', 'Complex challenges are approached with curiosity, resourcefulness, and a calm focus on finding a workable solution. The goal is not simply to propose an architecture, but to help teams turn it into software that is robust, understandable, and ready to evolve.')}`
   ];
@@ -47,9 +47,6 @@ const IntroHighlight = ({ classProps = '' }) => {
     <section aria-labelledby='profile-highlights-title' className={`${classProps} relative py-14 md:py-20`}>
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
         <header className='mx-auto mb-12 max-w-3xl text-center md:mb-16'>
-          <p className='mb-2 font-Monda text-sm font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-300'>
-            {t('introHighlight.subtitle', 'Experience in practice')}
-          </p>
           <h2
             id='profile-highlights-title'
             className='mb-4 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'
@@ -64,7 +61,7 @@ const IntroHighlight = ({ classProps = '' }) => {
           </p>
         </header>
 
-        <div className='grid items-center gap-8 border-b border-slate-200 pb-12 dark:border-slate-400 md:gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:pb-16'>
+        <div className='grid items-center gap-8 border-b border-slate-200 pb-12 dark:border-slate-700 md:gap-10 lg:grid-cols-[0.9fr_1.1fr] lg:pb-16'>
           <div className='relative aspect-[4/3] w-full overflow-hidden rounded-xl'>
             <Image
               src='/blank-2.jpeg'
@@ -81,7 +78,7 @@ const IntroHighlight = ({ classProps = '' }) => {
           </div>
         </div>
 
-        <div className='grid gap-8 border-b border-slate-200 py-12 dark:border-slate-400 md:gap-10 lg:grid-cols-2 lg:py-16'>
+        <div className='grid gap-8 border-b border-slate-200 py-12 dark:border-slate-700 md:gap-10 lg:grid-cols-2 lg:py-16'>
           <ContentBlock>{profileBlocks[3]}</ContentBlock>
           <ContentBlock>{profileBlocks[4]}</ContentBlock>
         </div>

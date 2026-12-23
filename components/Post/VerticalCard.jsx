@@ -66,8 +66,8 @@ const VerticalCard = ({ post, showExcerpt = false, className = '', headingLevel 
 
         <div className='mt-auto border-t border-slate-100 pt-3 dark:border-graphite-700'>
           <PostDate date={post.date} variant='card' />
-          <div className='relative z-10 hidden sm:block'>
-            <PostTags tags={post.tags} variant='card' excludeName={post.categories?.name} />
+          <div className='relative z-10'>
+            <PostTags tags={post.tags} variant='card' maxMobile={2} excludeName={post.categories?.name} />
           </div>
         </div>
       </div>

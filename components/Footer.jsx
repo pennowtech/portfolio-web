@@ -83,7 +83,15 @@ const Footer = () => {
                 </li>
               ))}
             </ul>
-            <p className='mb-0 mt-4 text-sm leading-relaxed text-slate-400'>
+            <p className='mb-0 mt-4 text-sm leading-relaxed text-slate-300'>
+              <a
+                href='mailto:singhbuildstech@gmail.com'
+                className='font-semibold text-green-400 underline underline-offset-4 hover:text-green-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
+              >
+                singhbuildstech@gmail.com
+              </a>
+            </p>
+            <p className='mb-0 mt-2 text-sm leading-relaxed text-slate-400'>
               {t('footer.responseNotice', 'Usually responding within one or two business days.')}
             </p>
           </div>
@@ -91,12 +99,11 @@ const Footer = () => {
 
         <div className='mt-10 flex flex-col items-center justify-between gap-3 border-t border-slate-600 pt-6 text-center text-sm text-slate-400 md:flex-row md:text-left'>
           <p className='m-0'>
-            © {new Date().getFullYear()} Sukhdeep Singh. {t('footer.rights', 'All rights reserved.')}
+            © {new Date().getFullYear()} Sukhdeep Singh. {t('footer.rights', 'All rights reserved.')}{' '}
+            <span className='text-slate-500'>·</span>{' '}
+            <span>{t('footer.colophon', 'Designed & engineered by Sukhdeep Singh.')}</span>
           </p>
-          <nav
-            aria-label='Legal, privacy, and author links'
-            className='flex flex-wrap items-center justify-center gap-x-3'
-          >
+          <nav aria-label='Legal and privacy links' className='flex flex-wrap items-center justify-center gap-x-3'>
             <Link
               href='/privacy'
               className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
@@ -108,13 +115,6 @@ const Footer = () => {
               className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-300 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
             >
               {t('footer.imprint', 'Imprint')}
-            </Link>
-            <Link
-              href='/write'
-              rel='nofollow'
-              className='inline-flex min-h-11 items-center rounded-sm px-1 text-slate-400 hover:text-green-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-400'
-            >
-              Write
             </Link>
             {analyticsAvailable && (
               <button

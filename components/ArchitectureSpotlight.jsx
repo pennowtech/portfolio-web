@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { Link as ScrollLink } from 'react-scroll';
 import { useLanguage } from '../utils/LanguageContext';
 import TechnicalToolkitModal from './TechnicalToolkitModal';
-import { FaCubes, FaNetworkWired, FaServer, FaShieldHalved } from 'react-icons/fa6';
-import { MdOutlineArchitecture, MdMemory, MdSpeed } from 'react-icons/md';
+import { FaArrowDown, FaArrowRight, FaCheck, FaCubes } from 'react-icons/fa6';
+import { MdMemory, MdSpeed } from 'react-icons/md';
 
 const architectureBlueprints = [
   {
@@ -103,21 +104,27 @@ const ArchitectureSpotlight = () => {
   const { t } = useLanguage();
   const [activeBlueprint, setActiveBlueprint] = useState(architectureBlueprints[0]);
   const [isToolkitOpen, setIsToolkitOpen] = useState(false);
+  const tabRefs = useRef([]);
+
+  const handleTabKeyDown = (event, index) => {
+    const count = architectureBlueprints.length;
+    let nextIndex = -1;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % count;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + count) % count;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = count - 1;
+
+    if (nextIndex !== -1) {
+      event.preventDefault();
+      setActiveBlueprint(architectureBlueprints[nextIndex]);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
 
   return (
-    <section
-      id='architecture-spotlight'
-      className='relative py-14 md:py-20 bg-slate-100 text-slate-900 dark:bg-slate-900 dark:text-white overflow-hidden isolate transition-colors duration-200'
-    >
-      {/* Background ambient lighting */}
-      <div className='absolute -top-32 left-1/2 -z-10 h-96 w-96 -translate-x-1/2 rounded-full bg-orange-500/10 blur-3xl' />
-      <div className='absolute -bottom-32 right-10 -z-10 h-96 w-96 rounded-full bg-green-500/10 blur-3xl' />
-
+    <section id='architecture-spotlight' className='relative isolate py-14 text-slate-900 dark:text-white md:py-20'>
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
         <header className='mx-auto mb-10 max-w-3xl text-center md:mb-12'>
-          <p className='mb-2 font-Monda text-sm font-semibold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400'>
-            {t('architectureSpotlight.subtitle', 'Interactive Architecture Blueprint')}
-          </p>
           <h2 className='mb-3 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'>
             {t('architectureSpotlight.title', 'System Design & Architecture Spotlight')}
           </h2>
@@ -130,22 +137,35 @@ const ArchitectureSpotlight = () => {
         </header>
 
         {/* Blueprint Selector Tabs */}
-        <div className='mb-8 flex flex-wrap items-center justify-center gap-3'>
-          {architectureBlueprints.map((blueprint) => {
+        <div
+          role='tablist'
+          aria-label='Architecture blueprints'
+          className='mb-8 flex flex-wrap items-center justify-center gap-3'
+        >
+          {architectureBlueprints.map((blueprint, index) => {
             const Icon = blueprint.icon;
             const isActive = activeBlueprint.id === blueprint.id;
             return (
               <button
                 type='button'
+                role='tab'
+                ref={(el) => {
+                  tabRefs.current[index] = el;
+                }}
+                id={`blueprint-tab-${blueprint.id}`}
+                aria-selected={isActive}
+                aria-controls={`blueprint-panel-${blueprint.id}`}
+                tabIndex={isActive ? 0 : -1}
                 key={blueprint.id}
                 onClick={() => setActiveBlueprint(blueprint)}
-                className={`flex items-center gap-2.5 rounded-xl border px-4 py-3 font-Monda text-sm font-bold transition duration-200 ${
+                onKeyDown={(event) => handleTabKeyDown(event, index)}
+                className={`flex min-h-11 items-center gap-2.5 rounded-xl border px-4 py-3 font-Monda text-sm font-bold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-950 ${
                   isActive
-                    ? 'border-orange-500 bg-white text-orange-700 dark:bg-slate-800 dark:text-orange-400 shadow-lg ring-2 ring-orange-500/30'
-                    : 'border-slate-300 bg-white/70 text-slate-700 hover:border-slate-400 hover:bg-white dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:bg-slate-800'
+                    ? 'border-green-700 bg-green-50 text-green-800 shadow-md ring-1 ring-green-700/20 dark:border-green-500 dark:bg-slate-800 dark:text-green-300'
+                    : 'border-slate-300 bg-white/80 text-slate-700 hover:border-slate-400 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-slate-500 dark:hover:bg-slate-800'
                 }`}
               >
-                <Icon aria-hidden='true' className='text-lg' />
+                <Icon aria-hidden='true' className='shrink-0 text-lg' />
                 <span>{t(`architectureSpotlight.${blueprint.titleKey}`, blueprint.defaultTitle)}</span>
               </button>
             );
@@ -153,15 +173,33 @@ const ArchitectureSpotlight = () => {
         </div>
 
         {/* Active Blueprint Visualization Canvas */}
-        <div className='overflow-hidden rounded-2xl border border-slate-300 bg-white p-6 shadow-xl dark:border-slate-700 dark:bg-slate-800/80 backdrop-blur-sm md:p-8'>
-          <div className='mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 dark:border-slate-700 pb-6 md:flex-row md:items-center'>
+        <div
+          role='tabpanel'
+          id={`blueprint-panel-${activeBlueprint.id}`}
+          aria-labelledby={`blueprint-tab-${activeBlueprint.id}`}
+          tabIndex={0}
+          className='overflow-hidden rounded-2xl border border-slate-300 bg-white p-6 shadow-xl backdrop-blur-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:border-slate-800 dark:bg-slate-900/90 dark:focus-visible:ring-green-400 md:p-8'
+        >
+          <div className='mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 dark:border-slate-800 md:flex-row md:items-center'>
             <div>
-              <span className='rounded-full border border-orange-500/40 bg-orange-500/10 px-3 py-1 font-Monda text-xs font-bold text-orange-700 dark:text-orange-400'>
+              <span className='inline-flex items-center rounded-full border border-green-700/30 bg-green-50 px-3 py-1 font-Monda text-xs font-bold leading-none text-green-800 dark:border-green-500/40 dark:bg-green-950/40 dark:text-green-300'>
                 {t(`architectureSpotlight.${activeBlueprint.categoryKey}`, activeBlueprint.defaultCategory)}
               </span>
               <h3 className='mt-2 font-Neuton text-2xl font-semibold text-slate-900 dark:text-white md:text-3xl'>
                 {t(`architectureSpotlight.${activeBlueprint.titleKey}`, activeBlueprint.defaultTitle)}
               </h3>
+              {activeBlueprint.id === 'lingora-ai-platform' && (
+                <ScrollLink
+                  to='projects'
+                  smooth
+                  offset={-100}
+                  duration={500}
+                  href='#projects'
+                  className='mt-1 inline-flex min-h-11 cursor-pointer items-center rounded-sm font-Monda text-sm font-bold text-green-700 underline underline-offset-4 hover:text-green-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:text-green-400 dark:hover:text-green-300 dark:focus-visible:ring-green-400'
+                >
+                  {t('architectureSpotlight.seeInProjects', 'See Lingora in Featured Projects')}
+                </ScrollLink>
+              )}
             </div>
             <p className='max-w-md text-sm text-slate-600 dark:text-slate-300'>
               {t(`architectureSpotlight.${activeBlueprint.summaryKey}`, activeBlueprint.defaultSummary)}
@@ -169,43 +207,54 @@ const ArchitectureSpotlight = () => {
           </div>
 
           {/* Interactive Flow Nodes */}
-          <div className='my-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4'>
+          <div className='my-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4'>
             {activeBlueprint.nodes.map((node, index) => (
               <div
                 key={node.id}
-                className='relative flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900/90 transition duration-300 hover:border-orange-500/60 hover:shadow-lg'
+                className='relative flex flex-col justify-between rounded-xl border border-slate-200 bg-slate-50 p-4 transition duration-300 hover:border-green-700/50 hover:shadow-lg dark:border-slate-700 dark:bg-slate-950/70 dark:hover:border-green-500/50'
               >
                 <div>
-                  <div className='mb-2 flex items-center justify-between text-xs font-semibold text-orange-700 dark:text-orange-400'>
+                  <div className='mb-2 flex items-center justify-between text-xs font-semibold text-green-700 dark:text-green-400'>
                     <span>Node 0{index + 1}</span>
-                    <span className='size-2 rounded-full bg-green-500 animate-pulse' />
+                    <span aria-hidden='true' className='size-2 rounded-full bg-green-600 dark:bg-green-400' />
                   </div>
                   <h4 className='font-Monda text-base font-bold text-slate-900 dark:text-white'>
                     {t(`architectureSpotlight.${activeBlueprint.id}.nodes.${index}.label`, node.label)}
                   </h4>
-                  <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>
+                  <p className='mt-1 text-xs text-slate-600 dark:text-slate-400'>
                     {t(`architectureSpotlight.${activeBlueprint.id}.nodes.${index}.detail`, node.detail)}
                   </p>
                 </div>
                 {index < activeBlueprint.nodes.length - 1 && (
-                  <div className='hidden lg:block absolute -right-3 top-1/2 -translate-y-1/2 z-10 text-orange-500 font-bold text-lg'>
-                    →
-                  </div>
+                  <>
+                    <div
+                      aria-hidden='true'
+                      className='pointer-events-none absolute -bottom-5 left-1/2 z-10 -translate-x-1/2 text-green-700 dark:text-green-400 lg:hidden'
+                    >
+                      <FaArrowDown className='size-3.5' />
+                    </div>
+                    <div
+                      aria-hidden='true'
+                      className='pointer-events-none absolute -right-3 top-1/2 z-10 hidden -translate-y-1/2 text-green-700 dark:text-green-400 lg:block'
+                    >
+                      <FaArrowRight className='size-3.5' />
+                    </div>
+                  </>
                 )}
               </div>
             ))}
           </div>
 
           {/* Architectural Key Highlights */}
-          <div className='rounded-xl border border-slate-200 bg-slate-50/70 dark:border-slate-700/60 dark:bg-slate-900/40 p-4 md:p-5'>
-            <h4 className='mb-3 font-Monda text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400'>
+          <div className='rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/40 md:p-5'>
+            <h4 className='mb-3 font-Monda text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400'>
               {t('architectureSpotlight.highlightsHeader', 'Key Architectural Benefits')}
             </h4>
             <ul className='m-0 grid list-none gap-2 p-0 text-sm text-slate-700 dark:text-slate-300 md:grid-cols-3'>
               {t(`architectureSpotlight.${activeBlueprint.highlightsKey}`, activeBlueprint.defaultHighlights).map(
                 (highlight, i) => (
                   <li key={i} className='flex items-start gap-2'>
-                    <span className='mt-1 text-xs text-green-600 dark:text-green-400'>✓</span>
+                    <FaCheck aria-hidden='true' className='mt-1 shrink-0 text-green-600 dark:text-green-400' />
                     <span>{highlight}</span>
                   </li>
                 )
@@ -216,10 +265,11 @@ const ArchitectureSpotlight = () => {
 
         <div className='mt-10 flex justify-center'>
           <button
+            type='button'
             onClick={() => setIsToolkitOpen(true)}
-            className='flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-300 bg-white px-8 py-3 font-Monda font-bold text-slate-800 shadow-md transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+            className='flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-green-700 bg-transparent text-green-800 hover:bg-green-50 dark:border-green-500 dark:text-green-300 dark:hover:bg-green-950/40 px-6 py-3 font-Monda text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-950'
           >
-            <FaCubes className='mr-2' />
+            <FaCubes aria-hidden='true' className='mr-2' />
             {t('architectureSpotlight.viewToolkit', 'View Full Technical Toolkit')}
           </button>
         </div>

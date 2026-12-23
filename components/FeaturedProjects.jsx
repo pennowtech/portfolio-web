@@ -1,6 +1,7 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Link as ScrollLink } from 'react-scroll';
 import { FaArrowUpRightFromSquare, FaCheck, FaLock } from 'react-icons/fa6';
 import { useLanguage } from '../utils/LanguageContext';
 
@@ -17,22 +18,46 @@ const TechnologyList = ({ project }) => (
   </ul>
 );
 
-const ProjectAction = ({ project, t }) =>
+const ProjectAction = ({ project, t, primary = false }) =>
   project.href ? (
-    <Link
-      href={project.href}
-      target='_blank'
-      rel='noopener noreferrer'
-      className='inline-flex min-h-11 items-center justify-center rounded-xl bg-green-700 px-5 font-Monda text-sm font-bold text-white shadow-md transition duration-200 hover:bg-green-800 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:bg-green-600 dark:hover:bg-green-500'
-    >
-      {t('projects.exploreGithub', 'Explore on GitHub')}
-      <FaArrowUpRightFromSquare aria-hidden='true' className='ml-2 text-xs' />
-    </Link>
+    <div className='flex flex-wrap items-center gap-3'>
+      <Link
+        href={project.href}
+        target='_blank'
+        rel='noopener noreferrer'
+        className={`inline-flex min-h-11 items-center justify-center rounded-lg px-5 font-Monda text-sm font-bold transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-900 ${primary ? 'bg-green-700 text-white shadow-md hover:bg-green-800 dark:bg-green-700 dark:hover:bg-green-800' : 'border border-green-700 bg-transparent text-green-800 hover:bg-green-50 dark:border-green-500 dark:text-green-300 dark:hover:bg-green-950/40'}`}
+      >
+        {t('projects.exploreGithub', 'Explore on GitHub')}
+        <FaArrowUpRightFromSquare aria-hidden='true' className='ml-2 text-xs' />
+      </Link>
+      {project.spotlightLink && (
+        <ScrollLink
+          to='spotlight'
+          smooth
+          offset={-100}
+          duration={500}
+          className='inline-flex min-h-11 cursor-pointer items-center font-Monda text-xs font-bold text-green-700 underline underline-offset-4 hover:text-green-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:text-green-400 dark:focus-visible:ring-green-400'
+        >
+          {t('projects.viewBlueprint', 'View blueprint')}
+        </ScrollLink>
+      )}
+    </div>
   ) : (
-    <p className='mb-0 flex min-h-11 items-center font-Monda text-sm font-semibold text-slate-500 dark:text-slate-400'>
-      <FaLock aria-hidden='true' className='mr-2' />
-      {t('projects.privateDevelopment', 'Private product development')}
-    </p>
+    <div className='flex flex-wrap items-center justify-between gap-2'>
+      <p className='mb-0 flex min-h-11 items-center font-Monda text-sm font-semibold text-slate-600 dark:text-slate-300'>
+        <FaLock aria-hidden='true' className='mr-2' />
+        {t('projects.privateDevelopment', 'Private product development')}
+      </p>
+      <ScrollLink
+        to='contact'
+        smooth
+        offset={-100}
+        duration={500}
+        className='inline-flex min-h-11 cursor-pointer items-center font-Monda text-xs font-bold text-green-700 underline underline-offset-4 hover:text-green-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 dark:text-green-400 dark:focus-visible:ring-green-400'
+      >
+        {t('projects.askArchitecture', 'Ask about the architecture')}
+      </ScrollLink>
+    </div>
   );
 
 const ProjectImage = ({ project, featured = false }) => (
@@ -44,7 +69,7 @@ const ProjectImage = ({ project, featured = false }) => (
       alt={project.imageAlt}
       fill
       sizes={featured ? '(max-width: 1023px) 100vw, 55vw' : '(max-width: 767px) 100vw, 50vw'}
-      className='m-0 object-cover object-top transition-transform duration-700 ease-out group-hover:scale-105'
+      className='m-0 object-cover object-top transition-transform duration-700 ease-out motion-safe:group-hover:scale-105'
     />
     <div className='absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/20 to-transparent' />
     <span className='absolute bottom-4 left-4 rounded-full border border-orange-500/40 bg-slate-950/80 px-3.5 py-1 font-Monda text-xs font-bold tracking-wide text-orange-400 backdrop-blur-md shadow-md'>
@@ -54,12 +79,12 @@ const ProjectImage = ({ project, featured = false }) => (
 );
 
 const FeaturedProject = ({ project, t }) => (
-  <article className='not-prose group relative grid min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl transition-all duration-300 hover:border-orange-500/50 hover:shadow-2xl dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-orange-500/40 lg:grid-cols-[1.15fr_0.85fr]'>
+  <article className='not-prose group relative grid min-w-0 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl transition-[border-color,box-shadow] duration-300 hover:border-green-700/50 hover:shadow-2xl dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-green-500/40 lg:grid-cols-[1.15fr_0.85fr]'>
     <ProjectImage project={project} featured />
     <div className='flex flex-col justify-center p-6 sm:p-8 lg:p-10'>
       <div className='mb-3 inline-flex items-center gap-2'>
-        <span className='size-2.5 rounded-full bg-orange-500 animate-pulse' />
-        <span className='font-Monda text-xs font-bold uppercase tracking-[0.16em] text-orange-700 dark:text-orange-400'>
+        <span aria-hidden='true' className='size-2 rounded-full bg-green-600 dark:bg-green-400' />
+        <span className='font-Monda text-xs font-bold uppercase tracking-[0.16em] text-green-700 dark:text-green-400'>
           {t('projects.featuredLabel', 'Featured project')}
         </span>
       </div>
@@ -79,14 +104,14 @@ const FeaturedProject = ({ project, t }) => (
 
       <TechnologyList project={project} />
       <div className='mt-8'>
-        <ProjectAction project={project} t={t} />
+        <ProjectAction project={project} t={t} primary />
       </div>
     </div>
   </article>
 );
 
 const SupportingProject = ({ project, t }) => (
-  <article className='not-prose group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg transition-all duration-300 hover:-translate-y-1.5 hover:border-orange-500/50 hover:shadow-2xl dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-orange-500/40'>
+  <article className='not-prose group flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-lg transition-[transform,border-color,box-shadow] duration-300 motion-safe:hover:-translate-y-1.5 hover:border-green-700/50 hover:shadow-2xl dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-green-500/40'>
     <ProjectImage project={project} />
     <div className='flex flex-1 flex-col p-6 sm:p-7'>
       <h3 className='mb-3 mt-0 font-Neuton text-2xl font-semibold leading-tight text-slate-900 dark:text-white sm:text-3xl'>
@@ -140,6 +165,7 @@ const FeaturedProjects = () => {
       ),
       technologies: ['React Native', 'Tauri', 'SQLite', 'TypeScript', 'AI'],
       href: 'https://github.com/pennowtech/Lingora',
+      spotlightLink: true,
       label: t('projects.lingora.label', 'AI architecture')
     },
     {
@@ -154,8 +180,7 @@ const FeaturedProjects = () => {
         'A mature offline-first Android library and eBook reader with lending, annotations, vocabulary practice, privacy-aware AI assistance, and conflict-safe optional synchronization.'
       ),
       technologies: ['React Native', 'Expo', 'WatermelonDB', 'Firebase'],
-      label: t('projects.shelfie.label', 'Product engineering'),
-      isPrivate: true
+      label: t('projects.shelfie.label', 'Product engineering')
     }
   ];
 
@@ -164,20 +189,13 @@ const FeaturedProjects = () => {
   return (
     <section
       aria-labelledby='projects-title'
-      className='relative py-20 md:py-28 bg-slate-100/90 text-slate-900 dark:bg-slate-900 dark:text-white transition-colors duration-200 isolate overflow-hidden border-y border-slate-200 dark:border-slate-800 shadow-xl'
+      className='relative isolate py-14 text-slate-900 dark:text-white md:py-20'
     >
-      {/* Premium ambient glow lighting */}
-      <div className='absolute -top-40 left-1/4 -z-10 h-[30rem] w-[30rem] rounded-full bg-orange-500/10 dark:bg-orange-500/15 blur-[120px]' />
-      <div className='absolute -bottom-40 right-1/4 -z-10 h-[30rem] w-[30rem] rounded-full bg-green-500/10 dark:bg-green-500/15 blur-[120px]' />
-
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
-        <header className='mx-auto mb-14 max-w-3xl text-center md:mb-20'>
-          <p className='mb-3 font-Monda text-xs font-bold uppercase tracking-[0.22em] text-orange-700 dark:text-orange-400'>
-            {t('projects.subtitle', 'Selected work')}
-          </p>
+        <header className='mx-auto mb-10 max-w-3xl text-center md:mb-14'>
           <h2
             id='projects-title'
-            className='mb-4 font-Neuton text-4xl font-semibold leading-tight text-slate-900 dark:text-white md:text-5xl lg:text-6xl'
+            className='mb-4 font-Neuton text-3xl font-semibold leading-tight text-slate-900 dark:text-white md:text-4xl lg:text-5xl'
           >
             {t('projects.title', 'Projects built around real problems')}
           </h2>

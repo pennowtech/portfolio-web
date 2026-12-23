@@ -6,19 +6,24 @@ import { useLanguage } from '../utils/LanguageContext';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const InputField = ({ id, type, label, value, onChange, error, autoComplete, disabled }) => (
+const InputField = ({ id, type, label, value, onChange, onBlur, error, autoComplete, disabled }) => (
   <div>
     <label className='mb-2 block font-Monda text-sm font-semibold' htmlFor={id}>
       {label}
     </label>
     <input
-      className='min-h-12 w-full rounded-lg border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-green-700 focus:ring-2 focus:ring-green-700/20 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-500 dark:bg-gray-700 dark:text-slate-50 dark:placeholder:text-slate-400 dark:focus:border-green-400 dark:focus:ring-green-400/20'
+      className={`min-h-12 w-full rounded-lg border bg-white px-4 py-3 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:ring-2 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-800 dark:text-slate-50 dark:placeholder:text-slate-400 ${
+        error
+          ? 'border-red-500 focus:border-red-600 focus:ring-red-600/20 dark:border-red-400 dark:focus:border-red-400 dark:focus:ring-red-400/20'
+          : 'border-slate-300 focus:border-green-700 focus:ring-green-700/20 dark:border-slate-600 dark:focus:border-green-400 dark:focus:ring-green-400/20'
+      }`}
       id={id}
       name={id}
       type={type}
       autoComplete={autoComplete}
       value={value}
       onChange={onChange}
+      onBlur={onBlur}
       disabled={disabled}
       required
       aria-invalid={Boolean(error)}
@@ -32,13 +37,23 @@ const InputField = ({ id, type, label, value, onChange, error, autoComplete, dis
   </div>
 );
 
+const validateField = (name, value) => {
+  if (name === 'firstname' && !value.trim()) return 'Enter your first name.';
+  if (name === 'lastname' && !value.trim()) return 'Enter your last name.';
+  if (name === 'email') {
+    if (!value.trim()) return 'Enter your email address.';
+    if (!EMAIL_PATTERN.test(value.trim())) return 'Enter a valid email address.';
+  }
+  if (name === 'message' && !value.trim()) return 'Tell me briefly what you would like to discuss.';
+  return undefined;
+};
+
 const validateForm = (formData) => {
   const errors = {};
-  if (!formData.firstname.trim()) errors.firstname = 'Enter your first name.';
-  if (!formData.lastname.trim()) errors.lastname = 'Enter your last name.';
-  if (!formData.email.trim()) errors.email = 'Enter your email address.';
-  else if (!EMAIL_PATTERN.test(formData.email.trim())) errors.email = 'Enter a valid email address.';
-  if (!formData.message.trim()) errors.message = 'Tell me briefly what you would like to discuss.';
+  ['firstname', 'lastname', 'email', 'message'].forEach((field) => {
+    const message = validateField(field, formData[field]);
+    if (message) errors[field] = message;
+  });
   return errors;
 };
 
@@ -70,7 +85,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
       if (!hasSiteKey) {
         setStatus({
           type: 'error',
-          message: 'Spam protection (reCAPTCHA) is not configured in this environment. Form submissions are disabled.'
+          message: 'Direct form submissions are temporarily unavailable. Please email singhbuildstech@gmail.com.'
         });
         return;
       }
@@ -126,13 +141,26 @@ const ContactFormContent = ({ hasSiteKey }) => {
     setStatus(null);
   }, []);
 
+  const handleBlur = useCallback((event) => {
+    const { name, value } = event.target;
+    const message = validateField(name, value);
+    if (message) setErrors((current) => ({ ...current, [name]: message }));
+  }, []);
+
+  const applyPreset = useCallback((presetText) => {
+    setFormData((curr) => {
+      const existing = curr.message.trim();
+      if (!existing) return { ...curr, message: presetText };
+      if (existing.includes(presetText)) return curr;
+      return { ...curr, message: `${existing}\n\n${presetText}` };
+    });
+    setErrors((curr) => ({ ...curr, message: undefined }));
+  }, []);
+
   return (
     <section aria-labelledby='contact-title' className='relative py-14 md:py-20'>
       <div className='mx-auto grid w-full max-w-[1048px] gap-10 px-4 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16 lg:px-8'>
         <div className='self-start lg:sticky lg:top-28'>
-          <p className='mb-2 font-Monda text-sm font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-300'>
-            {t('contact.subtitle', 'Start a conversation')}
-          </p>
           <h2 id='contact-title' className='mb-4 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'>
             {t('contact.headline', 'Have a system challenge worth discussing?')}
           </h2>
@@ -142,8 +170,15 @@ const ContactFormContent = ({ hasSiteKey }) => {
               'Share a little context about the product, platform, or engineering problem. A concise message is enough to get the conversation started.'
             )}
           </p>
-          <p className='mb-0 text-sm text-slate-500 dark:text-slate-300'>
-            {t('contact.fallbackText', 'If the form is unavailable, reach out through')}{' '}
+          <p className='mb-0 text-sm text-slate-600 dark:text-slate-300'>
+            {t('contact.fallbackText', 'Prefer email? Reach out at')}{' '}
+            <a
+              href='mailto:singhbuildstech@gmail.com'
+              className='font-semibold text-green-700 underline underline-offset-4 hover:text-green-600 dark:text-green-400'
+            >
+              singhbuildstech@gmail.com
+            </a>{' '}
+            {t('contact.fallbackOr', 'or via')}{' '}
             <Link
               href='https://x.com/techishdeep'
               className='font-semibold text-green-700 underline underline-offset-4 hover:text-green-600 dark:text-green-400'
@@ -155,16 +190,23 @@ const ContactFormContent = ({ hasSiteKey }) => {
         </div>
 
         <form
-          className='rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-500 dark:bg-gray-700 md:p-8'
+          className='rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 md:p-8'
           onSubmit={handleSubmit}
           noValidate
         >
           {!hasSiteKey && (
             <div
-              role='alert'
-              className='mb-6 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100'
+              role='status'
+              className='mb-6 rounded-lg border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200'
             >
-              ⚠️ {t('contact.noRecaptchaWarning', 'Spam protection (reCAPTCHA) is not configured in this environment. Form submissions are disabled.')}
+              {t('contact.formUnavailableStart', 'The contact form is temporarily unavailable here. Please email')}{' '}
+              <a
+                href='mailto:singhbuildstech@gmail.com'
+                className='font-semibold text-green-700 underline underline-offset-4 hover:text-green-600 dark:text-green-400'
+              >
+                singhbuildstech@gmail.com
+              </a>
+              .
             </div>
           )}
 
@@ -176,6 +218,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
               autoComplete='given-name'
               value={formData.firstname}
               onChange={handleChange}
+              onBlur={handleBlur}
               error={errors.firstname}
               disabled={isSubmitting || !hasSiteKey}
             />
@@ -186,6 +229,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
               autoComplete='family-name'
               value={formData.lastname}
               onChange={handleChange}
+              onBlur={handleBlur}
               error={errors.lastname}
               disabled={isSubmitting || !hasSiteKey}
             />
@@ -199,6 +243,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
               autoComplete='email'
               value={formData.email}
               onChange={handleChange}
+              onBlur={handleBlur}
               error={errors.email}
               disabled={isSubmitting || !hasSiteKey}
             />
@@ -209,21 +254,27 @@ const ContactFormContent = ({ hasSiteKey }) => {
               <label htmlFor='message' className='font-Monda text-sm font-semibold'>
                 {t('contact.message', 'Message')}
               </label>
-              <div className='flex flex-wrap gap-1.5 text-xs font-Monda'>
+              <div className='flex flex-wrap gap-2 font-Monda text-xs'>
                 {[
                   {
-                    label: 'Architecture Audit',
-                    text: 'Hi Sukhdeep, I would like to discuss an Architecture Audit for our system.'
+                    label: t('contact.presetRole', 'Full-time role'),
+                    text: 'Hi Sukhdeep, I would like to discuss a technical architect or engineering role.'
                   },
-                  { label: 'System Design', text: 'Hi Sukhdeep, we have a System Design challenge in our platform.' },
-                  { label: 'Consulting', text: 'Hi Sukhdeep, I am interested in technical architecture consulting.' }
+                  {
+                    label: t('contact.presetConsulting', 'Consulting'),
+                    text: 'Hi Sukhdeep, I am interested in technical architecture consulting.'
+                  },
+                  {
+                    label: t('contact.presetCollaboration', 'Collaboration'),
+                    text: 'Hi Sukhdeep, I would like to discuss an engineering collaboration.'
+                  }
                 ].map((preset) => (
                   <button
                     type='button'
                     key={preset.label}
                     disabled={isSubmitting || !hasSiteKey}
-                    onClick={() => setFormData((curr) => ({ ...curr, message: preset.text }))}
-                    className='rounded-md border border-slate-300 bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700 hover:border-slate-400 hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                    onClick={() => applyPreset(preset.text)}
+                    className='inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-green-700 hover:bg-slate-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-green-500 dark:hover:bg-slate-700 dark:focus-visible:ring-green-400'
                   >
                     + {preset.label}
                   </button>
@@ -236,22 +287,23 @@ const ContactFormContent = ({ hasSiteKey }) => {
               rows={5}
               value={formData.message}
               onChange={handleChange}
+              onBlur={handleBlur}
               disabled={isSubmitting || !hasSiteKey}
               placeholder={t('contact.placeholder', 'A short overview of the challenge, context, or opportunity…')}
               aria-invalid={Boolean(errors.message)}
               aria-describedby={errors.message ? 'message-error' : 'message-help'}
-              className={`w-full rounded-lg border bg-white px-3.5 py-2 text-base outline-none transition disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-800 ${
+              className={`w-full rounded-lg border bg-white px-3.5 py-2 text-base text-slate-900 outline-none transition disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-800 dark:text-slate-50 ${
                 errors.message
-                  ? 'border-red-500 focus:ring-2 focus:ring-red-500'
-                  : 'border-slate-300 focus:border-green-700 focus:ring-2 focus:ring-green-700 dark:border-slate-500 dark:focus:border-green-400 dark:focus:ring-green-400'
+                  ? 'border-red-500 focus:border-red-600 focus:ring-2 focus:ring-red-600/20 dark:border-red-400 dark:focus:border-red-400 dark:focus:ring-red-400/20'
+                  : 'border-slate-300 focus:border-green-700 focus:ring-2 focus:ring-green-700/20 dark:border-slate-600 dark:focus:border-green-400 dark:focus:ring-green-400/20'
               }`}
             />
             {errors.message ? (
-              <p id='message-error' className='mt-1 text-xs text-red-600 dark:text-red-400'>
+              <p id='message-error' className='mb-0 mt-2 text-sm text-red-700 dark:text-red-300'>
                 {errors.message}
               </p>
             ) : (
-              <p id='message-help' className='mt-1 text-xs text-slate-500 dark:text-slate-300'>
+              <p id='message-help' className='mb-0 mt-2 text-xs text-slate-500 dark:text-slate-300'>
                 {t('contact.helpMessage', 'Please avoid including confidential information.')}
               </p>
             )}
@@ -274,7 +326,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
           <button
             type='submit'
             disabled={isSubmitting || !hasSiteKey}
-            className='mt-6 flex min-h-12 w-full items-center justify-center rounded-lg bg-green-700 px-6 py-3 font-Monda font-bold text-white shadow-sm transition hover:bg-green-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-green-600 dark:hover:bg-green-500 dark:focus-visible:ring-offset-gray-700 sm:w-auto'
+            className='mt-6 flex min-h-12 w-full items-center justify-center rounded-lg bg-green-700 px-6 py-3 font-Monda font-bold text-white shadow-sm transition hover:bg-green-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-green-700 dark:hover:bg-green-800 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-900 sm:w-auto'
           >
             {isSubmitting ? t('contact.sending', 'Sending…') : t('contact.send', 'Send message')}
             <BiPaperPlane aria-hidden='true' className='ml-2 text-lg' />
