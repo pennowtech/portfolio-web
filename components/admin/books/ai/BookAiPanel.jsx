@@ -1264,7 +1264,7 @@ export const BookAiPanel = ({
             />
             <textarea
               ref={textareaRef}
-              rows={1}
+              rows={3}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -1274,7 +1274,7 @@ export const BookAiPanel = ({
               aria-label='Message the assistant'
               placeholder={busy ? 'Working…' : inputPlaceholder}
               disabled={busy}
-              className='max-h-28 flex-1 resize-none rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-2 text-base sm:text-[13px] text-[#302821] placeholder:text-[#635648]/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] disabled:opacity-60 dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75'
+              className='max-h-40 flex-1 resize-none rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-2 text-base sm:text-[13px] text-[#302821] placeholder:text-[#635648]/75 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] disabled:opacity-60 dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75'
             />
             {busy ? (
               <button
