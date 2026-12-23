@@ -27,7 +27,7 @@ const TypesetCover = ({ post, size = 'card', overlay = false }) => {
         </>
       )}
       <span
-        className={`absolute inset-x-0 top-0 flex items-start justify-between gap-3 font-Monda font-semibold ${
+        className={`typeset-meta absolute inset-x-0 top-0 flex items-start justify-between gap-3 font-Monda font-semibold ${
           large ? 'p-5 text-sm md:p-7' : 'p-4 text-xs md:p-5'
         }`}
       >

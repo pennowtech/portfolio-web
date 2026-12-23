@@ -1,14 +1,8 @@
-import fs from 'fs';
 import path from 'path';
+import fs from 'fs';
 import { requireIssueboardAdminApi } from '@utils/issueboard/api';
-
-const MIME_TYPES = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif'
-};
+import { readStoredCover } from '@utils/books/coverStorage';
+import { COVER_IMMUTABLE_CACHE_CONTROL, isImmutableCoverFilename } from '@utils/books/coverUrls';
 
 export default async function handler(req, res) {
   const actor = await requireIssueboardAdminApi(req, res);
@@ -22,37 +16,45 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Filename is required' });
   }
 
-  // Prevent directory traversal
   const sanitizedFilename = path.basename(filename);
+  const etag = `"${sanitizedFilename}"`;
 
-  // Primary location: tools/book-metadata/output/covers
-  const primaryPath = path.join(process.cwd(), 'tools/book-metadata/output/covers', sanitizedFilename);
-  // Secondary fallback location: public/covers/books
-  const fallbackPath = path.join(process.cwd(), 'public/covers/books', sanitizedFilename);
-
-  let filePath = primaryPath;
-  if (!fs.existsSync(filePath)) {
-    if (fs.existsSync(fallbackPath)) {
-      filePath = fallbackPath;
-    } else {
-      return res.status(404).json({ error: 'Cover image not found' });
-    }
+  // Short-circuit BEFORE reading from R2 or disk when the browser already has
+  // this immutable/matching ETag cached.
+  if (req.headers['if-none-match'] === etag && isImmutableCoverFilename(sanitizedFilename)) {
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', COVER_IMMUTABLE_CACHE_CONTROL);
+    return res.status(304).end();
   }
 
   try {
-    const ext = path.extname(sanitizedFilename).toLowerCase();
-    const contentType = MIME_TYPES[ext];
-    if (!contentType) return res.status(415).json({ error: 'Unsupported cover image format' });
+    const cover = await readStoredCover(sanitizedFilename);
+    if (!cover) {
+      return res.status(404).json({ error: 'Cover image not found' });
+    }
+    if (cover.unsupported) {
+      return res.status(415).json({ error: 'Unsupported cover image format' });
+    }
 
-    const stat = fs.statSync(filePath);
+    if (req.headers['if-none-match'] === cover.etag) {
+      res.setHeader('ETag', cover.etag);
+      res.setHeader('Cache-Control', COVER_IMMUTABLE_CACHE_CONTROL);
+      return res.status(304).end();
+    }
+
     res.writeHead(200, {
-      'Content-Type': contentType,
-      'Content-Length': stat.size,
-      'Cache-Control': 'private, max-age=86400',
+      'Content-Type': cover.contentType,
+      'Content-Length': cover.contentLength,
+      'Cache-Control': COVER_IMMUTABLE_CACHE_CONTROL,
+      ETag: cover.etag,
       'X-Content-Type-Options': 'nosniff'
     });
 
-    const readStream = fs.createReadStream(filePath);
+    if (cover.source === 'r2') {
+      return res.end(cover.buffer);
+    }
+
+    const readStream = fs.createReadStream(cover.filePath);
     readStream.pipe(res);
   } catch (err) {
     console.error('Error serving book cover:', err);

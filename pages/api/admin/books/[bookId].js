@@ -2,6 +2,12 @@ import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { findBook, patchBook, removeBook } from '@utils/books/bookRepository';
 import { deleteR2Object, isR2Configured } from '@utils/books/cloudR2';
+import {
+  decodeImageDataUri,
+  isSafeRemoteCoverUrl,
+  mirrorRemoteCover,
+  storeCoverBuffer
+} from '@utils/books/coverStorage';
 
 const updateSchema = z
   .object({
@@ -52,7 +58,23 @@ export default async function handler(req, res) {
     const parsed = updateSchema.safeParse(req.body);
     if (!parsed.success)
       return res.status(400).json({ ok: false, error: { message: 'Please check the book details.' } });
-    const book = await patchBook(id, parsed.data);
+    const updates = { ...parsed.data };
+    if (updates.coverLocalPath === undefined) {
+      if (typeof updates.coverUrl === 'string' && isSafeRemoteCoverUrl(updates.coverUrl)) {
+        const existing = await findBook(id);
+        if (existing && updates.coverUrl.trim() !== String(existing.coverUrl || '').trim()) {
+          const mirrored = await mirrorRemoteCover(updates.coverUrl);
+          if (mirrored) updates.coverLocalPath = mirrored.filename;
+        }
+      } else if (typeof updates.coverImage === 'string' && updates.coverImage.trim().startsWith('data:image/')) {
+        const inlineBytes = decodeImageDataUri(updates.coverImage);
+        if (inlineBytes) {
+          const stored = await storeCoverBuffer(inlineBytes).catch(() => null);
+          if (stored) updates.coverLocalPath = stored.filename;
+        }
+      }
+    }
+    const book = await patchBook(id, updates);
     return book
       ? res.status(200).json({ ok: true, book })
       : res.status(404).json({ ok: false, error: { message: 'Book not found.' } });

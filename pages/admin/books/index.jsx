@@ -55,13 +55,13 @@ import QuickAddModal from '@components/admin/QuickAddModal';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
 import CoverGenerator from '@components/admin/books/CoverGenerator';
+import { resolveCoverSources } from '@utils/books/coverUrls';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
 
 const statusShelves = [
-  { id: 'reading', label: 'Reading' },
   { id: 'available', label: 'Readable' },
   { id: 'completed', label: 'Finished' },
   // Wishlist is a reading status, not a collection: it filters books by status, across every collection.
@@ -908,13 +908,8 @@ const TABLE_COLUMNS = [
 
 const shelfLabelOf = (id, collections = BOOK_SHELVES) => collections.find((s) => s.id === id)?.label || id || '—';
 
-/** Cover sources in order of preference: the online URL, then the saved local file, then an inline image. */
-const coverSourcesOf = (book) =>
-  [
-    book?.coverUrl || null,
-    book?.coverLocalPath ? `/api/admin/books/covers/${encodeURIComponent(book.coverLocalPath)}` : null,
-    book?.coverImage || null
-  ].filter(Boolean);
+/** Cover sources in order of preference: stored immutable cover, remote URL fallback, then inline image. */
+const coverSourcesOf = resolveCoverSources;
 
 // Opens the book's file in the reader (new tab). Uses local file when reachable, or cloud R2 copy.
 // A Study Book has no uploaded file at all -- its chapters are plain
@@ -979,6 +974,8 @@ const BooksPage = ({ adminEmail }) => {
   const [detailPageInput, setDetailPageInput] = useState('');
   const [similarPage, setSimilarPage] = useState(0);
   const [confirmDeleteBook, setConfirmDeleteBook] = useState(null);
+  const [readingConflict, setReadingConflict] = useState(null);
+  const [resolvingReadingConflict, setResolvingReadingConflict] = useState(false);
   const [deletingBook, setDeletingBook] = useState(false);
   const [headerMenuOpen, setHeaderMenuOpen] = useState(false);
   const [shelfMenuOpen, setShelfMenuOpen] = useState(false);
@@ -1247,7 +1244,7 @@ const BooksPage = ({ adminEmail }) => {
   }, [router.isReady, mobile]);
 
   // Keyboard shortcuts: "/" search (Ctrl+K scoped to books), "n" new book, 1/2/3 switch view. Ignored while typing or in a dialog.
-  const anyDialogOpen = Boolean(activeDetailBook || addModalOpen || confirmDeleteBook);
+  const anyDialogOpen = Boolean(activeDetailBook || addModalOpen || confirmDeleteBook || readingConflict);
   useEffect(() => {
     const onKey = (e) => {
       if (e.metaKey || e.ctrlKey || e.altKey || anyDialogOpen || document.querySelector('dialog[open]')) return;
@@ -1286,6 +1283,15 @@ const BooksPage = ({ adminEmail }) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmDeleteBook, activeDetailBook, deletingBook]);
+
+  useEffect(() => {
+    if (!readingConflict) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !resolvingReadingConflict) setReadingConflict(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [readingConflict, resolvingReadingConflict]);
 
   const refreshBooks = async () => {
     setBooksLoading(true);
@@ -1371,8 +1377,8 @@ const BooksPage = ({ adminEmail }) => {
   // (not a per-year "challenge", which the data can't support).
   const completedCount = books.filter((b) => b.status === 'completed').length;
   const goalPercentage = readingGoal > 0 ? Math.min(100, Math.round((completedCount / readingGoal) * 100)) : 0;
-  const readingNow = books.find((book) => book.status === 'reading');
-  const nextBook = readingNow || books.find((book) => book.status === 'queued');
+  const readingNow = books.find((book) => book.status === 'reading' && Boolean(book.cloudKey));
+  const nextBook = readingNow || books.find((book) => book.status === 'queued' && Boolean(book.cloudKey));
 
   // The page failed to load at all (as opposed to a failed action on a loaded library).
   const loadFailed = Boolean(booksError) && books.length === 0;
@@ -1456,10 +1462,23 @@ const BooksPage = ({ adminEmail }) => {
   };
 
   // One click changes a status, so every change gets a short-lived "Undo".
-  const handleUpdateBookStatus = async (bookId, newStatus, { isUndo = false } = {}) => {
+  // Only one book may be in "reading" at a time: switching opens a clear
+  // confirmation popup asking what to do with the current book.
+  const handleUpdateBookStatus = async (bookId, newStatus, { isUndo = false, skipConflictCheck = false } = {}) => {
     const before = books.find((book) => book.id === bookId);
     // Undo runs from an earlier render where `books` still shows the old status, so it skips this check.
     if (!before || (!isUndo && before.status === newStatus)) return;
+    if (newStatus === 'reading' && !isUndo && !skipConflictCheck) {
+      const currentReading = books.find((book) => book.id !== bookId && book.status === 'reading');
+      if (currentReading) {
+        setReadingConflict({
+          targetBook: before,
+          currentBook: currentReading,
+          nextStatusForCurrent: 'queued'
+        });
+        return;
+      }
+    }
     try {
       const updated = await updatePersistedBook(bookId, { status: newStatus });
       setBooks((current) => current.map((book) => (book.id === bookId ? updated : book)));
@@ -1474,6 +1493,33 @@ const BooksPage = ({ adminEmail }) => {
       );
     } catch (error) {
       showToast({ message: `Couldn't change the status of “${before.title}”. Try again.` });
+    }
+  };
+
+  const resolveReadingConflict = async (previousBookNewStatus) => {
+    if (!readingConflict || resolvingReadingConflict) return;
+    const { targetBook, currentBook } = readingConflict;
+    setResolvingReadingConflict(true);
+    try {
+      const [updatedPrevious, updatedTarget] = await Promise.all([
+        updatePersistedBook(currentBook.id, { status: previousBookNewStatus }),
+        updatePersistedBook(targetBook.id, { status: 'reading' })
+      ]);
+      setBooks((current) =>
+        current.map((book) =>
+          book.id === updatedPrevious.id ? updatedPrevious : book.id === updatedTarget.id ? updatedTarget : book
+        )
+      );
+      if (viewingBook.current === updatedTarget.id) setActiveDetailBook(updatedTarget);
+      else if (viewingBook.current === updatedPrevious.id) setActiveDetailBook(updatedPrevious);
+      setReadingConflict(null);
+      showToast({
+        message: `“${currentBook.title}” moved to ${STATUS_LABELS[previousBookNewStatus] || previousBookNewStatus}. Now reading “${targetBook.title}”.`
+      });
+    } catch {
+      showToast({ message: 'Could not switch reading books. Please try again.' });
+    } finally {
+      setResolvingReadingConflict(false);
     }
   };
 
@@ -1724,6 +1770,14 @@ const BooksPage = ({ adminEmail }) => {
 
   const handleBulkStatus = async (status) => {
     const ids = [...selectedIds];
+    if (status === 'reading' && ids.length > 1) {
+      showToast({ message: 'Only one book can be set to Reading at a time. Queue the others instead.' });
+      return;
+    }
+    if (status === 'reading' && ids.length === 1) {
+      await handleUpdateBookStatus(ids[0], 'reading');
+      return;
+    }
     const before = books.filter((b) => ids.includes(b.id)).map((b) => ({ id: b.id, status: b.status }));
     try {
       const updated = await Promise.all(ids.map((id) => updatePersistedBook(id, { status })));
@@ -2360,6 +2414,63 @@ const BooksPage = ({ adminEmail }) => {
                 </div>
 
                 {stats}
+
+                {nextBook && !term && activeShelf === 'all' && status === 'all' && (
+                  <section
+                    aria-label={readingNow ? 'Currently reading' : 'Up next'}
+                    className='flex items-center gap-5 rounded-2xl bg-[#145b43] p-5 text-[#fff6e3] shadow-sm dark:border dark:border-[#88dbb6]/20 dark:bg-[#104634]'
+                  >
+                    <button
+                      type='button'
+                      onClick={() => openBookDetail(nextBook)}
+                      aria-label={`View details for ${nextBook.title}`}
+                      className='w-20 shrink-0 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30]'
+                    >
+                      {renderCardCover(nextBook, 'h-28')}
+                    </button>
+                    <div className='min-w-0 flex-1'>
+                      <p className='text-[11px] font-semibold uppercase tracking-[0.1em] text-[#fff6e3]/80'>
+                        {readingNow ? 'Currently reading' : 'Up next'} · eBook
+                      </p>
+                      <h2
+                        className='mt-0.5 line-clamp-1 text-xl font-normal leading-snug text-[#fff6e3]'
+                        style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
+                      >
+                        {nextBook.title}
+                      </h2>
+                      <p className='truncate text-sm text-[#fff6e3]/80'>{nextBook.author || nextBook.genre || ''}</p>
+                      {progressOf(nextBook) > 0 && (
+                        <div className='mt-2.5 flex max-w-md items-center gap-2.5'>
+                          <div className='h-1.5 flex-1 overflow-hidden rounded-full bg-[#fff6e3]/20'>
+                            <div
+                              className='h-full rounded-full bg-[#88dbb6]'
+                              style={{ width: `${progressOf(nextBook)}%` }}
+                            />
+                          </div>
+                          <span className='font-mono text-xs tabular-nums text-[#fff6e3]/90'>
+                            {progressOf(nextBook)}%
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    <div className='flex shrink-0 items-center gap-2'>
+                      <button
+                        type='button'
+                        onClick={() => openBookDetail(nextBook)}
+                        className='inline-flex min-h-11 items-center rounded-xl border border-[#fff6e3]/25 bg-black/15 px-4 text-xs font-semibold text-[#fff6e3] transition hover:bg-black/25 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30]'
+                      >
+                        Details
+                      </button>
+                      <ReadLink
+                        book={nextBook}
+                        className='inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#fcf8ef] px-4 text-xs font-bold text-[#302821] transition hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30]'
+                      >
+                        <span>{readingNow ? 'Continue reading' : 'Read book'}</span>
+                        <FiArrowRight className='size-3.5' aria-hidden='true' />
+                      </ReadLink>
+                    </div>
+                  </section>
+                )}
               </div>
 
               {/* Toolbar: Inline Search, Shelf Filters, View Mode Toggle */}
@@ -3835,6 +3946,94 @@ const BooksPage = ({ adminEmail }) => {
                       );
                     })()}
                   </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SINGLE ACTIVE READING CONFIRMATION DIALOG */}
+          {readingConflict && (
+            <div
+              role='dialog'
+              aria-modal='true'
+              aria-labelledby='reading-conflict-dialog-title'
+              className='fixed inset-0 z-[70] flex items-center justify-center bg-[#191a18]/65 p-4 backdrop-blur-sm'
+              onClick={() => !resolvingReadingConflict && setReadingConflict(null)}
+            >
+              <div
+                className='w-full max-w-md space-y-4 rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] p-6 shadow-2xl dark:border-[#463f37] dark:bg-[#21221f]'
+                onClick={(e) => e.stopPropagation()}
+              >
+                <h3
+                  id='reading-conflict-dialog-title'
+                  className='text-base font-bold text-[#302821] dark:text-[#faf3e6]'
+                >
+                  You&apos;re already reading another book
+                </h3>
+                <p className='text-sm leading-relaxed text-[#635648] dark:text-[#c9bbaa]'>
+                  Only one book is marked as <strong className='text-[#302821] dark:text-[#faf3e6]'>Reading</strong> at
+                  a time. You&apos;re currently reading{' '}
+                  <strong className='text-[#302821] dark:text-[#faf3e6]'>
+                    &ldquo;{readingConflict.currentBook.title}&rdquo;
+                  </strong>
+                  . What should happen to it if you start{' '}
+                  <strong className='text-[#302821] dark:text-[#faf3e6]'>
+                    &ldquo;{readingConflict.targetBook.title}&rdquo;
+                  </strong>
+                  ?
+                </p>
+
+                <div className='space-y-3 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-3.5 dark:border-[#463f37] dark:bg-[#191a18]/60'>
+                  <label
+                    htmlFor='reading-conflict-next-status'
+                    className='block text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'
+                  >
+                    Or move &ldquo;{readingConflict.currentBook.title}&rdquo; to another status:
+                  </label>
+                  <div className='flex items-center gap-2'>
+                    <select
+                      id='reading-conflict-next-status'
+                      value={readingConflict.nextStatusForCurrent}
+                      disabled={resolvingReadingConflict}
+                      onChange={(e) =>
+                        setReadingConflict((prev) => (prev ? { ...prev, nextStatusForCurrent: e.target.value } : null))
+                      }
+                      className='min-h-10 flex-1 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                    >
+                      <option value='queued'>Queued (Up next)</option>
+                      <option value='shelved'>On shelf</option>
+                      <option value='wishlist'>Wishlist</option>
+                      <option value='reference'>Reference</option>
+                    </select>
+                    <button
+                      type='button'
+                      disabled={resolvingReadingConflict}
+                      onClick={() => resolveReadingConflict(readingConflict.nextStatusForCurrent)}
+                      className='min-h-10 shrink-0 rounded-xl border border-[#145b43]/40 bg-[#fcf8ef] px-3.5 text-xs font-bold text-[#145b43] transition hover:bg-[#145b43]/10 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6]/40 dark:bg-[#21221f] dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10'
+                    >
+                      Move &amp; switch
+                    </button>
+                  </div>
+                </div>
+
+                <div className='flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end'>
+                  <button
+                    type='button'
+                    disabled={resolvingReadingConflict}
+                    onClick={() => setReadingConflict(null)}
+                    className='min-h-10 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-4 text-xs font-semibold text-[#302821] hover:bg-[#dfd7c8]/60 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type='button'
+                    autoFocus
+                    disabled={resolvingReadingConflict}
+                    onClick={() => resolveReadingConflict('completed')}
+                    className='min-h-10 rounded-xl bg-[#145b43] px-4 text-xs font-bold text-white transition hover:bg-[#104a36] disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18] dark:hover:bg-[#a5e6c8]'
+                  >
+                    {resolvingReadingConflict ? 'Updating…' : 'Mark previous as Completed'}
+                  </button>
                 </div>
               </div>
             </div>

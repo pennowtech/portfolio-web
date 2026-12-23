@@ -52,9 +52,8 @@ const WebSiteTags = [
 
 const MenuItems = [
   { title: 'Home', path: 'home' },
-  { title: 'About', path: 'spotlight' },
-  { title: 'Life & Interests', path: 'life-interests' },
   { title: 'Projects', path: 'projects' },
+  { title: 'About', path: 'about-me' },
   { title: 'Articles', path: 'page' },
   { title: 'Contact', path: 'contact' }
 ];

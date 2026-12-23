@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { signOut } from 'next-auth/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import {
   FiActivity,
@@ -19,9 +19,18 @@ import {
   FiSettings,
   FiX
 } from 'react-icons/fi';
+import { LuSparkles } from 'react-icons/lu';
 import ThemeToggle from '@components/ThemeToggle';
 import SettingsModal from '@components/admin/SettingsModal';
 import AdminMobileNav from '@components/admin/AdminMobileNav';
+import { BookAiProvider } from '@components/admin/books/ai/BookAiContext';
+import BookAiPanel from '@components/admin/books/ai/BookAiPanel';
+import {
+  ISSUE_AI_CHANGED_EVENT,
+  openPanelForBook,
+  registerChatBridge,
+  useHasAttentionNeeded
+} from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import { workspaceHref } from '@utils/issueboardNavigation';
 
@@ -49,7 +58,7 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
   const secondaryActive = SECONDARY_NAV.some((item) => item.view === currentView);
 
   return (
-    <aside className='flex h-full w-full max-w-[17rem] shrink-0 flex-col overflow-y-auto bg-[#145b43] px-4 py-5 text-[#faf3e6]'>
+    <aside className='flex h-full w-full max-w-[17rem] shrink-0 flex-col overflow-y-auto bg-[#145b43] px-4 py-5 text-[#faf3e6] dark:bg-[#17291f]'>
       <div className='mb-4 border-b border-white/15 pb-3'>
         <Link
           href='/admin'
@@ -106,7 +115,7 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
         )}
       </div>
 
-      <p className='mb-2 mt-6 px-2 text-xs font-bold uppercase tracking-[.12em] text-[#faf3e6]/80'>Plan and deliver</p>
+      <p className='mb-2 mt-6 px-2 text-xs font-semibold text-[#faf3e6]/80'>Plan and deliver</p>
       <nav aria-label='Issueboard navigation' className='space-y-1'>
         {PRIMARY_NAV.map(({ view, label, icon: Icon }) => (
           <Link
@@ -127,7 +136,7 @@ const Sidebar = ({ adminEmail, currentView, currentProject, projects = [], onNav
 
         <details className='pt-3' open={secondaryActive || undefined}>
           <summary
-            className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-lg px-2 text-xs font-semibold uppercase tracking-[.14em] text-[#faf3e6]/75 hover:text-white ${FOCUS_RING}`}
+            className={`flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-lg px-2 text-xs font-semibold text-[#faf3e6]/80 hover:text-white ${FOCUS_RING}`}
           >
             <span>Workspace</span>
             <FiChevronDown aria-hidden='true' className='size-3.5' />
@@ -190,123 +199,197 @@ const IssueboardShell = ({
   titleAs: TitleTag = 'h1',
   subtitle,
   headerActions,
+  currentIssue = null,
+  onAiChanged = null,
   onCreate,
   createDisabled = false,
   children
 }) => {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
+  const aiContextRef = useRef({ projectKey: null, issueKey: null });
+  const attention = useHasAttentionNeeded('issues');
+
+  useEffect(() => {
+    aiContextRef.current = {
+      projectKey: currentProject?.key || null,
+      issueKey: currentIssue?.key || null
+    };
+  }, [currentProject?.key, currentIssue?.key]);
+
+  useEffect(
+    () =>
+      registerChatBridge('issues', {
+        endpoint: '/api/admin/issueboard-ai-chat',
+        clientTools: [],
+        getContext: () => ({
+          payload: {
+            projectKey: aiContextRef.current.projectKey,
+            issueKey: aiContextRef.current.issueKey
+          },
+          snapshot: null
+        })
+      }),
+    []
+  );
+
+  useEffect(() => {
+    if (!onAiChanged) return undefined;
+    const handler = (event) => onAiChanged(event?.detail);
+    window.addEventListener(ISSUE_AI_CHANGED_EVENT, handler);
+    return () => window.removeEventListener(ISSUE_AI_CHANGED_EVENT, handler);
+  }, [onAiChanged]);
+
+  const handleOpenAi = () => {
+    openPanelForBook({
+      scope: 'issues',
+      bookId: currentIssue?.key || currentProject?.key || null,
+      title: currentIssue?.key
+        ? `${currentIssue.key}: ${currentIssue.title || 'Issue'}`
+        : currentProject?.name || currentProject?.key || 'Issueboard'
+    });
+  };
 
   useEffect(() => setMenuOpen(false), [router.asPath]);
 
+  // The search hint shows the shortcut for this keyboard: ⌘K on Apple devices, Ctrl K elsewhere.
+  const [searchShortcut, setSearchShortcut] = useState('Ctrl K');
+  useEffect(() => {
+    if (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)) setSearchShortcut('⌘K');
+  }, []);
+
   return (
-    <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
-      <div className='fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block'>
-        <Sidebar
-          adminEmail={adminEmail}
-          currentView={currentView}
-          currentProject={currentProject}
-          projects={projects}
-        />
-      </div>
-      <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} className='fixed inset-0 z-50 lg:hidden'>
-        <div className='absolute inset-0 bg-[#191a18]/60' aria-hidden='true' />
-        <DialogPanel className='relative h-full w-[min(86vw,17rem)]'>
-          <DialogTitle className='sr-only'>Issueboard navigation</DialogTitle>
+    <BookAiProvider scope='issues' project={currentProject} issue={currentIssue}>
+      <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+        <div className='fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block'>
           <Sidebar
-            onNavigate={() => setMenuOpen(false)}
             adminEmail={adminEmail}
             currentView={currentView}
             currentProject={currentProject}
             projects={projects}
           />
-          <button
-            type='button'
-            aria-label='Close menu'
-            onClick={() => setMenuOpen(false)}
-            className={`absolute right-2 top-2 grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-white hover:bg-white/15 ${FOCUS_RING}`}
-          >
-            <FiX />
-          </button>
-        </DialogPanel>
-      </Dialog>
-
-      <div className='flex h-dvh min-w-0 flex-1 flex-col overflow-hidden lg:pl-[17rem]'>
-        <header className='z-30 flex min-h-16 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] bg-[#fcf8ef] px-4 py-2 dark:border-[#463f37] dark:bg-[#21221f] md:px-7'>
-          <button
-            type='button'
-            aria-label='Open issueboard views'
-            onClick={() => setMenuOpen(true)}
-            className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] lg:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
-          >
-            <FiMenu />
-          </button>
-          <div className='min-w-0 flex-1'>
-            <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>
-              Issueboard{currentProject ? ` / ${currentProject.name}` : ''}
-            </span>
-            <div className='flex items-center gap-2'>
-              {/* Pages whose content carries the real heading (e.g. an issue's title) render this as a label. */}
-              <TitleTag
-                className='truncate text-xl font-normal tracking-[-0.02em] text-[#302821] dark:text-[#faf3e6]'
-                style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
-              >
-                {title}
-              </TitleTag>
-              {subtitle && (
-                <span className='hidden items-center rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-2 py-0.5 text-xs font-medium text-[#635648] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] md:inline-flex'>
-                  {subtitle}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {headerActions && (
-            <div className='order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto'>
-              {headerActions}
-            </div>
-          )}
-
-          <button
-            type='button'
-            onClick={openAdminSearch}
-            aria-label='Search workspace'
-            className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] md:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
-          >
-            <FiSearch aria-hidden='true' />
-          </button>
-
-          {onCreate && (
+        </div>
+        <Dialog open={menuOpen} onClose={() => setMenuOpen(false)} className='fixed inset-0 z-50 lg:hidden'>
+          <div className='absolute inset-0 bg-[#191a18]/60' aria-hidden='true' />
+          <DialogPanel className='relative h-full w-[min(86vw,17rem)]'>
+            <DialogTitle className='sr-only'>Issueboard navigation</DialogTitle>
+            <Sidebar
+              onNavigate={() => setMenuOpen(false)}
+              adminEmail={adminEmail}
+              currentView={currentView}
+              currentProject={currentProject}
+              projects={projects}
+            />
             <button
               type='button'
-              onClick={onCreate}
-              disabled={createDisabled}
-              aria-label='Create issue'
-              title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#145b43] px-3.5 text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              aria-label='Close menu'
+              onClick={() => setMenuOpen(false)}
+              className={`absolute right-2 top-2 grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-white hover:bg-white/15 ${FOCUS_RING}`}
             >
-              <FiPlus aria-hidden='true' />
-              <span>
-                Create<span className='hidden sm:inline'> issue</span>
-              </span>
+              <FiX />
             </button>
-          )}
-        </header>
+          </DialogPanel>
+        </Dialog>
 
-        <main
-          id='issueboard-main'
-          className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
-            currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
-          }`}
-        >
-          {children}
-        </main>
-      </div>
+        <div className='flex h-dvh min-w-0 flex-1 flex-col overflow-hidden lg:pl-[17rem]'>
+          <header className='z-30 flex min-h-16 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] bg-[#fcf8ef] px-4 py-2 dark:border-[#463f37] dark:bg-[#21221f] md:px-7'>
+            <button
+              type='button'
+              aria-label='Open issueboard views'
+              onClick={() => setMenuOpen(true)}
+              className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] lg:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+            >
+              <FiMenu />
+            </button>
+            <div className='min-w-0 flex-1'>
+              <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>
+                Issueboard{currentProject ? ` / ${currentProject.name}` : ''}
+              </span>
+              <div className='flex items-center gap-2'>
+                {/* Pages whose content carries the real heading (e.g. an issue's title) render this as a label. */}
+                <TitleTag className='truncate text-xl font-semibold tracking-tight text-[#302821] dark:text-[#faf3e6]'>
+                  {title}
+                </TitleTag>
+                {subtitle && (
+                  <span className='hidden items-center rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-2 py-0.5 text-xs font-medium text-[#635648] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] md:inline-flex'>
+                    {subtitle}
+                  </span>
+                )}
+              </div>
+            </div>
 
-      <div className='md:hidden'>
-        <AdminMobileNav onOpenQuickAdd={onCreate ? () => onCreate() : undefined} onOpenSearch={openAdminSearch} />
+            {headerActions && (
+              <div className='order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto'>
+                {headerActions}
+              </div>
+            )}
+
+            <button
+              type='button'
+              onClick={openAdminSearch}
+              aria-label='Search workspace'
+              aria-keyshortcuts='Control+K Meta+K'
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-2 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-sm font-semibold text-[#302821] md:px-3 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+            >
+              <FiSearch aria-hidden='true' />
+              <span className='hidden md:inline'>Search</span>
+              <kbd
+                aria-hidden='true'
+                className='hidden rounded border border-[#dfd7c8] px-1.5 py-0.5 font-sans text-xs text-[#635648] md:inline dark:border-[#463f37] dark:text-[#c9bbaa]'
+              >
+                {searchShortcut}
+              </kbd>
+            </button>
+
+            <button
+              type='button'
+              onClick={handleOpenAi}
+              aria-label='Ask AI'
+              title='Ask AI — create/update tasks, checklists, and subtasks'
+              className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-sm font-semibold text-[#145b43] transition hover:border-[#145b43]/40 hover:bg-[#145b43]/10 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 ${FOCUS_RING}`}
+            >
+              <LuSparkles aria-hidden='true' className='size-4' />
+              <span className='hidden sm:inline'>Ask AI</span>
+              {attention && (
+                <span
+                  className={`absolute right-1.5 top-1.5 size-2 rounded-full ${attention === 'ask' ? 'bg-[#d38b30]' : 'bg-[#145b43] motion-safe:animate-pulse dark:bg-[#88dbb6]'}`}
+                />
+              )}
+            </button>
+
+            {onCreate && (
+              <button
+                type='button'
+                onClick={onCreate}
+                disabled={createDisabled}
+                aria-label='Create issue'
+                title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
+                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#145b43] px-3.5 text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+              >
+                <FiPlus aria-hidden='true' />
+                <span>
+                  Create<span className='hidden sm:inline'> issue</span>
+                </span>
+              </button>
+            )}
+          </header>
+
+          <main
+            id='issueboard-main'
+            className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
+              currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+            }`}
+          >
+            {children}
+          </main>
+        </div>
+
+        <div className='md:hidden'>
+          <AdminMobileNav onOpenQuickAdd={onCreate ? () => onCreate() : undefined} onOpenSearch={openAdminSearch} />
+        </div>
+        <BookAiPanel hideLauncher />
       </div>
-    </div>
+    </BookAiProvider>
   );
 };
 

@@ -19,10 +19,11 @@ import {
   FiSearch,
   FiSidebar,
   FiZap,
-  FiX
+  FiX,
+  FiArrowRight
 } from 'react-icons/fi';
 import { FaBug } from 'react-icons/fa';
-import IssueboardShell from './IssueboardShell';
+import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -121,7 +122,7 @@ const WorkStateBadge = ({ workState }) => {
   if (!label || label === 'Normal' || label === 'Active') return null;
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none ${
+      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-bold leading-none ${
         stateCapsulePresentation[label] || stateCapsulePresentation.Normal
       }`}
       title={`Work state: ${label}`}
@@ -149,7 +150,7 @@ const SeverityCapsule = ({ priority }) => {
   const style = severityCapsulePresentation[norm] || severityCapsulePresentation.Medium;
   return (
     <span
-      className={`inline-flex h-5 items-center justify-center rounded-full border px-2 text-[10px] font-bold leading-none shrink-0 ${style}`}
+      className={`inline-flex h-5 items-center justify-center rounded-full border px-2 text-xs font-bold leading-none shrink-0 ${style}`}
     >
       {label}
     </span>
@@ -213,7 +214,7 @@ const AssigneeDropdown = ({
             disabled={busy}
             type='button'
             aria-label={`Change assignee (currently ${currentAssignee || 'Unassigned'})`}
-            className={`inline-flex items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-[11px]' : 'px-1.5 py-1 text-xs'}`}
+            className={`inline-flex items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-xs' : 'px-1.5 py-1 text-xs'}`}
           >
             <span
               aria-hidden='true'
@@ -327,7 +328,7 @@ const toDisplayIssue = (issue) => ({
 
 const LabelPill = ({ label }) => (
   <span
-    className='inline-flex h-4 items-center rounded-full px-2 text-[10px] font-bold leading-none'
+    className='inline-flex h-5 items-center rounded-full px-2 text-xs font-bold leading-none'
     style={{ backgroundColor: label.backgroundColor, color: label.textColor }}
   >
     {label.name}
@@ -358,6 +359,7 @@ const TypeIcon = ({ type }) => {
   return (
     <span
       className={`inline-flex size-5 shrink-0 items-center justify-center ${presentation.className}`}
+      role='img'
       title={type}
       aria-label={type}
     >
@@ -367,7 +369,7 @@ const TypeIcon = ({ type }) => {
 };
 
 const IssueMeta = ({ issue, showPriority = true }) => (
-  <div className='mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400'>
+  <div className='mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400'>
     <span>{issue.key}</span>
     {showPriority && (
       <>
@@ -589,16 +591,12 @@ const Overview = ({ returnTo, data }) => {
       key: 'attention',
       label: 'Needs attention',
       items: openIssues.filter(
-        (issue) =>
-          blocked(issue) ||
-          overdue(issue) ||
-          dueSoon(issue) ||
-          inactive(issue) ||
-          ['highest', 'high'].includes(issue.priority)
+        (issue) => blocked(issue) || overdue(issue) || dueSoon(issue) || ['highest', 'high'].includes(issue.priority)
       )
     },
     { key: 'overdue', label: 'Overdue', items: openIssues.filter(overdue) },
     { key: 'due', label: 'Due in 3 days', items: openIssues.filter(dueSoon) },
+    { key: 'stale', label: 'Stale', items: openIssues.filter(inactive) },
     { key: 'unassigned', label: 'Unassigned', items: openIssues.filter((issue) => !issue.assignee) },
     { key: 'open', label: 'All open', items: openIssues }
   ];
@@ -627,19 +625,20 @@ const Overview = ({ returnTo, data }) => {
         </div>
         <Link
           href={workspaceHref('backlog', { project: project.key })}
-          className='rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-white dark:border-slate-700 dark:hover:bg-slate-800'
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-sm font-semibold transition hover:bg-white dark:border-[#463f37] dark:hover:bg-white/5 ${FOCUS_RING}`}
         >
-          Open backlog →
+          Open backlog
+          <FiArrowRight aria-hidden='true' className='size-4' />
         </Link>
       </div>
       <div className='grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)] items-start'>
         <section
-          className='min-w-0 rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900'
+          className='min-w-0 rounded-xl border border-slate-200 bg-white dark:border-[#463f37] dark:bg-[#21221f]'
           aria-label='Issue triage'
         >
           <nav
             aria-label='Triage filters'
-            className='flex flex-wrap gap-1 border-b border-slate-200 p-2 sm:p-3 dark:border-slate-800'
+            className='flex gap-0.5 overflow-x-auto border-b border-slate-200 p-2 sm:flex-wrap dark:border-[#463f37]'
           >
             {groups.map((group) => (
               <Link
@@ -648,22 +647,29 @@ const Overview = ({ returnTo, data }) => {
                 shallow
                 scroll={false}
                 aria-current={selected.key === group.key ? 'true' : undefined}
-                className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium sm:px-3 sm:text-sm ${selected.key === group.key ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium ${FOCUS_RING} ${
+                  selected.key === group.key
+                    ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+                    : group.items.length === 0
+                      ? 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5'
+                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'
+                }`}
               >
                 <span>{group.label}</span>
-                <span className='tabular-nums font-semibold'>{group.items.length}</span>
+                <span className={`tabular-nums ${group.items.length === 0 ? 'font-normal' : 'font-semibold'}`}>
+                  {group.items.length}
+                </span>
               </Link>
             ))}
           </nav>
-          <header className='flex items-center justify-between gap-3 px-4 py-3'>
-            <h3 className='font-semibold'>{selected.label}</h3>
-            <span className='text-xs text-slate-600 dark:text-slate-400'>
-              {rows.length} {rows.length === 1 ? 'issue' : 'issues'}
-            </span>
-          </header>
+          <p className='m-0 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400' aria-live='polite'>
+            {rows.length} {rows.length === 1 ? 'issue' : 'issues'}
+          </p>
           {rows.length === 0 && (
-            <p className='border-t border-slate-100 p-6 text-sm text-slate-600 dark:border-slate-800 dark:text-slate-400'>
-              No issues match this queue. Select another filter or create an issue.
+            <p className='border-t border-slate-100 p-6 text-sm text-slate-600 dark:border-[#463f37]/70 dark:text-slate-400'>
+              {selected.key === 'attention'
+                ? 'Nothing needs attention: no open issue is blocked, overdue, due within 3 days or high priority.'
+                : 'No issues match this queue. Select another filter or create an issue.'}
             </p>
           )}
           {rows.map((raw) => {
@@ -673,7 +679,7 @@ const Overview = ({ returnTo, data }) => {
                 key={issue.key}
                 issue={issue}
                 returnTo={returnTo}
-                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-100 px-4 py-3 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/60'
+                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-100 px-4 py-3 hover:bg-slate-50 dark:border-[#463f37]/70 dark:hover:bg-white/5'
               >
                 <div className='min-w-0'>
                   <div className='flex items-start gap-2'>
@@ -682,8 +688,10 @@ const Overview = ({ returnTo, data }) => {
                   </div>
                   <div className='mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400'>
                     <span>{issue.key}</span>
-                    <span>{issue.assignee || 'Unassigned'}</span>
-                    <SeverityCapsule priority={issue.priority} />
+                    {issue.assignee && <span>{issue.assignee}</span>}
+                    {['highest', 'high'].includes(String(issue.priority).toLowerCase()) && (
+                      <SeverityCapsule priority={issue.priority} />
+                    )}
                     {blocked(raw) && <span className='font-semibold text-rose-700 dark:text-rose-300'>Blocked</span>}
                     {inactive(raw) && (
                       <span>
@@ -697,7 +705,7 @@ const Overview = ({ returnTo, data }) => {
                     )}
                   </div>
                 </div>
-                <span className={`rounded px-2 py-1 text-xs font-medium ${badgeClass(issue.status)}`}>
+                <span className='whitespace-nowrap rounded-full border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-600 dark:border-[#463f37] dark:text-slate-300'>
                   {issue.status}
                 </span>
               </IssueLink>
@@ -705,7 +713,7 @@ const Overview = ({ returnTo, data }) => {
           })}
         </section>
         <aside className='space-y-4'>
-          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900'>
+          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-[#463f37] dark:bg-[#21221f]'>
             <h3 className='font-semibold'>Active sprint</h3>
             {partialErrors.includes('sprints') ? (
               <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>Sprint information is unavailable.</p>
@@ -738,9 +746,10 @@ const Overview = ({ returnTo, data }) => {
                 </div>
                 <Link
                   href={workspaceHref('board', { project: project.key, sprintId: activeSprint.id })}
-                  className='button mt-4 inline-flex text-sm'
+                  className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-sm font-semibold transition hover:bg-white dark:border-[#463f37] dark:hover:bg-white/5 ${FOCUS_RING}`}
                 >
                   Open sprint board
+                  <FiArrowRight aria-hidden='true' className='size-4' />
                 </Link>
               </>
             ) : (
@@ -750,18 +759,13 @@ const Overview = ({ returnTo, data }) => {
                 </p>
                 <Link
                   href={workspaceHref('backlog', { project: project.key })}
-                  className='mt-4 inline-flex text-sm font-semibold text-emerald-700 dark:text-emerald-300'
+                  className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-emerald-700 dark:text-emerald-300 ${FOCUS_RING}`}
                 >
-                  Plan a sprint →
+                  Plan a sprint
+                  <FiArrowRight aria-hidden='true' className='size-4' />
                 </Link>
               </>
             )}
-          </section>
-          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900'>
-            <h3 className='font-semibold'>Keyboard shortcuts</h3>
-            <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>
-              Use Ctrl / ⌘ K to search and navigate across the admin workspace.
-            </p>
           </section>
         </aside>
       </div>
@@ -920,7 +924,7 @@ const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => (
       <IssueMeta issue={issue} showPriority />
     </IssueLink>
     <span
-      className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-[10px] font-bold ${badgeClass(issue.status)}`}
+      className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-bold ${badgeClass(issue.status)}`}
     >
       {issue.status}
     </span>
@@ -928,7 +932,7 @@ const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => (
       value={issue.sprintId || ''}
       onChange={(event) => onMoveSprint(event.target.value || null)}
       aria-label={`Move ${issue.key} to a different sprint`}
-      className='rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-7 py-1 text-[11px] font-medium min-w-[6.5rem] dark:border-slate-800 dark:bg-slate-900'
+      className='rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-7 py-1 text-xs font-medium min-w-[6.5rem] dark:border-slate-800 dark:bg-slate-900'
     >
       <option value=''>Backlog</option>
       {sprintOptions.map((sprint) => (
@@ -5212,6 +5216,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
       currentView={view}
       currentProject={data.project}
       projects={data.projects}
+      onAiChanged={() => data.reload?.()}
       title={pageTitle}
       subtitle={pageSubtitle}
       headerActions={headerActions}

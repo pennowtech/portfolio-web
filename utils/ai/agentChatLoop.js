@@ -94,6 +94,7 @@ export const runAgentChat = async ({
   req,
   res,
   tools,
+  toolContext = {},
   buildSystemPrompt,
   request: {
     messages: clientMessages,
@@ -133,7 +134,7 @@ export const runAgentChat = async ({
     if (!spec) return { error: `Unknown tool "${call.name}".` };
     if (spec.clientSide) return { error: `"${call.name}" can only be applied in the browser.` };
     try {
-      const result = await spec.execute(call.args || {});
+      const result = await spec.execute(call.args || {}, toolContext);
       if (spec.mutating && result && !result.error) {
         changesApplied.push({
           id: call.id,

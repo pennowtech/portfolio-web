@@ -127,7 +127,7 @@ export const createPresignedR2Url = ({ method = 'GET', key, expiresIn = 120, con
   return `https://${host}${canonicalUri}?${queryParams}&X-Amz-Signature=${signature}`;
 };
 
-const signedR2Request = async ({ method, key, extraHeaders = {}, query = {} }) => {
+const signedR2Request = async ({ method, key, extraHeaders = {}, query = {}, body = undefined }) => {
   const { accountId, accessKeyId, secretAccessKey, bucket } = getR2Config();
   if (!accountId || !accessKeyId || !secretAccessKey || !bucket) {
     throw new Error('Cloudflare R2 is not configured.');
@@ -142,7 +142,7 @@ const signedR2Request = async ({ method, key, extraHeaders = {}, query = {} }) =
     .map(([k, v]) => `${k}=${v}`)
     .join('&');
   const { amzDate, dateStamp } = formatAmzDates();
-  const payloadHash = sha256Hex('');
+  const payloadHash = body ? sha256Hex(body) : sha256Hex('');
   const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
 
   const allHeaders = {
@@ -168,13 +168,46 @@ const signedR2Request = async ({ method, key, extraHeaders = {}, query = {} }) =
 
   const res = await fetch(`https://${host}${canonicalUri}${canonicalQuery ? `?${canonicalQuery}` : ''}`, {
     method,
-    headers: fetchHeaders
+    headers: fetchHeaders,
+    ...(body !== undefined ? { body } : {})
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`R2 ${method} failed (${res.status}): ${body.slice(0, 200)}`);
+    const resBody = await res.text().catch(() => '');
+    throw new Error(`R2 ${method} failed (${res.status}): ${resBody.slice(0, 200)}`);
   }
   return res;
+};
+
+/** Upload raw bytes to Cloudflare R2 under the given key. */
+export const putR2Object = async ({ key, body, contentType = 'application/octet-stream', cacheControl = '' } = {}) => {
+  if (typeof key !== 'string' || !key.trim()) throw new Error('putR2Object needs an object key.');
+  const buffer = Buffer.isBuffer(body) ? body : Buffer.from(body || []);
+  const extraHeaders = {
+    'content-type': contentType,
+    'content-length': String(buffer.length)
+  };
+  if (cacheControl) extraHeaders['cache-control'] = cacheControl;
+  await signedR2Request({ method: 'PUT', key, extraHeaders, body: buffer });
+  return { key, size: buffer.length };
+};
+
+/** Fetch raw bytes + metadata for an object in Cloudflare R2, or null on 404. */
+export const getR2Object = async (key) => {
+  if (typeof key !== 'string' || !key.trim()) throw new Error('getR2Object needs an object key.');
+  try {
+    const res = await signedR2Request({ method: 'GET', key });
+    const arrayBuffer = await res.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+    return {
+      buffer,
+      contentType: res.headers.get('content-type') || 'application/octet-stream',
+      contentLength: buffer.length,
+      etag: res.headers.get('etag') || ''
+    };
+  } catch (error) {
+    if (/\(404\)/.test(error.message)) return null;
+    throw error;
+  }
 };
 
 export const renameR2Object = async ({ sourceKey, destKey }) => {

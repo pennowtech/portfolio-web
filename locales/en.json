@@ -33,11 +33,11 @@
   },
   "aboutSection": {
     "role": "Technical Architect",
-    "location": "Germany · Architecture, Systems & Software Engineering",
+    "location": "Germany · Architecture, systems and software engineering",
     "fact1Label": "Years building software",
     "fact2Label": "Technical fields",
     "fact3Label": "Core languages",
-    "headline": "Turning complex engineering challenges into clean, scalable software",
+    "headline": "I turn complex engineering problems into clean, scalable software",
     "subheadline": "I craft resilient system architectures and clean designs, keeping complex software intuitive, performant, and reliable.",
     "highlight1": "A decade of experience designing architecture across medical devices, autonomous vehicles, high-speed trading, and microservices.",
     "highlight2": "Hands-on architect who loves coding daily in C++, Rust, Python, and modern web frameworks.",
@@ -50,18 +50,16 @@
   },
   "introHighlight": {
     "subtitle": "My Journey & Philosophy",
-    "title": "Architecture & Engineering in Action",
-    "desc": "How over a decade across diverse industries shaped my approach to software architecture and system design.",
-    "block1Title": "Versatility from Diverse Domains",
-    "block1Text": "Designing for medical devices, high-frequency trading, and autonomous vehicles taught me how to spot patterns early and architect resilient solutions, no matter the domain.",
+    "title": "How I work",
+    "desc": "More than a decade in very different industries shaped how I design software and systems.",
+    "block1Title": "Lessons from very different domains",
+    "block1Text": "Working on medical devices, high-frequency trading and autonomous vehicles taught me to spot patterns early and design systems that hold up, whatever the domain.",
     "block2Title": "Code-First Architectural Mindset",
-    "block2Text": "I believe great architecture grows from real code. By staying active in C++, Rust, Python, and TypeScript, my designs remain fast, practical, and fun for developers to build on.",
+    "block2Text": "Good architecture comes out of real code, so I keep writing it in C++, Rust, Python and TypeScript. That keeps my designs fast and practical, and pleasant for the developers who build on them.",
     "block3Title": "Full-Spectrum System Design",
-    "block3Text": "From micro-level network protocols (TCP/IP, CAN) to cloud-native platforms with Docker, Kubernetes, and gRPC, I enjoy bringing structure to every layer of the stack.",
+    "block3Text": "I work at every layer, from network protocols like TCP/IP and CAN up to cloud platforms built on Docker, Kubernetes and gRPC, and I like giving each layer a clear structure.",
     "block4Title": "Delivery Over Pure Documentation",
-    "block4Text": "Architecture documents are helpful, but working software is what matters. I focus on turning complex technical requirements into reliable production code.",
-    "block5Title": "Collaborative & Solution-Minded",
-    "block5Text": "Good architecture is built through teamwork. I bring calm energy, active listening, and a pragmatic focus to turn tricky technical puzzles into smooth implementations.",
+    "block4Text": "Architecture documents help, but I judge my work by the software that ships. I turn complex technical requirements into reliable production code.",
     "toolkitTitle": "Technical Toolkit",
     "toolkitDesc": "Languages, frameworks, and architecture tools I work with daily.",
     "groups": {
@@ -76,53 +74,56 @@
   },
   "personalSide": {
     "title": "Life Beyond the Screen",
-    "desc": "Away from architecture diagrams, life is still about discovery: countries and cultures, long rides, open water, and books that make the world feel bigger.",
+    "desc": "Outside work I’m still exploring: new countries and cultures, long bike rides, open water, and books that make the world feel bigger.",
     "signature": "Reading feeds the curiosity. Writing gives it somewhere to go.",
     "readerTitle": "Always one more chapter",
     "readerBody": "Reading is how I slow down without standing still. A good book opens a different world, challenges an old assumption, and usually leaves behind a question worth carrying.",
-    "readerCaption": "Reading feeds my curiosity. I enjoy discovering new ideas, different perspectives, and stories that stay with me long after the last page.",
+    "readerCaption": "Reading keeps me curious. I like books with new ideas, other points of view, and stories that stay with me after I finish.",
     "readerAlt": "Sukhdeep enjoying a book",
     "traits": {
-      "explore": "Travels for the culture, not the checklist.",
+      "explore": "I travel for the culture.",
       "move": "Cycles far. Swims often. Comes back recharged.",
       "create": "Reads widely. Writes thoughtfully. Stays curious."
     },
     "stories": {
       "writing": {
         "label": "Writing",
-        "title": "I enjoy turning ideas into words",
-        "body": "I write about things I have learned, places I have seen, and ideas that stay with me. It is a simple way to share a little of how I see the world."
+        "title": "I like putting ideas into words",
+        "body": "I write about what I’ve learned, places I’ve been and ideas that stick with me. It’s a simple way to share how I see things."
       },
       "mysore": {
         "alt": "A cultural stop from Sukhdeep’s travels",
-        "caption": "Different cultures keep curiosity honest—and assumptions pleasantly unsettled."
+        "caption": "Other cultures keep me curious and make me question my assumptions."
       },
       "lisbon": {
         "alt": "An evening discovered while travelling",
-        "caption": "The best plans leave a little room for the road to surprise you."
+        "caption": "I leave room in my plans for the trip to surprise me."
       },
       "water": {
         "label": "Swimming",
-        "title": "Put me near water and I am happy",
-        "body": "Swimming is one of my favorite ways to stay active and switch off. Pool, lake, or sea—I am rarely difficult to convince when there is a chance to get in the water."
+        "title": "I’m happiest near water",
+        "body": "Swimming is one of my favorite ways to stay active and switch off. Pool, lake or sea, I rarely need convincing to get in."
       },
       "street": {
         "alt": "Sukhdeep exploring a new city on foot",
-        "caption": "New streets. New stories. A better way of seeing familiar problems."
+        "caption": "Walking new streets helps me see familiar problems differently."
       }
     }
   },
   "projects": {
+    "howItsBuilt": "How it’s built: four stages",
+    "viewToolkit": "See my full toolkit and 3 more blueprints",
+    "moreTechnologies": "more technologies",
     "subtitle": "Selected work",
     "title": "Projects built around real problems",
-    "desc": "Three products that bring together systems thinking, hands-on engineering, and architecture designed to hold up beyond the first release.",
+    "desc": "Three products that combine my systems thinking with hands-on engineering, built to hold up after the first release.",
     "featuredLabel": "Featured project",
     "exploreGithub": "Explore on GitHub",
     "privateDevelopment": "Private product development",
     "rustyCanStudio": {
       "title": "Rusty CAN Studio",
       "imageAlt": "Engineering workstation visualizing CAN bus traffic and embedded network signals",
-      "description": "A desktop engineering workbench that turns complex CAN and CAN-FD traffic into inspectable, decodable, and repeatable workflows—without requiring a custom tool for every test scenario.",
+      "description": "A desktop workbench for CAN and CAN-FD traffic. You can inspect and decode it, and repeat the same test without writing a custom tool for each scenario.",
       "label": "Flagship engineering tool",
       "highlights": [
         "Live and offline trace analysis",
@@ -133,33 +134,38 @@
     "lingora": {
       "title": "Lingora",
       "imageAlt": "Cross-platform language learning system with connected semantic concepts and review cards",
-      "description": "An AI-native, local-first language platform built around German morphology, contextual meaning clusters, validated generation, and FSRS-based review across mobile and desktop.",
+      "description": "A local-first, AI-native language app for mobile and desktop. It works from German morphology, groups words by meaning in context, validates what the AI generates, and schedules reviews with FSRS.",
       "label": "AI architecture"
     },
     "shelfie": {
       "title": "Shelfie",
       "imageAlt": "Offline-first digital library with reading, annotation, vocabulary, and synchronization tools",
-      "description": "A mature offline-first Android library and eBook reader with lending, annotations, vocabulary practice, privacy-aware AI assistance, and conflict-safe optional synchronization.",
+      "description": "A mature, offline-first Android library and eBook reader. It handles lending, annotations and vocabulary practice, has AI help that respects your privacy, and can optionally sync without conflicts.",
       "label": "Product engineering"
     }
+  },
+  "aboutStrip": {
+    "fullAbout": "Open the full About page",
+    "close": "Close",
+    "moreAboutMe": "More about me"
   },
   "homeArticles": {
     "subtitle": "Notes from the field",
     "title": "Articles",
-    "desc": "Practical writing on software architecture, engineering decisions, and lessons gathered while building real systems.",
+    "desc": "What I’ve learned about software architecture and engineering decisions from building real systems.",
     "viewAll": "View all articles"
   },
   "contact": {
     "subtitle": "Start a conversation",
     "title": "Contact Me",
-    "headline": "Have a system challenge worth discussing?",
-    "desc": "Share a little context about the product, platform, or engineering problem. A concise message is enough to get the conversation started.",
-    "fallbackText": "If the form is unavailable, reach out through",
+    "headline": "Got a system problem you want to talk through?",
+    "desc": "Tell me a bit about the product, platform or problem. A few lines is enough to start.",
+    "fallbackText": "If the form isn’t working, email me at",
     "firstname": "First name",
     "lastname": "Last name",
     "email": "Email address",
     "message": "Message",
-    "placeholder": "A short overview of the challenge, context, or opportunity…",
+    "placeholder": "What are you working on, and where could I help?",
     "helpMessage": "Please avoid including confidential information.",
     "send": "Send message",
     "sending": "Sending…",
@@ -180,7 +186,7 @@
   },
   "architectureSpotlight": {
     "subtitle": "Interactive Architecture Blueprint",
-    "title": "System Design & Architecture Spotlight",
+    "title": "Architecture blueprints",
     "desc": "Explore interactive blueprints showing how I structure distributed platforms, embedded systems, and low-latency pipelines.",
     "highlightsHeader": "Key Architectural Benefits",
     "lingora-ai-platform": {
@@ -221,7 +227,7 @@
     "blueprint4Highlights": [
       "Local-first offline availability with conflict-free background synchronization",
       "Optimized FSRS spaced-repetition memory scheduling engine",
-      "German morphology & semantic concept clustering for deep contextual acquisition"
+      "Groups German words by morphology and meaning so learners pick them up in context"
     ],
     "blueprint1Title": "Distributed Service Mesh & Microservices",
     "blueprint1Cat": "Distributed Systems",

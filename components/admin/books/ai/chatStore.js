@@ -15,6 +15,7 @@ const MAX_CHATS = 30;
 // loop runs server-side and the book pages' own `books`/`book` state has no
 // other way to learn their data just changed underneath them.
 export const BOOK_AI_CHANGED_EVENT = 'sbt:book-ai-changed';
+export const ISSUE_AI_CHANGED_EVENT = 'sbt:issue-ai-changed';
 
 const listeners = new Set();
 const controllers = new Map(); // chatId -> AbortController, in-flight only
@@ -39,7 +40,7 @@ export const registerChatBridge = (scope, bridge) => {
 };
 export const getChatBridge = (scope) => bridges.get(scope) || null;
 const scopeOf = (chat) => chat?.scope || 'books';
-const ENDPOINTS = { books: '/api/admin/books/ai-chat' };
+const ENDPOINTS = { books: '/api/admin/books/ai-chat', issues: '/api/admin/issueboard-ai-chat' };
 const endpointFor = (chat) => bridges.get(scopeOf(chat))?.endpoint || ENDPOINTS[scopeOf(chat)] || ENDPOINTS.books;
 
 const notify = () => listeners.forEach((fn) => fn());
@@ -227,6 +228,10 @@ const consumeStream = async (chatId, response) => {
             detail: { book: result.after || null, deletedId: result.after ? null : result.before?.id || null }
           })
         );
+      }
+      const isIssueChange = scopeOf(getChat(chatId)) === 'issues';
+      if (isIssueChange && event.applied && result && !result.error && ('before' in result || 'after' in result)) {
+        window.dispatchEvent(new CustomEvent(ISSUE_AI_CHANGED_EVENT, { detail: { name: event.name, result } }));
       }
       return;
     }

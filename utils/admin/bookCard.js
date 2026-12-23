@@ -1,3 +1,5 @@
+import { primaryCoverUrl } from '@utils/books/coverUrls';
+
 // The dashboard's compact book card, built from a full book record -- on the
 // server for the overview (utils/admin/overviewData.js), and in the browser
 // when the dashboard swaps in the ebook you opened last.
@@ -54,13 +56,9 @@ export const toBookCard = (book) => {
     shelf: SHELF_LABELS[book.shelf] || book.shelf || 'Library',
     status: book.status || 'shelved',
     formatLabel: isEbookRecord(book) ? 'eBook' : 'Paper',
-    // Same order as the Books pages: the online cover, then a saved local
-    // file, then an inline image (where AI-generated covers are kept).
-    coverUrl:
-      book.coverUrl ||
-      (book.coverLocalPath ? `/api/admin/books/covers/${encodeURIComponent(book.coverLocalPath)}` : '') ||
-      book.coverImage ||
-      '',
+    // Same order as the Books pages: stored immutable cover (?v=<updatedAt>),
+    // then remote URL fallback, then an inline image.
+    coverUrl: primaryCoverUrl(book),
     currentPage,
     totalPages,
     progress,

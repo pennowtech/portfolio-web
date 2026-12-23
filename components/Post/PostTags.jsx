@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 
 // excludeName drops a tag that only repeats the card's category.
-const PostTags = ({ tags, limitedTags = true, variant = 'default', excludeName = '' }) => {
+const PostTags = ({ tags, limitedTags = true, maxMobile = null, variant = 'default', excludeName = '' }) => {
   const visible = (tags ?? []).filter((tag) => tag?.name && tag.name.toLowerCase() !== excludeName.toLowerCase());
   if (visible.length === 0) {
     return '';
@@ -21,15 +21,15 @@ const PostTags = ({ tags, limitedTags = true, variant = 'default', excludeName =
           : 'my-2 flex flex-wrap gap-x-4 font-Comic text-sm font-semibold text-slate-500'
       }
     >
-      {newTags?.map((tag) => (
+      {newTags?.map((tag, index) => (
         <Link
           href={`/tag/${encodeURIComponent(tag.name)}`}
           key={tag.name}
-          className={
+          className={`${
             variant === 'card'
               ? cardStyles
               : 'my-1 overflow-hidden rounded-full bg-gray-200 px-2 py-1 text-center dark:bg-slate-500 dark:text-slate-300 md:px-2'
-          }
+          } ${maxMobile && index >= maxMobile ? 'hidden sm:inline-flex' : ''}`.trim()}
         >
           {variant === 'card' ? (
             <span className={chipStyles} title={tag.name}>

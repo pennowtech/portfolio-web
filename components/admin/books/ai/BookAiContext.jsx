@@ -21,7 +21,9 @@ const BookAiContext = createContext({
   onSaveMessage: null,
   getReadingPosition: null,
   scope: 'books',
-  article: null
+  article: null,
+  issue: null,
+  project: null
 });
 
 export const BookAiProvider = ({
@@ -31,11 +33,13 @@ export const BookAiProvider = ({
   getReadingPosition = null,
   scope = 'books',
   article = null,
+  issue = null,
+  project = null,
   children
 }) => {
   const value = useMemo(
-    () => ({ focusedBook, books, onSaveMessage, getReadingPosition, scope, article }),
-    [focusedBook, books, onSaveMessage, getReadingPosition, scope, article]
+    () => ({ focusedBook, books, onSaveMessage, getReadingPosition, scope, article, issue, project }),
+    [focusedBook, books, onSaveMessage, getReadingPosition, scope, article, issue, project]
   );
   return <BookAiContext.Provider value={value}>{children}</BookAiContext.Provider>;
 };

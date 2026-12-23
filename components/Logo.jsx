@@ -23,8 +23,8 @@ const Logo = ({ position = 'header' }) => {
           Singh<span className={isFooter ? 'text-green-400' : 'text-green-700 dark:text-green-400'}>BuildsTech</span>
         </span>
         <span
-          className={`mt-1 hidden whitespace-nowrap font-Monda text-[0.6875rem] font-semibold uppercase leading-none tracking-[0.08em] sm:block ${
-            isFooter ? 'text-slate-300' : 'text-slate-500 dark:text-slate-300'
+          className={`mt-1 hidden truncate whitespace-nowrap font-Monda text-xs font-semibold uppercase leading-none tracking-[0.06em] sm:block sm:tracking-[0.08em] ${
+            isFooter ? 'text-slate-300' : 'text-slate-600 dark:text-slate-300'
           }`}
         >
           Architecture grounded in engineering

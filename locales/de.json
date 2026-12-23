@@ -60,8 +60,6 @@
     "block3Text": "Von Netzwerkprotokollen auf Bit-Ebene (TCP/IP, CAN) bis hin zu Cloud-Plattformen mit Docker, Kubernetes und gRPC bringe ich Struktur in jede Schicht.",
     "block4Title": "Ergebnisse statt reiner Dokumentation",
     "block4Text": "Architekturkonzepte sind wertvoll, aber entscheidend ist die funktionierende Anwendung. Mein Fokus liegt auf der verlässlichen Umsetzung in Production.",
-    "block5Title": "Teamorientiert & lösungsorientiert",
-    "block5Text": "Starke Architektur entsteht gemeinsam. Ich bringe Ruhe, aktives Zuhören und pragmatische Energie ein, um komplexe Herausforderungen entspannt zu lösen.",
     "toolkitTitle": "Technisches Werkzeugset",
     "toolkitDesc": "Sprachen, Frameworks und Architektur-Tools, mit denen ich täglich arbeite.",
     "groups": {
@@ -114,6 +112,9 @@
     }
   },
   "projects": {
+    "howItsBuilt": "So ist es aufgebaut — Architektur in 4 Stufen",
+    "viewToolkit": "Komplettes Tech-Toolkit & 3 weitere Blueprints ansehen",
+    "moreTechnologies": "weitere Technologien",
     "subtitle": "Ausgewählte Arbeiten",
     "title": "Projekte rund um echte Herausforderungen",
     "desc": "Drei Produkte, die Systemdenken, praktische Entwicklerarbeit und zukunftssichere Architektur vereinen.",
@@ -143,6 +144,11 @@
       "description": "Eine ausgereifte Offline-First Android-Bibliothek und E-Book-Reader mit Ausleihe, Anmerkungen, Wortschatztraining, datenschutzfreundlicher KI-Unterstützung und konfliktsicherer Synchronisation.",
       "label": "Produkt-Engineering"
     }
+  },
+  "aboutStrip": {
+    "fullAbout": "Ganze Über-mich-Seite öffnen",
+    "close": "Schließen",
+    "moreAboutMe": "Mehr über mich"
   },
   "homeArticles": {
     "subtitle": "Erkenntnisse aus dem Feld",

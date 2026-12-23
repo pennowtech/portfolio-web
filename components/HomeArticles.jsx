@@ -12,15 +12,12 @@ import { useLanguage } from '../utils/LanguageContext';
  */
 export default function HomeArticles({ posts, showAsHorizontal = true }) {
   const { t } = useLanguage();
-  const homepagePosts = showAsHorizontal ? posts : posts.slice(0, 6);
+  const homepagePosts = showAsHorizontal ? posts : posts.slice(0, 3);
 
   return (
     <section aria-labelledby='articles-title' className='relative py-14 md:py-20'>
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
-        <header className='mx-auto mb-10 max-w-2xl text-center md:mb-12'>
-          <p className='mb-2 font-Monda text-sm font-semibold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-300'>
-            {t('homeArticles.subtitle', 'Notes from the field')}
-          </p>
+        <header className='mx-auto mb-4 max-w-2xl text-center lg:mb-12'>
           <h2 id='articles-title' className='mb-3 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'>
             {t('homeArticles.title', 'Articles')}
           </h2>
@@ -32,19 +29,12 @@ export default function HomeArticles({ posts, showAsHorizontal = true }) {
           </p>
         </header>
 
-        <div
-          className={showAsHorizontal ? 'grid gap-8' : 'grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 xl:gap-8'}
-        >
-          {homepagePosts.map((post, index) =>
+        <div className={showAsHorizontal ? 'grid gap-8' : 'grid grid-cols-1 lg:grid-cols-3 lg:gap-6 xl:gap-8'}>
+          {homepagePosts.map((post) =>
             showAsHorizontal ? (
               <HorizontalCard post={post} key={post.id} />
             ) : (
-              <VerticalCard
-                post={post}
-                showExcerpt
-                key={post.id}
-                className={index >= 4 ? 'hidden xl:flex' : index >= 3 ? 'hidden md:flex' : ''}
-              />
+              <VerticalCard post={post} showExcerpt compactOnMobile key={post.id} />
             )
           )}
         </div>
@@ -52,7 +42,7 @@ export default function HomeArticles({ posts, showAsHorizontal = true }) {
         <div className='mt-10 flex justify-center md:mt-12'>
           <Link
             href='/page'
-            className='flex min-h-11 items-center justify-center rounded-lg bg-green-700 px-6 py-3 font-Monda font-bold text-white shadow-sm transition hover:bg-green-600 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:bg-green-600 dark:hover:bg-green-500 dark:focus-visible:ring-offset-gray-600'
+            className='flex min-h-11 items-center justify-center rounded-lg border border-green-700 bg-transparent text-green-800 hover:bg-green-50 dark:border-green-500 dark:text-green-300 dark:hover:bg-green-950/40 px-6 py-3 font-Monda text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-900'
           >
             {t('homeArticles.viewAll', 'View all articles')}
           </Link>

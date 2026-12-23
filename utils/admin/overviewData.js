@@ -162,9 +162,8 @@ const loadBooksSummary = async () => {
   );
 
   const readingBook =
-    sortedByRecent.find((b) => b.status === 'reading' && canOpenInReader(b)) ||
-    sortedByRecent.find((b) => b.status === 'reading') ||
-    sortedByRecent[0] ||
+    sortedByRecent.find((b) => b.status === 'reading' && Boolean(b.cloudKey)) ||
+    sortedByRecent.find((b) => b.status === 'queued' && Boolean(b.cloudKey)) ||
     null;
 
   const upNextBooks = sortedByRecent

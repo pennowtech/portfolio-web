@@ -131,6 +131,18 @@ const SUGGESTED_PROMPTS = {
     'Add a class diagram of the main components',
     'Add a sequence diagram of the request flow',
     'Add a use case diagram for this system'
+  ],
+  issues: (projectName) => [
+    `Create a task in ${projectName || 'this project'} with sensible defaults and acceptance criteria`,
+    'List high-priority open issues',
+    'Create a bug ticket for a login redirect issue',
+    'Draft a story broken into subtasks'
+  ],
+  issue: (issueKey) => [
+    `Define checklist for ${issueKey}`,
+    `Break ${issueKey} down into subtasks`,
+    `Improve the description and priority of ${issueKey}`,
+    'Suggest edge cases and QA steps'
   ]
 };
 
@@ -152,7 +164,17 @@ const TOOL_LABELS = {
   delete_book: 'Removed a book',
   insert_blocks: 'Added to the article',
   replace_block: 'Rewrote',
-  delete_block: 'Deleted'
+  delete_block: 'Deleted',
+  list_projects: 'Checked projects',
+  list_project_statuses: 'Checked workflow statuses',
+  list_issues: 'Searched issues',
+  get_issue: 'Read issue details',
+  create_issue: 'Created an issue',
+  update_issue: 'Updated an issue',
+  create_checklist: 'Created a checklist',
+  add_checklist_items: 'Added checklist items',
+  create_subtasks: 'Created subtasks',
+  add_comment: 'Added a comment'
 };
 
 // The same article tools, as proposals awaiting approval.
@@ -597,14 +619,21 @@ export const BookAiPanel = ({
   inputPlaceholder = 'Ask, paste a link, or attach files…',
   ProviderMenu = ProviderSwitcher
 } = {}) => {
-  const { focusedBook: contextBook, getReadingPosition, scope = 'books', article } = useBookAiContext();
+  const { focusedBook: contextBook, getReadingPosition, scope = 'books', article, issue, project } = useBookAiContext();
   const isArticle = scope === 'article';
+  const isIssues = scope === 'issues';
   // In the article editor the chat's focus is the open article (its key
-  // takes the place of a book id), never a book.
-  const focusedBook = isArticle ? null : contextBook;
+  // takes the place of a book id), never a book. In Issueboard it is the open
+  // issue or project.
+  const focusedBook = isArticle || isIssues ? null : contextBook;
   const focus = isArticle
     ? { id: article?.key || null, title: article?.title?.trim() || 'Untitled article' }
-    : { id: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' };
+    : isIssues
+      ? {
+          id: issue?.key || project?.key || null,
+          title: issue?.key ? `${issue.key}: ${issue.title || 'Issue'}` : project?.name || project?.key || 'Issueboard'
+        }
+      : { id: focusedBook?.id || null, title: focusedBook?.title || 'Bookshelf chat' };
   const openFocus = () => openPanelForBook({ bookId: focus.id, scope, title: focus.title });
   const { isOpen, activeChatId } = usePanelState();
   const chats = useChats(scope);
@@ -926,7 +955,7 @@ export const BookAiPanel = ({
             {settingsOpen && (
               <div className='absolute right-0 top-9 z-10 w-64 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 text-xs shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'>
                 <p className='mb-2 font-bold text-[#302821] dark:text-[#faf3e6]'>
-                  When the assistant wants to change {isArticle ? 'the article' : 'a book'}
+                  When the assistant wants to change {isArticle ? 'the article' : isIssues ? 'your issues' : 'a book'}
                 </p>
                 {[
                   { id: 'ask-list', label: 'Review before applying' },
@@ -970,6 +999,15 @@ export const BookAiPanel = ({
           </div>
         )}
 
+        {isIssues && (
+          <div className='flex items-center gap-2 border-b border-[#dfd7c8] bg-[#f7f1e3]/70 px-3 py-2 text-xs dark:border-[#463f37] dark:bg-[#191a18]/70'>
+            <LuSparkles aria-hidden='true' className='size-3.5 shrink-0 text-[#145b43] dark:text-[#88dbb6]' />
+            <span className='truncate text-[#635648] dark:text-[#c9bbaa]'>
+              Grounded in <b className='text-[#302821] dark:text-[#faf3e6]'>{focus.title}</b>
+            </span>
+          </div>
+        )}
+
         {focusedBook && (
           <div className='flex items-center gap-2 border-b border-[#dfd7c8] bg-[#f7f1e3]/70 px-3 py-2 text-xs dark:border-[#463f37] dark:bg-[#191a18]/70'>
             <FiBookOpen aria-hidden='true' className='size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
@@ -989,16 +1027,24 @@ export const BookAiPanel = ({
               <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
                 {isArticle
                   ? 'Ask about this article, or ask me to write a section, rework a paragraph, or draw a class, sequence or use case diagram. You review each change before it goes in.'
-                  : focusedBook
-                    ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
-                    : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
+                  : isIssues
+                    ? issue?.key
+                      ? `Ask about ${issue.key}, or ask me to update its details, define a checklist, or break it into subtasks with sensible defaults.`
+                      : 'Describe a task, bug, or story and I will create it with smart defaults, checklists, and subtasks.'
+                    : focusedBook
+                      ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
+                      : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
               </p>
               <div className='mt-3 flex flex-wrap justify-center gap-1.5'>
                 {(isArticle
                   ? SUGGESTED_PROMPTS.article
-                  : focusedBook
-                    ? SUGGESTED_PROMPTS.book(focusedBook.title)
-                    : SUGGESTED_PROMPTS.library
+                  : isIssues
+                    ? issue?.key
+                      ? SUGGESTED_PROMPTS.issue(issue.key)
+                      : SUGGESTED_PROMPTS.issues(project?.name || project?.key)
+                    : focusedBook
+                      ? SUGGESTED_PROMPTS.book(focusedBook.title)
+                      : SUGGESTED_PROMPTS.library
                 ).map((s) => (
                   <button
                     key={s}

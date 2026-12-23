@@ -11,7 +11,7 @@ const PhotoStory = ({ story, priority = false }) => (
       alt={story.alt}
       fill
       priority={priority}
-      className={`object-cover transition duration-700 ease-out group-hover:scale-[1.025] ${story.position || ''}`}
+      className={`object-cover transition-transform duration-700 ease-out motion-safe:group-hover:scale-[1.025] ${story.position || ''}`}
       sizes={story.sizes || '(max-width: 767px) 100vw, (max-width: 1023px) 50vw, 34vw'}
     />
     <div
@@ -32,13 +32,6 @@ const TextStory = ({ story }) => (
         : 'bg-slate-900 text-white dark:bg-slate-800'
     } ${story.layout}`}
   >
-    <p
-      className={`mb-3 font-Monda text-xs font-semibold uppercase tracking-[0.14em] ${
-        story.tone === 'light' ? 'text-orange-700 dark:text-orange-300' : 'text-orange-300'
-      }`}
-    >
-      {story.label}
-    </p>
     <h3 className='mb-3 font-Neuton text-2xl font-semibold leading-tight md:text-3xl'>{story.title}</h3>
     <p
       className={`m-0 max-w-[32rem] text-base leading-7 ${
@@ -50,7 +43,9 @@ const TextStory = ({ story }) => (
   </article>
 );
 
-const PersonalSide = ({ classProps = '' }) => {
+// padding: the section's vertical padding; the home page's dialog passes a tighter one.
+// Heading: the dialog passes Dialog.Title so the heading also names the dialog.
+const PersonalSide = ({ classProps = '', padding = 'py-14 md:py-20', Heading = 'h2' }) => {
   const { t } = useLanguage();
 
   const stories = [
@@ -122,11 +117,8 @@ const PersonalSide = ({ classProps = '' }) => {
   ];
 
   return (
-    <section
-      aria-labelledby='personal-side-title'
-      className={`${classProps} relative overflow-hidden border-y border-stone-300/70 bg-stone-200/70 py-16 dark:border-slate-700 dark:bg-slate-900 md:py-24`}
-    >
-      <div className='mx-auto w-full max-w-[1120px] px-4 lg:px-8'>
+    <section aria-labelledby='personal-side-title' className={`${classProps} relative overflow-hidden ${padding}`}>
+      <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
         <header className='relative isolate mb-10 min-h-[24rem] overflow-hidden rounded-3xl sm:min-h-[22rem] md:mb-12 md:min-h-96'>
           <div className='absolute inset-0 overflow-hidden'>
             <Image
@@ -140,15 +132,13 @@ const PersonalSide = ({ classProps = '' }) => {
             <div aria-hidden='true' className='absolute inset-0 bg-slate-950/60' />
           </div>
           <div className='relative z-10 flex min-h-[24rem] flex-col items-center justify-center px-5 py-10 text-center sm:min-h-[22rem] sm:px-8 md:min-h-96'>
-            <p className='mb-2 font-Monda text-sm font-semibold uppercase tracking-[0.16em] text-orange-200'>
-              {t('personalSide.subtitle', 'Off the clock')}
-            </p>
-            <h2
+            <Heading
+              {...(Heading === 'h2' ? {} : { as: 'h2' })}
               id='personal-side-title'
               className='mb-4 font-Neuton text-3xl font-semibold leading-tight text-white sm:text-4xl md:text-5xl'
             >
               {t('personalSide.title', 'The same curiosity, pointed elsewhere')}
-            </h2>
+            </Heading>
             <p className='mx-auto mb-0 max-w-2xl text-slate-100 md:text-lg'>
               {t(
                 'personalSide.desc',
