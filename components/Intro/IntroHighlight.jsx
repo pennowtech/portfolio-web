@@ -39,8 +39,7 @@ const IntroHighlight = ({ classProps = '' }) => {
     `## ${t('introHighlight.block1Title', '10+ years across demanding domains')}\n\n${t('introHighlight.block1Text', 'Experience stretches across medical devices, high-frequency trading, autonomous driving, microservices, embedded systems, and network programming. It is an unusual mix, but that variety makes it easier to spot patterns, ask sharper questions, and adapt proven ideas to new problems.')}`,
     `## ${t('introHighlight.block2Title', 'Still hands-on')}\n\n${t('introHighlight.block2Text', 'Architecture has never meant stepping away from implementation. Strong working knowledge of C, modern C++, MATLAB, Rust, and Python keeps technical decisions realistic—especially for embedded, performance-sensitive, and systems-level software.')}`,
     `## ${t('introHighlight.block3Title', 'From the wire to the platform')}\n\n${t('introHighlight.block3Text', 'The technical range runs from TCP/IP, SOME/IP, DHCP, SNMP, IPv4/6, CAN, and proprietary protocols to FastAPI, Actix Web, gRPC, PostgreSQL, MongoDB, Redis, Docker, Kubernetes, Ansible, and Argo CD.')}`,
-    `## ${t('introHighlight.block4Title', 'More than design documents')}\n\n${t('introHighlight.block4Text', 'The work covers the full path from algorithm development and model-based software to vehicle dynamics, system testing, integration, and delivery. Experience with both Agile and V-model development helps bridge fast-moving teams and rigorously controlled engineering environments.')}`,
-    `## ${t('introHighlight.block5Title', 'Practical, positive, and solution-focused')}\n\n${t('introHighlight.block5Text', 'Complex challenges are approached with curiosity, resourcefulness, and a calm focus on finding a workable solution. The goal is not simply to propose an architecture, but to help teams turn it into software that is robust, understandable, and ready to evolve.')}`
+    `## ${t('introHighlight.block4Title', 'More than design documents')}\n\n${t('introHighlight.block4Text', 'The work covers the full path from algorithm development and model-based software to vehicle dynamics, system testing, integration, and delivery. Experience with both Agile and V-model development helps bridge fast-moving teams and rigorously controlled engineering environments.')}`
   ];
 
   return (
@@ -78,9 +77,8 @@ const IntroHighlight = ({ classProps = '' }) => {
           </div>
         </div>
 
-        <div className='grid gap-8 border-b border-slate-200 py-12 dark:border-slate-700 md:gap-10 lg:grid-cols-2 lg:py-16'>
-          <ContentBlock>{profileBlocks[3]}</ContentBlock>
-          <ContentBlock>{profileBlocks[4]}</ContentBlock>
+        <div className='border-b border-slate-200 py-12 dark:border-slate-700 lg:py-16'>
+          <ContentBlock className='max-w-3xl'>{profileBlocks[3]}</ContentBlock>
         </div>
       </div>
     </section>

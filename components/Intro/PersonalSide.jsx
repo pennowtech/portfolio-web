@@ -43,7 +43,9 @@ const TextStory = ({ story }) => (
   </article>
 );
 
-const PersonalSide = ({ classProps = '' }) => {
+// padding: the section's vertical padding; the home page's dialog passes a tighter one.
+// Heading: the dialog passes Dialog.Title so the heading also names the dialog.
+const PersonalSide = ({ classProps = '', padding = 'py-14 md:py-20', Heading = 'h2' }) => {
   const { t } = useLanguage();
 
   const stories = [
@@ -115,7 +117,7 @@ const PersonalSide = ({ classProps = '' }) => {
   ];
 
   return (
-    <section aria-labelledby='personal-side-title' className={`${classProps} relative overflow-hidden py-14 md:py-20`}>
+    <section aria-labelledby='personal-side-title' className={`${classProps} relative overflow-hidden ${padding}`}>
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
         <header className='relative isolate mb-10 min-h-[24rem] overflow-hidden rounded-3xl sm:min-h-[22rem] md:mb-12 md:min-h-96'>
           <div className='absolute inset-0 overflow-hidden'>
@@ -130,12 +132,13 @@ const PersonalSide = ({ classProps = '' }) => {
             <div aria-hidden='true' className='absolute inset-0 bg-slate-950/60' />
           </div>
           <div className='relative z-10 flex min-h-[24rem] flex-col items-center justify-center px-5 py-10 text-center sm:min-h-[22rem] sm:px-8 md:min-h-96'>
-            <h2
+            <Heading
+              {...(Heading === 'h2' ? {} : { as: 'h2' })}
               id='personal-side-title'
               className='mb-4 font-Neuton text-3xl font-semibold leading-tight text-white sm:text-4xl md:text-5xl'
             >
               {t('personalSide.title', 'The same curiosity, pointed elsewhere')}
-            </h2>
+            </Heading>
             <p className='mx-auto mb-0 max-w-2xl text-slate-100 md:text-lg'>
               {t(
                 'personalSide.desc',

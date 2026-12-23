@@ -21,7 +21,7 @@ import {
 } from 'react-icons/fi';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import s from './MobileBookshelf.module.css';
-import { lastOpenedBookId, rememberBook } from '@utils/books/lastOpenedBook';
+import { rememberBook } from '@utils/books/lastOpenedBook';
 
 export const views = [
   ['grid', 'Grid', FiGrid],
@@ -70,7 +70,6 @@ export default function MobileBookshelf({
     }
   }, [router]);
 
-  const [recent, setRecent] = useState('');
   const [searching, setSearching] = useState(false);
   const dialog = useRef(null);
   const top = useRef(null);
@@ -82,13 +81,6 @@ export default function MobileBookshelf({
     searchTrigger.current?.focus();
   };
   useEffect(() => {
-    try {
-      setRecent(lastOpenedBookId());
-    } catch {
-      /* Private browsing. */
-    }
-  }, []);
-  useEffect(() => {
     if (sheet) {
       dialog.current.showModal();
       dialog.current.scrollTop = 0;
@@ -99,7 +91,6 @@ export default function MobileBookshelf({
     setSheet('');
   };
   const remember = (book) => {
-    setRecent(book.id);
     rememberBook(book);
   };
   const home = () => {
@@ -108,12 +99,11 @@ export default function MobileBookshelf({
     setSearching(false);
     top.current.closest('main')?.scrollTo(0, 0);
   };
+  // Only show books marked "reading" AND available as an ebook on R2 under "Continue reading".
+  // If none is currently reading on R2, preview the next queued ebook on R2 as "Up next".
   const featured =
-    books.find((b) => b.id === recent && canRead(b)) ||
-    books.find((b) => b.status === 'reading' && canRead(b)) ||
-    books.find((b) => b.status === 'reading') ||
-    books.find((b) => b.status === 'queued' && canRead(b)) ||
-    books.find((b) => b.status === 'queued');
+    books.find((b) => b.status === 'reading' && Boolean(b.cloudKey)) ||
+    books.find((b) => b.status === 'queued' && Boolean(b.cloudKey));
   const pct = featured && progressOf(featured);
   const [, viewName, ViewIcon] = views.find(([key]) => key === view) || views[0];
   const renderBook = (book) => (
@@ -205,9 +195,7 @@ export default function MobileBookshelf({
             {renderCover(featured, 'h-full')}
           </button>
           <div className={s.story}>
-            <span>
-              {featured.id === recent ? 'Recently opened' : featured.status === 'reading' ? 'Reading now' : 'Up next'}
-            </span>
+            <span>{featured.status === 'reading' ? 'Continue reading' : 'Up next'}</span>
             <h2>{featured.title.split(': ')[0]}</h2>
             <p>{featured.author}</p>
             {pct != null && pct > 0 && (
@@ -218,8 +206,7 @@ export default function MobileBookshelf({
             )}
             {canRead(featured) ? (
               <a href={readerHref(featured)} onClick={() => remember(featured)}>
-                {featured.status === 'reading' || featured.id === recent ? 'Continue reading' : 'Read book'}{' '}
-                <FiArrowRight />
+                {featured.status === 'reading' ? 'Continue reading' : 'Read book'} <FiArrowRight />
               </a>
             ) : (
               <button onClick={() => onProgress(featured)} aria-expanded={editingBook === featured.id}>

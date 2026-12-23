@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { requireIssueboardAdminApi, requireSameOriginMutation } from '@utils/issueboard/api';
 import { insertBook, listBooks } from '@utils/books/bookRepository';
+import { isSafeRemoteCoverUrl, mirrorRemoteCover } from '@utils/books/coverStorage';
 
 const bookSchema = z
   .object({
@@ -28,7 +29,12 @@ export default async function handler(req, res) {
     const parsed = bookSchema.safeParse(req.body);
     if (!parsed.success)
       return res.status(400).json({ ok: false, error: { message: 'Please check the book details.' } });
-    return res.status(201).json({ ok: true, book: await insertBook(parsed.data) });
+    const payload = { ...parsed.data };
+    if (!payload.coverLocalPath && isSafeRemoteCoverUrl(payload.coverUrl)) {
+      const mirrored = await mirrorRemoteCover(payload.coverUrl);
+      if (mirrored) payload.coverLocalPath = mirrored.filename;
+    }
+    return res.status(201).json({ ok: true, book: await insertBook(payload) });
   } catch (error) {
     if (error?.code === '23503' && String(error.message).includes('shelf'))
       return res.status(400).json({ ok: false, error: { message: 'That collection doesn’t exist.' } });

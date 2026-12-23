@@ -158,10 +158,13 @@ const ContactFormContent = ({ hasSiteKey }) => {
   }, []);
 
   return (
-    <section aria-labelledby='contact-title' className='relative py-14 md:py-20'>
-      <div className='mx-auto grid w-full max-w-[1048px] gap-10 px-4 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16 lg:px-8'>
+    <section aria-labelledby='contact-title' className='relative py-12 md:py-20'>
+      <div className='mx-auto grid w-full max-w-[1048px] gap-6 px-4 md:gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-16 lg:px-8'>
         <div className='self-start lg:sticky lg:top-28'>
-          <h2 id='contact-title' className='mb-4 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'>
+          <h2
+            id='contact-title'
+            className='mb-4 font-Neuton text-3xl font-semibold leading-tight sm:text-4xl md:text-5xl'
+          >
             {t('contact.headline', 'Have a system challenge worth discussing?')}
           </h2>
           <p className='mb-5 leading-relaxed text-slate-600 dark:text-slate-200'>
@@ -178,7 +181,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
             >
               singhbuildstech@gmail.com
             </a>{' '}
-            {t('contact.fallbackOr', 'or via')}{' '}
+            {t('contact.fallbackOr', 'or find me on')}{' '}
             <Link
               href='https://x.com/techishdeep'
               className='font-semibold text-green-700 underline underline-offset-4 hover:text-green-600 dark:text-green-400'
@@ -190,7 +193,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
         </div>
 
         <form
-          className='rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900 md:p-8'
+          className='rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900 sm:p-5 md:p-8'
           onSubmit={handleSubmit}
           noValidate
         >
@@ -210,7 +213,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
             </div>
           )}
 
-          <div className='grid gap-6 sm:grid-cols-2'>
+          <div className='grid grid-cols-2 gap-3 sm:gap-6'>
             <InputField
               id='firstname'
               type='text'
@@ -284,7 +287,7 @@ const ContactFormContent = ({ hasSiteKey }) => {
             <textarea
               id='message'
               name='message'
-              rows={5}
+              rows={4}
               value={formData.message}
               onChange={handleChange}
               onBlur={handleBlur}

@@ -4,14 +4,12 @@ import { Element } from 'react-scroll';
 import { getPublishedBlogPosts } from '@utils/notion';
 
 import FeaturedProjects from '@components/FeaturedProjects';
-import IntroHighlight from '../components/Intro/IntroHighlight';
-import PersonalSide from '../components/Intro/PersonalSide';
+import AboutStrip from '../components/Intro/AboutStrip';
 import HomeArticles from '../components/HomeArticles';
 import ContactForm from '../components/ContactForm';
 import FullLayout from '../components/FullLayout';
 import AboutSection from '../components/Intro/AboutSection';
 import HeaderMain from '../components/HeaderMain';
-import ArchitectureSpotlight from '../components/ArchitectureSpotlight';
 
 const Index = ({ posts }) => {
   const metaInfo = {
@@ -29,17 +27,11 @@ const Index = ({ posts }) => {
       <Element id='projects' className='element bg-slate-50 dark:bg-slate-900'>
         <FeaturedProjects />
       </Element>
-      <Element id='spotlight' className='element bg-white dark:bg-slate-950'>
-        <ArchitectureSpotlight />
-      </Element>
-      <Element id='page' className='element bg-slate-50 dark:bg-slate-900'>
+      <Element id='page' className='element bg-white dark:bg-slate-950'>
         <HomeArticles posts={posts} showAsHorizontal={false} />
       </Element>
-      <Element id='about-me' className='element bg-white dark:bg-slate-950'>
-        <IntroHighlight classProps='text-base leading-8' />
-      </Element>
-      <Element id='life-interests' className='element bg-slate-50 dark:bg-slate-900'>
-        <PersonalSide />
+      <Element id='about-me' className='element bg-slate-50 dark:bg-slate-900'>
+        <AboutStrip />
       </Element>
       <Element id='contact' className='element bg-white dark:bg-slate-950'>
         <ContactForm />

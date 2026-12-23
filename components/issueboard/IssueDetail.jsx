@@ -1433,6 +1433,11 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       adminEmail={adminEmail}
       currentView=''
       currentProject={currentProject}
+      currentIssue={issue}
+      onAiChanged={() => {
+        loadSections(['subtasks', 'checklist', 'comments']);
+        router.replace(router.asPath, undefined, { scroll: false });
+      }}
       projects={projects}
       title={issue.key}
       titleAs='p'

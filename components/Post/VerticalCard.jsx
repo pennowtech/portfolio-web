@@ -36,18 +36,36 @@ export const CardMedia = ({ post, coverStyle = 'photo', size = 'card', priority 
 
 // One link per card: the title's link is stretched over the whole card, so
 // keyboard and screen-reader users meet each article once. Tags sit above it.
-const VerticalCard = ({ post, showExcerpt = false, className = '', headingLevel = 'h3', coverStyle = 'photo' }) => {
+// compactOnMobile: below lg the card becomes a list row (square thumbnail,
+// title, date) with no excerpt or tags, so a short list fits on one screen.
+const VerticalCard = ({
+  post,
+  showExcerpt = false,
+  className = '',
+  headingLevel = 'h3',
+  coverStyle = 'photo',
+  compactOnMobile = false
+}) => {
   const Heading = headingLevel;
+  const compact = compactOnMobile;
   return (
     <article
-      className={`not-prose group relative h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-green-700/40 hover:shadow-md has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-green-600 dark:border-graphite-700 dark:bg-graphite-900 dark:hover:border-green-500/40 ${className || 'flex'}`}
+      className={`not-prose group relative h-full min-w-0 flex-col overflow-hidden transition-[border-color,box-shadow] duration-200 has-[a:focus-visible]:ring-2 has-[a:focus-visible]:ring-green-600 ${
+        compact
+          ? 'max-lg:flex-row max-lg:items-start max-lg:gap-4 max-lg:border-b max-lg:border-slate-200 max-lg:py-4 max-lg:dark:border-graphite-700 lg:rounded-2xl lg:border lg:border-slate-200 lg:bg-white lg:shadow-sm lg:hover:border-green-700/40 lg:hover:shadow-md lg:dark:border-graphite-700 lg:dark:bg-graphite-900 lg:dark:hover:border-green-500/40'
+          : 'rounded-2xl border border-slate-200 bg-white shadow-sm hover:border-green-700/40 hover:shadow-md dark:border-graphite-700 dark:bg-graphite-900 dark:hover:border-green-500/40'
+      } ${className || 'flex'}`}
     >
-      <div className={`relative block overflow-hidden aspect-[2/1]`}>
+      <div
+        className={`relative block overflow-hidden ${compact ? 'aspect-square w-24 shrink-0 rounded-xl lg:aspect-[2/1] lg:w-auto lg:rounded-none max-lg:[&_.typeset-meta]:hidden' : 'aspect-[2/1]'}`}
+      >
         <CardMedia post={post} coverStyle={coverStyle} />
       </div>
 
-      <div className='flex flex-1 flex-col p-5 sm:p-6'>
-        <Heading className='mb-2 mt-0 font-Neuton text-2xl font-semibold leading-tight text-slate-900 transition-colors duration-200 group-hover:text-green-800 dark:text-white dark:group-hover:text-green-300'>
+      <div className={`flex flex-1 flex-col ${compact ? 'max-lg:p-0 lg:p-6' : 'p-5 sm:p-6'}`}>
+        <Heading
+          className={`mb-2 mt-0 font-Neuton font-semibold ${compact ? 'text-xl lg:text-2xl' : 'text-2xl'} leading-tight text-slate-900 transition-colors duration-200 group-hover:text-green-800 dark:text-white dark:group-hover:text-green-300`}
+        >
           <Link
             href={`/blog/${post.slug}`}
             className='after:absolute after:inset-0 after:content-[""] focus-visible:outline-none'
@@ -58,15 +76,17 @@ const VerticalCard = ({ post, showExcerpt = false, className = '', headingLevel 
 
         {showExcerpt && (
           <PostExcerpt
-            className='mb-4 line-clamp-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:line-clamp-3'
+            className={`mb-4 ${compact ? 'max-lg:hidden!' : ''} line-clamp-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:line-clamp-3`}
             excerpt={post.description}
             showReadNow={false}
           />
         )}
 
-        <div className='mt-auto border-t border-slate-100 pt-3 dark:border-graphite-700'>
+        <div
+          className={`mt-auto ${compact ? 'max-lg:mt-0 lg:border-t lg:pt-3' : 'border-t pt-3'} border-slate-100 dark:border-graphite-700`}
+        >
           <PostDate date={post.date} variant='card' />
-          <div className='relative z-10'>
+          <div className={`relative z-10 ${compact ? 'max-lg:hidden' : ''}`}>
             <PostTags tags={post.tags} variant='card' maxMobile={2} excludeName={post.categories?.name} />
           </div>
         </div>

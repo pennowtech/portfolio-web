@@ -12,12 +12,12 @@ import { useLanguage } from '../utils/LanguageContext';
  */
 export default function HomeArticles({ posts, showAsHorizontal = true }) {
   const { t } = useLanguage();
-  const homepagePosts = showAsHorizontal ? posts : posts.slice(0, 6);
+  const homepagePosts = showAsHorizontal ? posts : posts.slice(0, 3);
 
   return (
     <section aria-labelledby='articles-title' className='relative py-14 md:py-20'>
       <div className='mx-auto w-full max-w-[1048px] px-4 lg:px-8'>
-        <header className='mx-auto mb-10 max-w-2xl text-center md:mb-12'>
+        <header className='mx-auto mb-4 max-w-2xl text-center lg:mb-12'>
           <h2 id='articles-title' className='mb-3 font-Neuton text-4xl font-semibold leading-tight md:text-5xl'>
             {t('homeArticles.title', 'Articles')}
           </h2>
@@ -29,19 +29,12 @@ export default function HomeArticles({ posts, showAsHorizontal = true }) {
           </p>
         </header>
 
-        <div
-          className={showAsHorizontal ? 'grid gap-8' : 'grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3 xl:gap-8'}
-        >
-          {homepagePosts.map((post, index) =>
+        <div className={showAsHorizontal ? 'grid gap-8' : 'grid grid-cols-1 lg:grid-cols-3 lg:gap-6 xl:gap-8'}>
+          {homepagePosts.map((post) =>
             showAsHorizontal ? (
               <HorizontalCard post={post} key={post.id} />
             ) : (
-              <VerticalCard
-                post={post}
-                showExcerpt
-                key={post.id}
-                className={index >= 4 ? 'hidden xl:flex' : index >= 3 ? 'hidden md:flex' : ''}
-              />
+              <VerticalCard post={post} showExcerpt compactOnMobile key={post.id} />
             )
           )}
         </div>

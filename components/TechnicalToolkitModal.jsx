@@ -1,5 +1,6 @@
 import React, { Fragment } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
+import BlueprintViewer from './BlueprintViewer';
 import { FaTerminal, FaTimes } from 'react-icons/fa';
 import { useLanguage } from '../utils/LanguageContext';
 import { skills } from '../utils/consts';
@@ -59,7 +60,7 @@ const groupedSkills = skillGroups.map((group) => ({
   items: group.names.map((name) => skills.find((skill) => normalizedName(skill.name) === name)).filter(Boolean)
 }));
 
-export default function TechnicalToolkitModal({ isOpen, setIsOpen }) {
+export default function TechnicalToolkitModal({ isOpen, setIsOpen, blueprints = [] }) {
   const { t } = useLanguage();
 
   function closeModal() {
@@ -122,6 +123,27 @@ export default function TechnicalToolkitModal({ isOpen, setIsOpen }) {
                     <FaTimes aria-hidden='true' size={20} />
                   </button>
                 </div>
+
+                {blueprints.length > 0 && (
+                  <section
+                    aria-labelledby='toolkit-blueprints-title'
+                    className='mb-10 border-b border-slate-200 px-1 pb-10 dark:border-slate-800 sm:px-2'
+                  >
+                    <h3
+                      id='toolkit-blueprints-title'
+                      className='mb-2 mt-0 font-Neuton text-2xl font-semibold leading-tight text-slate-900 dark:text-white'
+                    >
+                      {t('architectureSpotlight.title', 'System Design & Architecture Spotlight')}
+                    </h3>
+                    <p className='mb-6 max-w-2xl text-sm text-slate-600 dark:text-slate-300'>
+                      {t(
+                        'architectureSpotlight.desc',
+                        'Explore interactive blueprints showing how I structure distributed platforms, embedded systems, and low-latency pipelines.'
+                      )}
+                    </p>
+                    <BlueprintViewer blueprints={blueprints} />
+                  </section>
+                )}
 
                 <div className='flex flex-col gap-8 px-1 py-2 sm:gap-10 sm:px-2'>
                   {groupedSkills.map((category) => (

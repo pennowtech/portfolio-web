@@ -70,7 +70,7 @@ const AboutSection = ({ classProps = '' }) => {
               <p className='mx-auto mb-0 mt-2 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-300 sm:text-base'>
                 {t(
                   'aboutSection.heroSummary',
-                  '10+ years of architecture and hands-on engineering across embedded systems, networking, distributed platforms, and product software.'
+                  'For more than 10 years I’ve designed and built software across embedded systems, networking, distributed platforms and products.'
                 )}
               </p>
             </header>
@@ -114,7 +114,7 @@ const AboutSection = ({ classProps = '' }) => {
               duration={500}
               className='flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-green-700 px-6 py-3 font-Monda text-sm font-bold text-green-800 transition hover:bg-green-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-700 focus-visible:ring-offset-2 dark:border-green-500 dark:text-green-300 dark:hover:bg-green-950/40 dark:focus-visible:ring-green-400 dark:focus-visible:ring-offset-slate-900'
             >
-              {t('aboutSection.exploreProjects', 'Explore projects')}
+              {t('aboutSection.exploreProjects', 'See my projects')}
             </ScrollLink>
           </div>
         </article>
