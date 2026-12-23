@@ -15,8 +15,11 @@ import {
   FiCamera,
   FiCopy,
   FiEdit3,
-  FiFileText
+  FiFileText,
+  FiHash
 } from 'react-icons/fi';
+import AiSkillsModal from './AiSkillsModal';
+import { applySkillsToPrompt, loadAiSkills } from '@utils/admin/aiSkillsStore';
 import { LuSparkles } from 'react-icons/lu';
 import { useBookAiContext } from './BookAiContext';
 import {
@@ -822,7 +825,9 @@ export const BookAiPanel = ({
     setInput((current) => [current, '“' + passage.quote + '”'].filter(Boolean).join('\n\n'));
     textareaRef.current?.focus();
   }, [passage]);
-  const [attachments, setAttachments] = useState([]); // [{kind:'image'|'text', name, dataUrl|text}]
+  const [attachments, setAttachments] = useState([]);
+  const [skills, setSkills] = useState(() => loadAiSkills());
+  const [skillsOpen, setSkillsOpen] = useState(false); // [{kind:'image'|'text', name, dataUrl|text}]
   const [attachmentError, setAttachmentError] = useState('');
 
   useEffect(() => {
@@ -935,14 +940,29 @@ export const BookAiPanel = ({
 
   const handleSend = async (e) => {
     e?.preventDefault();
-    const text = input.trim();
-    if (!text || !chat) return;
+    const rawText = input.trim();
+    if (!rawText || !chat) return;
     setInput('');
+    const { text } = applySkillsToPrompt(rawText, skills);
     const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
     const textFiles = attachments.filter((a) => a.kind === 'text').map((a) => ({ name: a.name, text: a.text }));
     setAttachments([]);
     await sendMessage(chat.id, { text, images, textFiles, readingPosition: getReadingPosition?.() || null });
   };
+
+  const insertSkillSlug = (slug) => {
+    setInput((cur) => {
+      const token = `#${slug} `;
+      if (/(?:^|\s)#[a-z0-9-]*$/i.test(cur)) return cur.replace(/#[a-z0-9-]*$/i, token);
+      return cur.trim() ? `${cur.trimEnd()} ${token}` : token;
+    });
+    textareaRef.current?.focus();
+  };
+
+  const hashMatch = /(?:^|\s)#([a-z0-9-]*)$/i.exec(input);
+  const matchingSkills = hashMatch
+    ? skills.filter((s) => s.enabled && s.slug.startsWith(hashMatch[1].toLowerCase())).slice(0, 6)
+    : [];
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -1417,7 +1437,31 @@ export const BookAiPanel = ({
               ))}
             </div>
           )}
+          {matchingSkills.length > 0 && (
+            <div className='mb-2 flex flex-wrap items-center gap-1.5'>
+              {matchingSkills.map((skill) => (
+                <button
+                  key={skill.id}
+                  type='button'
+                  onClick={() => insertSkillSlug(skill.slug)}
+                  className='inline-flex items-center gap-1 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-0.5 text-[11px] font-semibold text-[#145b43] hover:border-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#88dbb6]'
+                >
+                  <span className='font-mono'>#{skill.slug}</span>
+                  <span className='text-[10px] opacity-60'>{skill.hash.slice(0, 4)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <div className='flex items-end gap-1.5'>
+            <button
+              type='button'
+              onClick={() => setSkillsOpen(true)}
+              title='AI Skills & Plugins (#)'
+              aria-label='Manage AI skills and plugins'
+              className='shrink-0 rounded-lg p-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
+            >
+              <FiHash className='size-4' aria-hidden='true' />
+            </button>
             <button
               type='button'
               onClick={() => fileInputRef.current?.click()}
@@ -1485,6 +1529,14 @@ export const BookAiPanel = ({
       </aside>
       <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />
       <SettingsModal isOpen={fullSettingsOpen} onClose={() => setFullSettingsOpen(false)} />
+      {skillsOpen && (
+        <AiSkillsModal
+          skills={skills}
+          onSkillsChange={setSkills}
+          onInsertSkill={insertSkillSlug}
+          onClose={() => setSkillsOpen(false)}
+        />
+      )}
     </>
   );
 };
