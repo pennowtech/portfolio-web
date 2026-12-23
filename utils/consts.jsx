@@ -37,7 +37,7 @@ import {
   MdSyncAlt
 } from 'react-icons/md';
 
-import { ImGithub, ImInstagram, ImTwitter } from 'react-icons/im';
+import { MenuItems, FooterMainMenuItems, SocialIconList } from './navigation';
 
 const WebSiteTags = [
   { name: 'ReactJS' },
@@ -48,37 +48,6 @@ const WebSiteTags = [
   { name: 'Qt/QML' },
   { name: 'REST API' },
   { name: 'Axios' }
-];
-
-const MenuItems = [
-  { title: 'Home', path: 'home' },
-  { title: 'Projects', path: 'projects' },
-  { title: 'About', path: 'about-me' },
-  { title: 'Articles', path: 'page' },
-  { title: 'Contact', path: 'contact' }
-];
-const FooterMainMenuItems = [
-  { title: 'Home', path: '/' },
-  { title: 'About', path: '/about-me' },
-  { title: 'Articles', path: '/page' },
-  { title: 'Contact', path: '/contact' }
-];
-const SocialIconList = [
-  {
-    icon: <ImGithub />,
-    path: 'https://github.com/techishdeep',
-    title: 'GitHub'
-  },
-  {
-    icon: <ImInstagram />,
-    path: 'https://instagram.com/techishdeep',
-    title: 'Instagram'
-  },
-  {
-    icon: <ImTwitter />,
-    path: 'https://x.com/techishdeep',
-    title: 'X / Twitter'
-  }
 ];
 
 const skills = [

@@ -1,8 +1,72 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
-import SyntaxHighlighter from 'react-syntax-highlighter';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light';
 import { FiCheck, FiCopy } from 'react-icons/fi';
 import MermaidDiagram from './MermaidDiagram';
+import bash from 'react-syntax-highlighter/dist/esm/languages/prism/bash';
+import c from 'react-syntax-highlighter/dist/esm/languages/prism/c';
+import cpp from 'react-syntax-highlighter/dist/esm/languages/prism/cpp';
+import css from 'react-syntax-highlighter/dist/esm/languages/prism/css';
+import diff from 'react-syntax-highlighter/dist/esm/languages/prism/diff';
+import go from 'react-syntax-highlighter/dist/esm/languages/prism/go';
+import java from 'react-syntax-highlighter/dist/esm/languages/prism/java';
+import javascript from 'react-syntax-highlighter/dist/esm/languages/prism/javascript';
+import json from 'react-syntax-highlighter/dist/esm/languages/prism/json';
+import jsx from 'react-syntax-highlighter/dist/esm/languages/prism/jsx';
+import markdown from 'react-syntax-highlighter/dist/esm/languages/prism/markdown';
+import markup from 'react-syntax-highlighter/dist/esm/languages/prism/markup';
+import powershell from 'react-syntax-highlighter/dist/esm/languages/prism/powershell';
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python';
+import rust from 'react-syntax-highlighter/dist/esm/languages/prism/rust';
+import sql from 'react-syntax-highlighter/dist/esm/languages/prism/sql';
+import tsx from 'react-syntax-highlighter/dist/esm/languages/prism/tsx';
+import typescript from 'react-syntax-highlighter/dist/esm/languages/prism/typescript';
+import yaml from 'react-syntax-highlighter/dist/esm/languages/prism/yaml';
+
+const languageGrammars = {
+  bash,
+  c,
+  cpp,
+  css,
+  diff,
+  go,
+  java,
+  javascript,
+  json,
+  jsx,
+  markdown,
+  markup,
+  powershell,
+  python,
+  rust,
+  sql,
+  tsx,
+  typescript,
+  yaml
+};
+Object.entries(languageGrammars).forEach(([name, grammar]) => SyntaxHighlighter.registerLanguage(name, grammar));
+
+const languageAliases = {
+  cs: null,
+  csharp: null,
+  dockerfile: null,
+  html: 'markup',
+  js: 'javascript',
+  kotlin: null,
+  plaintext: null,
+  ps1: 'powershell',
+  py: 'python',
+  qml: null,
+  rs: 'rust',
+  shell: 'bash',
+  sh: 'bash',
+  text: null,
+  ts: 'typescript',
+  xml: 'markup',
+  yml: 'yaml',
+  zsh: 'bash'
+};
+const registeredLanguages = new Set(Object.keys(languageGrammars));
 
 const SyntaxHighlighterComponent =
   typeof SyntaxHighlighter === 'function' ? SyntaxHighlighter : SyntaxHighlighter?.default || SyntaxHighlighter;
@@ -83,6 +147,11 @@ function CodeBlock({ language, codeString, highlightedLines, hideCopy }) {
   };
 
   const label = LANGUAGE_NAMES[language] || language;
+  const rawHighlightLanguage = language.toLowerCase();
+  const highlightLanguage = Object.hasOwn(languageAliases, rawHighlightLanguage)
+    ? languageAliases[rawHighlightLanguage]
+    : rawHighlightLanguage;
+  const canHighlight = registeredLanguages.has(highlightLanguage);
 
   return (
     <figure className='code-block not-prose'>
@@ -103,21 +172,27 @@ function CodeBlock({ language, codeString, highlightedLines, hideCopy }) {
           role={overflowing ? 'region' : undefined}
           aria-label={overflowing ? `${label} code, scrolls sideways` : undefined}
         >
-          <SyntaxHighlighterComponent
-            language={language === 'text' ? 'plaintext' : language}
-            useInlineStyles={false}
-            PreTag='div'
-            className='code-block__code'
-            codeTagProps={{ className: 'code-block__text' }}
-            showLineNumbers={lineCount >= 3}
-            wrapLines
-            wrapLongLines={false}
-            lineProps={(lineNumber) => ({
-              className: highlightedLines.includes(lineNumber) ? 'code-line code-line--highlight' : 'code-line'
-            })}
-          >
-            {codeString}
-          </SyntaxHighlighterComponent>
+          {canHighlight ? (
+            <SyntaxHighlighterComponent
+              language={highlightLanguage}
+              useInlineStyles={false}
+              PreTag='div'
+              className='code-block__code'
+              codeTagProps={{ className: 'code-block__text' }}
+              showLineNumbers={lineCount >= 3}
+              wrapLines
+              wrapLongLines={false}
+              lineProps={(lineNumber) => ({
+                className: highlightedLines.includes(lineNumber) ? 'code-line code-line--highlight' : 'code-line'
+              })}
+            >
+              {codeString}
+            </SyntaxHighlighterComponent>
+          ) : (
+            <pre className='code-block__code'>
+              <code className='code-block__text'>{codeString}</code>
+            </pre>
+          )}
         </div>
         {overflowing && <span className='code-block__fade' aria-hidden='true' />}
       </div>

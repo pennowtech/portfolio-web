@@ -1,6 +1,7 @@
 // Quick add: a book (AI lookup -> review -> save, or manual entry), a batch import, or an issue.
 // Opened from the books page ("Add Book", `n`) and from the admin header's Quick Add menu.
 import React, { useEffect, useId, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/router';
 import {
@@ -26,12 +27,13 @@ import { createPersistedBook, updatePersistedBook } from '@utils/books/bookApi';
 import { fetchCollections } from '@utils/books/collectionsApi';
 import { loadAiConfig, getActiveProviderCreds } from '@utils/admin/aiConfigStore';
 import { loadBookSettings } from '@utils/books/bookSettingsStore';
-import BatchImportStudio from './books/BatchImportStudio';
 import WhyReadContent from './books/WhyReadContent';
 import { useActiveAiModel } from './AIModelBadge';
-import MarkdownEditor from '@components/issueboard/MarkdownEditor';
 import { aiConnOpts } from '@utils/admin/aiConnOpts';
 import { formatDuration, useElapsed } from '@utils/books/useElapsed';
+
+const BatchImportStudio = dynamic(() => import('./books/BatchImportStudio'), { ssr: false });
+const MarkdownEditor = dynamic(() => import('@components/issueboard/MarkdownEditor'), { ssr: false });
 
 const renderHighlightedJson = (obj) => {
   if (!obj) return '';

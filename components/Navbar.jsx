@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiOutlineBars, AiOutlineClose } from 'react-icons/ai';
 import { BiSearch } from 'react-icons/bi';
 
-import { MenuItems } from '../utils/consts';
+import { MenuItems } from '../utils/navigation';
 import NavBarItem from './NavBarItem';
 import LanguageSwitcher from './LanguageSwitcher';
 import ThemeToggle from './ThemeToggle';

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/router';
 import usePhoneLayout from '@components/admin/books/usePhoneLayout';
 import MobileBookshelf, { rememberBook, views } from '@components/admin/books/MobileBookshelf';
@@ -50,17 +51,18 @@ import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
 import { fetchCollections } from '@utils/books/collectionsApi';
-import ManageCollectionsModal from '@components/admin/books/ManageCollectionsModal';
-import GenresModal from '@components/admin/books/GenresModal';
-import QuickAddModal from '@components/admin/QuickAddModal';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
-import CoverGenerator from '@components/admin/books/CoverGenerator';
 import { resolveCoverSources } from '@utils/books/coverUrls';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
 import WhyReadContent from '@components/admin/books/WhyReadContent';
+
+const ManageCollectionsModal = dynamic(() => import('@components/admin/books/ManageCollectionsModal'), { ssr: false });
+const GenresModal = dynamic(() => import('@components/admin/books/GenresModal'), { ssr: false });
+const QuickAddModal = dynamic(() => import('@components/admin/QuickAddModal'), { ssr: false });
+const CoverGenerator = dynamic(() => import('@components/admin/books/CoverGenerator'), { ssr: false });
 
 const statusShelves = [
   { id: 'available', label: 'Readable' },
@@ -957,6 +959,10 @@ const BooksPage = ({ adminEmail }) => {
   const [activeShelf, setActiveShelf] = useState('all');
   const [viewMode, setViewMode] = useState('shelves');
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalMounted, setAddModalMounted] = useState(false);
+  useEffect(() => {
+    if (addModalOpen) setAddModalMounted(true);
+  }, [addModalOpen]);
   const [addModalInitialMode, setAddModalInitialMode] = useState('book');
   const [editingBook, setEditingBook] = useState(null);
   const [updatePageInput, setUpdatePageInput] = useState('');
@@ -3027,17 +3033,19 @@ const BooksPage = ({ adminEmail }) => {
           )}
 
           {/* Quick Add Modal */}
-          <QuickAddModal
-            isOpen={addModalOpen}
-            initialMode={addModalInitialMode}
-            onClose={() => setAddModalOpen(false)}
-            onBookCreated={() => refreshBooks()}
-            onOpenDetail={(book) => {
-              setAddModalOpen(false);
-              openBookDetail(book);
-            }}
-            existingBooks={books}
-          />
+          {(addModalOpen || addModalMounted) && (
+            <QuickAddModal
+              isOpen={addModalOpen}
+              initialMode={addModalInitialMode}
+              onClose={() => setAddModalOpen(false)}
+              onBookCreated={() => refreshBooks()}
+              onOpenDetail={(book) => {
+                setAddModalOpen(false);
+                openBookDetail(book);
+              }}
+              existingBooks={books}
+            />
+          )}
 
           {genresModalOpen && (
             <GenresModal

@@ -1,17 +1,19 @@
 import React, { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import AdminActivityRail from './AdminActivityRail';
 import AdminContextSidebar from './AdminContextSidebar';
 import AdminHorizonHeader from './AdminHorizonHeader';
 import AdminSpatialPalette from './AdminSpatialPalette';
-import QuickAddModal from './QuickAddModal';
 import BookNavigation from './books/BookNavigation';
 import AdminMobileNav from './AdminMobileNav';
 import usePhoneLayout from './books/usePhoneLayout';
 import mobileStyles from './books/MobileBookshelf.module.css';
 import BookAiPanel from './books/ai/BookAiPanel';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
+
+const QuickAddModal = dynamic(() => import('./QuickAddModal'), { ssr: false });
 
 const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || '';
 
@@ -41,6 +43,7 @@ export const AdminLayout = ({
   const isBooksSection = router.pathname.startsWith('/admin/books');
   const [sidebarExpanded, setSidebarExpanded] = useState(defaultSidebarExpanded);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddMounted, setQuickAddMounted] = useState(false);
   const [quickAddMode, setQuickAddMode] = useState('issue');
   // Below the md breakpoint the context sidebar is an off-canvas drawer, closed by default; the
   // saved preference only applies to the docked desktop sidebar.
@@ -97,6 +100,7 @@ export const AdminLayout = ({
       return;
     }
     setQuickAddMode(mode || 'issue');
+    setQuickAddMounted(true);
     setQuickAddOpen(true);
   };
 
@@ -208,7 +212,9 @@ export const AdminLayout = ({
       <AdminSpatialPalette onOpenQuickAdd={handleOpenQuickAdd} />
 
       {/* UNIFIED QUICK ADD MODAL */}
-      <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
+      {(quickAddOpen || quickAddMounted) && (
+        <QuickAddModal isOpen={quickAddOpen} initialMode={quickAddMode} onClose={() => setQuickAddOpen(false)} />
+      )}
 
       {/* BOOK ASSISTANT: docked chat panel, only on the bookshelf pages */}
       {isBooksSection && !hideBookAiPanel && router.pathname !== '/admin/books/study' && (

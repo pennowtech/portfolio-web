@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { FooterMainMenuItems, SocialIconList } from '../utils/consts';
+import { FooterMainMenuItems, SocialIconList } from '../utils/navigation';
 import Logo from './Logo';
 import { OPEN_PRIVACY_SETTINGS_EVENT } from '@utils/privacyConsent';
 import { useLanguage } from '../utils/LanguageContext';

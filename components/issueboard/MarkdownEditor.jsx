@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown as markdownLanguage } from '@codemirror/lang-markdown';
-import { languages } from '@codemirror/language-data';
-import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import ReactMarkdown from 'react-markdown';
@@ -12,6 +11,64 @@ import MarkdownToolbar from '@components/MarkdownToolbar';
 import { articleMarkdownComponents } from '@components/Article';
 import { articleSlashCommands } from '@components/admin/articleSlashCommands';
 import Code from '@components/Code';
+
+// Avoid @codemirror/language-data, which pulls 140+ legacy modes into Turbopack dev compiles.
+const editorCodeLanguages = [
+  LanguageDescription.of({
+    name: 'JavaScript',
+    alias: ['js', 'jsx', 'mjs', 'cjs'],
+    load: () => import('@codemirror/lang-javascript').then((m) => m.javascript({ jsx: true }))
+  }),
+  LanguageDescription.of({
+    name: 'TypeScript',
+    alias: ['ts', 'tsx'],
+    load: () => import('@codemirror/lang-javascript').then((m) => m.javascript({ jsx: true, typescript: true }))
+  }),
+  LanguageDescription.of({
+    name: 'Python',
+    alias: ['py'],
+    load: () => import('@codemirror/lang-python').then((m) => m.python())
+  }),
+  LanguageDescription.of({
+    name: 'Rust',
+    alias: ['rs'],
+    load: () => import('@codemirror/lang-rust').then((m) => m.rust())
+  }),
+  LanguageDescription.of({
+    name: 'C++',
+    alias: ['c', 'cpp', 'cc', 'h', 'hpp'],
+    load: () => import('@codemirror/lang-cpp').then((m) => m.cpp())
+  }),
+  LanguageDescription.of({
+    name: 'Java',
+    load: () => import('@codemirror/lang-java').then((m) => m.java())
+  }),
+  LanguageDescription.of({
+    name: 'HTML',
+    alias: ['htm'],
+    load: () => import('@codemirror/lang-html').then((m) => m.html())
+  }),
+  LanguageDescription.of({
+    name: 'CSS',
+    load: () => import('@codemirror/lang-css').then((m) => m.css())
+  }),
+  LanguageDescription.of({
+    name: 'JSON',
+    load: () => import('@codemirror/lang-json').then((m) => m.json())
+  }),
+  LanguageDescription.of({
+    name: 'SQL',
+    load: () => import('@codemirror/lang-sql').then((m) => m.sql())
+  }),
+  LanguageDescription.of({
+    name: 'XML',
+    load: () => import('@codemirror/lang-xml').then((m) => m.xml())
+  }),
+  LanguageDescription.of({
+    name: 'PHP',
+    load: () => import('@codemirror/lang-php').then((m) => m.php())
+  })
+];
 
 const IssuePreviewImage = ({ node, ...props }) => (
   // Issue attachments may be externally hosted, so a native lazy-loaded image is intentional.
@@ -128,7 +185,7 @@ const MarkdownEditor = ({
   const editorViewRef = useRef(null);
   const extensions = useMemo(
     () => [
-      markdownLanguage({ codeLanguages: languages }),
+      markdownLanguage({ codeLanguages: editorCodeLanguages }),
       articleSlashCommands,
       EditorView.lineWrapping,
       issueEditorTheme,
