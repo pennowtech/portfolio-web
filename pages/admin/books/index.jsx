@@ -51,6 +51,7 @@ import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
 import { fetchCollections } from '@utils/books/collectionsApi';
 import ManageCollectionsModal from '@components/admin/books/ManageCollectionsModal';
+import GenresModal from '@components/admin/books/GenresModal';
 import QuickAddModal from '@components/admin/QuickAddModal';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
@@ -951,6 +952,7 @@ const BooksPage = ({ adminEmail }) => {
   // Real, user-editable collections; BOOK_SHELVES (no "all") is just the fallback before they load.
   const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
   const [manageCollectionsOpen, setManageCollectionsOpen] = useState(false);
+  const [genresModalOpen, setGenresModalOpen] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState(null);
   const [activeShelf, setActiveShelf] = useState('all');
   const [viewMode, setViewMode] = useState('shelves');
@@ -2076,7 +2078,12 @@ const BooksPage = ({ adminEmail }) => {
       </div>
 
       {/* Genres */}
-      <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
+      <button
+        type='button'
+        onClick={() => setGenresModalOpen(true)}
+        aria-label={`View all ${Object.keys(genreCounts).length} genres`}
+        className='w-full rounded-xl border border-stone-200 bg-white px-3.5 py-3 text-left transition hover:border-[#145b43]/50 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-stone-800 dark:bg-stone-950/60 dark:hover:border-[#88dbb6]/50'
+      >
         <div className='flex items-center justify-between gap-2 text-xs'>
           <span className='font-bold text-stone-800 dark:text-stone-200'>Genres</span>
           <span className='text-[11px] text-stone-600 dark:text-stone-400 tabular-nums'>
@@ -2102,7 +2109,7 @@ const BooksPage = ({ adminEmail }) => {
             </li>
           ))}
         </ul>
-      </div>
+      </button>
 
       {/* Formats */}
       <div className='rounded-xl border border-stone-200 bg-white px-3.5 py-3 dark:border-stone-800 dark:bg-stone-950/60'>
@@ -3031,6 +3038,14 @@ const BooksPage = ({ adminEmail }) => {
             }}
             existingBooks={books}
           />
+
+          {genresModalOpen && (
+            <GenresModal
+              books={books}
+              onSelectGenre={(name) => setSearch(name)}
+              onClose={() => setGenresModalOpen(false)}
+            />
+          )}
 
           {manageCollectionsOpen && (
             <ManageCollectionsModal
