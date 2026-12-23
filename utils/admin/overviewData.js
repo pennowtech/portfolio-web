@@ -4,6 +4,7 @@ import { listIssues } from '@utils/issueboard/issueService';
 import { listSprints } from '@utils/issueboard/sprintService';
 import { listBooks } from '@utils/books/bookRepository';
 import { SHELF_LABELS, canOpenInReader, isEbookRecord, toBookCard } from '@utils/admin/bookCard';
+import { buildLibraryMetrics } from '@utils/admin/libraryMetrics';
 
 const loadArticlesSummary = async () => {
   const { articles = [] } = await getArticleTaxonomy();
@@ -184,6 +185,7 @@ const loadBooksSummary = async () => {
     ebookCount,
     completedCount,
     topShelves,
+    metrics: buildLibraryMetrics(books, SHELF_LABELS),
     currentlyReading: readingBook ? toBookCard(readingBook) : null,
     // Books that open in the reader, so the page can feature the ebook you
     // opened last (remembered in this browser, like the phone library).
@@ -236,6 +238,7 @@ export const loadAdminOverview = async () => {
             ebookCount: 0,
             completedCount: 0,
             topShelves: [],
+            metrics: buildLibraryMetrics([], SHELF_LABELS),
             currentlyReading: null,
             upNext: []
           }

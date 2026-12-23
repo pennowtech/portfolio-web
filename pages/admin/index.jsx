@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import AdminLayout from '@components/admin/AdminLayout';
+import LibraryInsightsPanel from '@components/admin/LibraryInsightsPanel';
 import { authOptions, isAdminSession } from '@utils/authOptions';
 import { isIssueboardDevAuthBypassEnabled, issueboardDevIdentity } from '@utils/issueboardAuth';
 import { loadAdminOverview } from '@utils/admin/overviewData';
@@ -24,15 +25,6 @@ const statusBadgeClass = (category) => {
     return 'border-[#d38b30]/40 bg-[#d38b30]/12 text-[#8d422b] dark:border-[#f2b799]/35 dark:bg-[#f2b799]/10 dark:text-[#f2b799]';
   }
   return 'border-[#dfd7c8] bg-[#f7f1e3] text-[#635648] dark:border-[#463f37] dark:bg-[#272823] dark:text-[#c9bbaa]';
-};
-
-const bookStatusLabel = (status) => {
-  if (status === 'wishlist') return 'Wishlist';
-  if (status === 'shelved') return 'On shelf';
-  if (status === 'queued') return 'Queued';
-  if (status === 'reading') return 'Reading';
-  if (status === 'completed') return 'Completed';
-  return 'New';
 };
 
 const StackedMetricBar = ({ title, doneLabel, openLabel, doneCount, openCount, totalCount }) => {
@@ -287,79 +279,8 @@ export const AdminOverviewPage = ({ adminEmail, overview }) => {
                   </div>
                 </div>
 
-                {/* Wishlist / Queued / Newly Added Books */}
-                {books.upNext.length > 0 && (
-                  <div className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3.5 dark:border-[#463f37] dark:bg-[#191a18]'>
-                    <div className='mb-2.5 flex items-center justify-between'>
-                      <h3 className='text-xs font-semibold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
-                        Wishlist, Queued &amp; Recent
-                      </h3>
-                    </div>
-                    <div className='grid grid-cols-2 gap-2.5'>
-                      {books.upNext.map((book) => (
-                        <Link
-                          key={book.id}
-                          href={`/admin/books/${encodeURIComponent(book.id)}`}
-                          className={`group flex flex-col justify-between rounded-lg border border-[#dfd7c8] bg-[#f7f1e3]/70 p-2 transition hover:border-[#145b43] dark:border-[#463f37] dark:bg-[#21221f] ${FOCUS_RING}`}
-                        >
-                          <div className='relative aspect-[2/3] w-full overflow-hidden rounded-md border border-[#dfd7c8] bg-[#21221f] dark:border-[#463f37]'>
-                            {book.coverUrl ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={book.coverUrl}
-                                alt=''
-                                loading='lazy'
-                                className='h-full w-full object-cover transition duration-200 group-hover:scale-[1.02]'
-                              />
-                            ) : (
-                              <div className='flex h-full flex-col justify-between bg-[#21221f] p-2.5 text-[#faf3e6]'>
-                                <span className='text-[9px] uppercase tracking-wider text-[#c9bbaa]'>{book.shelf}</span>
-                                <span
-                                  className='line-clamp-3 text-xs leading-snug'
-                                  style={{ fontFamily: "Georgia, 'Times New Roman', serif" }}
-                                >
-                                  {book.title}
-                                </span>
-                                <span className='truncate text-[10px] text-[#c9bbaa]'>
-                                  {book.author || book.formatLabel}
-                                </span>
-                              </div>
-                            )}
-                            <span className='absolute left-1.5 top-1.5 rounded-full bg-[#191a18]/85 px-2 py-0.5 text-[10px] font-semibold text-[#faf3e6]'>
-                              {bookStatusLabel(book.status)}
-                            </span>
-                          </div>
-                          <div className='mt-2 min-w-0'>
-                            <p className='truncate text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
-                              {book.title}
-                            </p>
-                            <p className='truncate text-[11px] text-[#635648] dark:text-[#c9bbaa]'>
-                              {book.author || book.formatLabel}
-                            </p>
-                          </div>
-                        </Link>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Top Shelves */}
-                {books.topShelves.length > 0 && (
-                  <div className='flex flex-wrap gap-2'>
-                    {books.topShelves.map((s) => (
-                      <Link
-                        key={s.key}
-                        href={`/admin/books?shelf=${encodeURIComponent(s.key)}`}
-                        className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-xs font-medium text-[#302821] transition hover:border-[#145b43] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] sm:min-h-[34px] ${FOCUS_RING}`}
-                      >
-                        <span>{s.label}</span>
-                        <span className='font-mono text-[11px] tabular-nums text-[#635648] dark:text-[#c9bbaa]'>
-                          {s.count}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                )}
+                {/* Library Charts: Status donut, Shelf bars, 6-month growth line */}
+                <LibraryInsightsPanel metrics={books.metrics} totalCount={books.totalCount} />
               </>
             )}
           </section>
