@@ -463,6 +463,12 @@ const DeviceBookPicker = () => {
   // Books already in the cloud are skipped. Stops early if R2 isn't configured, or if cancelled.
   const uploadSavedFiles = async (results) => {
     const inCloud = new Set((library || []).filter((b) => b.cloudKey).map((b) => b.id));
+    for (const r of results) {
+      if (r.bookId && inCloud.has(r.bookId)) {
+        const matched = readyItems.find((c) => c.relativePath === r.relativePath);
+        if (matched) update(matched.id, { uploadStatus: 'already', uploadError: '' });
+      }
+    }
     const targets = results
       .filter((r) => r.bookId && !inCloud.has(r.bookId))
       .map((r) => ({ result: r, item: readyItems.find((c) => c.relativePath === r.relativePath) }))
@@ -480,8 +486,12 @@ const DeviceBookPicker = () => {
     for (const [i, { result, item }] of targets.entries()) {
       if (controller.signal.aborted) {
         summary.cancelled = targets.length - i;
+        for (const rest of targets.slice(i)) {
+          update(rest.item.id, { uploadStatus: 'cancelled', uploadError: '' });
+        }
         break;
       }
+      update(item.id, { uploadStatus: 'uploading', uploadError: '' });
       setUploadProgress(`Uploading ${i + 1} of ${targets.length} to Cloudflare: ${item.edit.title || item.name}…`);
       try {
         const askDuplicate = async (duplicate, { fileName }) => {
@@ -498,13 +508,22 @@ const DeviceBookPicker = () => {
           askDuplicate,
           signal: controller.signal
         });
-        if (uploaded) summary.uploaded += 1;
-        else summary.duplicatesSkipped += 1;
+        if (uploaded) {
+          summary.uploaded += 1;
+          update(item.id, { uploadStatus: 'uploaded', uploadError: '' });
+        } else {
+          summary.duplicatesSkipped += 1;
+          update(item.id, { uploadStatus: 'duplicate', uploadError: '' });
+        }
       } catch (error) {
         if (error.name === 'AbortError') {
           summary.cancelled = targets.length - i;
+          for (const rest of targets.slice(i)) {
+            update(rest.item.id, { uploadStatus: 'cancelled', uploadError: '' });
+          }
           break;
         }
+        update(item.id, { uploadStatus: 'error', uploadError: error.message || 'Upload failed.' });
         summary.failed.push({ relativePath: item.relativePath, error: error.message });
         if (error.status === 400 && /not configured/i.test(error.message)) {
           summary.notConfigured = true;
@@ -1019,6 +1038,43 @@ const DeviceBookPicker = () => {
                           )}
                           {item.lookup === 'none' && item.lookupMessage && (
                             <span className='text-stone-600 dark:text-stone-400'>{item.lookupMessage}</span>
+                          )}
+                          {item.uploadStatus === 'uploading' && (
+                            <span className='inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-800 dark:bg-amber-900/40 dark:text-amber-200'>
+                              <FiLoader className='size-3 animate-spin motion-reduce:animate-none' aria-hidden='true' />
+                              Uploading to R2…
+                            </span>
+                          )}
+                          {item.uploadStatus === 'uploaded' && (
+                            <span className='inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'>
+                              <FiUploadCloud className='size-3' aria-hidden='true' />
+                              Uploaded to R2
+                            </span>
+                          )}
+                          {item.uploadStatus === 'already' && (
+                            <span className='inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 font-semibold text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'>
+                              <FiCheck className='size-3' aria-hidden='true' />
+                              Already in R2
+                            </span>
+                          )}
+                          {item.uploadStatus === 'duplicate' && (
+                            <span className='inline-flex items-center gap-1 rounded-full bg-stone-200 px-2 py-0.5 font-semibold text-stone-700 dark:bg-stone-800 dark:text-stone-300'>
+                              Duplicate skipped
+                            </span>
+                          )}
+                          {item.uploadStatus === 'cancelled' && (
+                            <span className='inline-flex items-center gap-1 rounded-full bg-stone-200 px-2 py-0.5 font-semibold text-stone-700 dark:bg-stone-800 dark:text-stone-300'>
+                              Upload cancelled
+                            </span>
+                          )}
+                          {item.uploadStatus === 'error' && (
+                            <span
+                              title={item.uploadError || 'Upload failed'}
+                              className='inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 font-semibold text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+                            >
+                              <FiAlertTriangle className='size-3' aria-hidden='true' />
+                              Upload failed
+                            </span>
                           )}
                           {item.state === 'error' && item.error && (
                             <span className='text-rose-700 dark:text-rose-400'>{item.error}</span>
