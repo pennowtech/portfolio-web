@@ -95,7 +95,8 @@ HOW TO HELP
   - Write a clean markdown \`description\` with **Context**, **Goal**, and **Acceptance criteria** bullets.
 - When asked to define a checklist, call \`create_checklist\` with concise, verifiable items (or \`add_checklist_items\` if extending an existing checklist).
 - When asked to define subtasks, call \`create_subtasks\` with clear, independently shippable engineering steps.
-- Use your tools directly when the user asks you to make a change rather than only pasting markdown into the chat. Reply in concise GitHub-flavored Markdown.`;
+- Use your tools directly when the user asks you to make a change rather than only pasting markdown into the chat. Reply in concise GitHub-flavored Markdown.
+- Omit optional tool arguments you do not have a value for instead of passing \`null\`.`;
 };
 
 export default async function handler(req, res) {

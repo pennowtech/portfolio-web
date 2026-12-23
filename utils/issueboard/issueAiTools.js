@@ -222,17 +222,17 @@ export const ISSUE_TOOLS = [
       const current = await getIssueByKey(parsed.projectKey, parsed.issueNumber);
       if (!current) return { error: `Issue "${parsed.key}" not found.` };
       const statusId =
-        args.statusName !== undefined
+        args.statusName != null
           ? await resolveStatusId(parsed.projectKey, args.statusName)
           : current.statusId || current.status?.id;
       const updated = await updateIssue(
         parsed.projectKey,
         parsed.issueNumber,
         {
-          title: args.title !== undefined ? String(args.title).trim() : current.title,
-          description: args.description !== undefined ? String(args.description).trim() : current.description || '',
-          priority: args.priority !== undefined ? args.priority : current.priority,
-          assignee: args.assignee !== undefined ? args.assignee : current.assignee,
+          title: args.title != null ? String(args.title).trim() : current.title,
+          description: args.description != null ? String(args.description).trim() : current.description || '',
+          priority: args.priority != null ? args.priority : current.priority,
+          assignee: args.assignee != null ? String(args.assignee).trim() || null : current.assignee,
           statusId: statusId ?? current.statusId ?? current.status?.id,
           expectedUpdatedAt: current.updatedAt
         },
