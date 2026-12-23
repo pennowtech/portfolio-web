@@ -319,11 +319,132 @@ const ToolChip = ({ call, result, chatId }) => {
   );
 };
 
+const ISSUE_PREVIEW_TOOLS = new Set([
+  'create_issue',
+  'update_issue',
+  'create_checklist',
+  'add_checklist_items',
+  'create_subtasks'
+]);
+
+const IssueEditPreview = ({ call, args, onChangeArgs, disabled }) => {
+  const { name } = call;
+  if (name === 'create_issue' || name === 'update_issue') {
+    return (
+      <div className='space-y-2 text-xs'>
+        <div className='flex flex-wrap items-center gap-1.5'>
+          {args.projectKey && (
+            <span className='rounded-md bg-[#145b43]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'>
+              {args.projectKey}
+            </span>
+          )}
+          {args.issueKey && (
+            <span className='rounded-md bg-[#145b43]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'>
+              {args.issueKey}
+            </span>
+          )}
+          {name === 'create_issue' && (
+            <select
+              aria-label='Issue type'
+              disabled={disabled}
+              value={args.issueType || 'task'}
+              onChange={(e) => onChangeArgs({ ...args, issueType: e.target.value })}
+              className='rounded-md border border-[#dfd7c8] bg-[#fcf8ef] px-1.5 py-0.5 text-[11px] font-semibold capitalize text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+            >
+              {['task', 'story', 'bug', 'epic'].map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          )}
+          <select
+            aria-label='Issue priority'
+            disabled={disabled}
+            value={args.priority || 'medium'}
+            onChange={(e) => onChangeArgs({ ...args, priority: e.target.value })}
+            className='rounded-md border border-[#dfd7c8] bg-[#fcf8ef] px-1.5 py-0.5 text-[11px] font-semibold capitalize text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+          >
+            {['highest', 'high', 'medium', 'low', 'lowest'].map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+          </select>
+          {name === 'create_issue' && (
+            <input
+              type='number'
+              min={1}
+              max={21}
+              aria-label='Story points'
+              placeholder='pts'
+              disabled={disabled}
+              value={args.storyPoints ?? ''}
+              onChange={(e) =>
+                onChangeArgs({ ...args, storyPoints: e.target.value ? Number(e.target.value) : undefined })
+              }
+              className='w-14 rounded-md border border-[#dfd7c8] bg-[#fcf8ef] px-1.5 py-0.5 text-[11px] font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+            />
+          )}
+        </div>
+        {(args.title !== undefined || name === 'create_issue') && (
+          <input
+            type='text'
+            aria-label='Preview issue title'
+            disabled={disabled}
+            value={args.title || ''}
+            onChange={(e) => onChangeArgs({ ...args, title: e.target.value })}
+            placeholder='Issue title'
+            className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1.5 text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+          />
+        )}
+        {(args.description !== undefined || name === 'create_issue') && (
+          <textarea
+            rows={3}
+            aria-label='Preview issue description'
+            disabled={disabled}
+            value={args.description || ''}
+            onChange={(e) => onChangeArgs({ ...args, description: e.target.value })}
+            placeholder='Description & acceptance criteria…'
+            className='w-full resize-y rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1.5 text-xs leading-relaxed text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+          />
+        )}
+      </div>
+    );
+  }
+  if (name === 'create_checklist' || name === 'add_checklist_items') {
+    return (
+      <div className='space-y-1 text-xs text-[#302821] dark:text-[#faf3e6]'>
+        {args.title && <p className='font-semibold'>{args.title}</p>}
+        <ul className='ml-4 list-disc space-y-0.5 text-[11px] text-[#635648] dark:text-[#c9bbaa]'>
+          {(args.items || []).map((item, idx) => (
+            <li key={idx}>{item}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (name === 'create_subtasks') {
+    return (
+      <ul className='ml-4 list-disc space-y-1 text-[11px] text-[#302821] dark:text-[#faf3e6]'>
+        {(args.subtasks || []).map((sub, idx) => (
+          <li key={idx}>
+            <b>{sub.title}</b>
+            {sub.priority ? <span className='ml-1 text-[#635648] dark:text-[#c9bbaa]'>({sub.priority})</span> : null}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return null;
+};
+
 const PendingApprovalCard = ({ chat }) => {
   const [busy, setBusy] = useState(false);
   const { getReadingPosition, scope = 'books' } = useBookAiContext();
   // Every proposed change starts ticked; untick one to reject just that one.
   const [skipped, setSkipped] = useState(() => new Set());
+  const [editedArgs, setEditedArgs] = useState({});
   const blocks = chat.snapshot?.blocks;
   const isArticle = scope === 'article';
   const chosen = chat.pendingCalls.filter((c) => !skipped.has(c.id)).length;
@@ -333,7 +454,12 @@ const PendingApprovalCard = ({ chat }) => {
     try {
       await resolvePendingCalls(
         chat.id,
-        chat.pendingCalls.map((c) => ({ id: c.id, name: c.name, args: c.args, approved: approveIds.has(c.id) })),
+        chat.pendingCalls.map((c) => ({
+          id: c.id,
+          name: c.name,
+          args: editedArgs[c.id] ?? c.args,
+          approved: approveIds.has(c.id)
+        })),
         { readingPosition: getReadingPosition?.() || null }
       );
     } finally {
@@ -358,6 +484,7 @@ const PendingApprovalCard = ({ chat }) => {
       <ul className='mb-3 space-y-1.5'>
         {chat.pendingCalls.map((call) => {
           const articleEdit = ARTICLE_TOOLS.has(call.name);
+          const issueEdit = ISSUE_PREVIEW_TOOLS.has(call.name);
           const on = !skipped.has(call.id);
           return (
             <li key={call.id} className={`rounded-lg bg-white/80 dark:bg-slate-900/60 ${on ? '' : 'opacity-55'}`}>
@@ -377,7 +504,9 @@ const PendingApprovalCard = ({ chat }) => {
                   ) : (
                     <>
                       {TOOL_LABELS[call.name] || call.name}
-                      {describeArgs(call.name, call.args) ? ` · ${describeArgs(call.name, call.args)}` : ''}
+                      {describeArgs(call.name, editedArgs[call.id] ?? call.args)
+                        ? ` · ${describeArgs(call.name, editedArgs[call.id] ?? call.args)}`
+                        : ''}
                     </>
                   )}
                 </span>
@@ -385,6 +514,16 @@ const PendingApprovalCard = ({ chat }) => {
               {articleEdit && on && (
                 <div className='max-h-80 overflow-y-auto border-t border-amber-100 px-2.5 py-2 dark:border-amber-900/40'>
                   <ArticleEditPreview call={call} blocks={blocks} />
+                </div>
+              )}
+              {issueEdit && on && (
+                <div className='max-h-80 overflow-y-auto border-t border-[#dfd7c8]/60 px-2.5 py-2 dark:border-[#463f37]'>
+                  <IssueEditPreview
+                    call={call}
+                    args={editedArgs[call.id] ?? call.args ?? {}}
+                    disabled={busy}
+                    onChangeArgs={(next) => setEditedArgs((prev) => ({ ...prev, [call.id]: next }))}
+                  />
                 </div>
               )}
             </li>
