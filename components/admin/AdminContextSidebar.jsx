@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { fetchCollections } from '@utils/books/collectionsApi';
+import { BOOK_DRAG_MIME, MOVE_BOOK_EVENT } from '@utils/books/moveCollection';
 import {
   FiBookOpen,
   FiBookmark,
@@ -50,6 +51,14 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd, shelfCounts = nu
 
   // Real, user-editable collections (fetchCollections) replace the fixed 4 once they load.
   const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
+  const [dropTargetShelf, setDropTargetShelf] = useState(null);
+  useEffect(() => {
+    const onHover = (event) => {
+      setDropTargetShelf(event.detail?.shelfId || null);
+    };
+    window.addEventListener('sb:book-drag-hover', onHover);
+    return () => window.removeEventListener('sb:book-drag-hover', onHover);
+  }, []);
   useEffect(() => {
     if (!isBooks && !isOverview) return;
     let cancelled = false;
@@ -131,15 +140,36 @@ export const AdminContextSidebar = ({ expanded, onOpenQuickAdd, shelfCounts = nu
 
             {collections.map(({ id, label }, index) => {
               const Icon = [FiCpu, FiCode, FiBookmark, FiCheckCircle][index % 4];
+              const isDropTarget = dropTargetShelf === id;
               return (
                 <Link
                   key={id}
                   href={`/admin/books?shelf=${id}`}
                   aria-current={router.query.shelf === id ? 'page' : undefined}
+                  data-shelf-dropzone={id}
+                  onDragOver={(event) => {
+                    if (!isBooks || !event.dataTransfer?.types?.includes(BOOK_DRAG_MIME)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    if (dropTargetShelf !== id) setDropTargetShelf(id);
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetShelf === id) setDropTargetShelf(null);
+                  }}
+                  onDrop={(event) => {
+                    if (!isBooks) return;
+                    const bookId = event.dataTransfer?.getData(BOOK_DRAG_MIME);
+                    setDropTargetShelf(null);
+                    if (!bookId) return;
+                    event.preventDefault();
+                    window.dispatchEvent(new CustomEvent(MOVE_BOOK_EVENT, { detail: { bookId, shelfId: id } }));
+                  }}
                   className={`group flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] ${
-                    router.query.shelf === id
-                      ? 'bg-[#145b43]/12 font-semibold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'
-                      : 'text-[#302821] hover:bg-[#dfd7c8]/50 dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                    isDropTarget
+                      ? 'border border-dashed border-[#d38b30] bg-[#d38b30]/20 font-semibold text-[#8d422b] dark:text-[#f2b799]'
+                      : router.query.shelf === id
+                        ? 'bg-[#145b43]/12 font-semibold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'
+                        : 'text-[#302821] hover:bg-[#dfd7c8]/50 dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
                   }`}
                 >
                   <div className='flex min-w-0 items-center gap-2'>

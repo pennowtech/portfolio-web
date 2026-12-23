@@ -45,13 +45,21 @@ import {
   FiHeadphones,
   FiChevronUp,
   FiChevronDown,
-  FiArrowRight
+  FiArrowRight,
+  FiMove
 } from 'react-icons/fi';
 import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
 import { fetchCollections } from '@utils/books/collectionsApi';
+import {
+  BOOK_DRAG_MIME,
+  MOVE_BOOK_EVENT,
+  applyBookCollectionMove,
+  validateMoveToCollection
+} from '@utils/books/moveCollection';
 import StatusDropdown from '@components/admin/books/StatusDropdown';
+import CollectionDropdown from '@components/admin/books/CollectionDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
 import { resolveCoverSources } from '@utils/books/coverUrls';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
@@ -63,6 +71,7 @@ const ManageCollectionsModal = dynamic(() => import('@components/admin/books/Man
 const GenresModal = dynamic(() => import('@components/admin/books/GenresModal'), { ssr: false });
 const QuickAddModal = dynamic(() => import('@components/admin/QuickAddModal'), { ssr: false });
 const CoverGenerator = dynamic(() => import('@components/admin/books/CoverGenerator'), { ssr: false });
+const MoveCollectionModal = dynamic(() => import('@components/admin/books/MoveCollectionModal'), { ssr: false });
 
 const statusShelves = [
   { id: 'available', label: 'Readable' },
@@ -942,6 +951,98 @@ const ReadLink = ({ book, className, children, preferCloud = Boolean(book.cloudK
   </a>
 );
 
+const findDropShelfAtPoint = (x, y) => {
+  const el = document.elementFromPoint(x, y);
+  const zone = el?.closest?.('[data-collection-dropzone], [data-shelf-dropzone]');
+  if (!zone) return null;
+  return zone.getAttribute('data-collection-dropzone') || zone.getAttribute('data-shelf-dropzone') || null;
+};
+
+const beginLongPressBookDrag = (event, book, callbacks) => {
+  if (event.button !== undefined && event.button !== 0) return;
+  // Let footer action buttons (Read, Open, Progress, Move, Delete) handle their own clicks.
+  if (event.target?.closest?.('[data-book-actions]')) return;
+
+  const startX = event.clientX;
+  const startY = event.clientY;
+  let lastX = startX;
+  let lastY = startY;
+  let dragActive = false;
+  let activeTarget = null;
+  let holdTimer = null;
+
+  function onTouchMove(touchEvent) {
+    if (dragActive) touchEvent.preventDefault();
+  }
+
+  function onScrollBeforeDrag() {
+    if (!dragActive) cleanup();
+  }
+
+  function cleanup() {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerUp);
+    window.removeEventListener('pointercancel', onPointerUp);
+    window.removeEventListener('touchmove', onTouchMove);
+    window.removeEventListener('scroll', onScrollBeforeDrag, true);
+    if (dragActive) {
+      document.body.style.userSelect = '';
+      callbacks.onDragEnd();
+    }
+  }
+
+  function onPointerMove(moveEvent) {
+    lastX = moveEvent.clientX;
+    lastY = moveEvent.clientY;
+    if (!dragActive) {
+      // User is scrolling or moving normally before hold completed: cancel long-press.
+      if (Math.hypot(lastX - startX, lastY - startY) > 8) cleanup();
+      return;
+    }
+
+    moveEvent.preventDefault?.();
+    callbacks.onDragMove({ book, x: lastX, y: lastY });
+
+    // Smooth edge auto-scroll when dragging near viewport top/bottom.
+    if (lastY < 80) window.scrollBy(0, -14);
+    else if (lastY > window.innerHeight - 80) window.scrollBy(0, 14);
+
+    const shelfId = findDropShelfAtPoint(lastX, lastY);
+    const validTarget = shelfId && shelfId !== book.shelf ? shelfId : null;
+    if (validTarget !== activeTarget) {
+      activeTarget = validTarget;
+      callbacks.onTargetChange(validTarget);
+    }
+  }
+
+  function onPointerUp() {
+    const target = dragActive ? activeTarget : null;
+    cleanup();
+    if (target && target !== book.shelf) callbacks.onDrop(book, target);
+  }
+
+  holdTimer = setTimeout(() => {
+    dragActive = true;
+    document.body.style.userSelect = 'none';
+    callbacks.onDragStart({ book, x: lastX, y: lastY });
+    try {
+      navigator.vibrate?.(20);
+    } catch {
+      // Ignore browsers without vibration support.
+    }
+  }, 280);
+
+  window.addEventListener('pointermove', onPointerMove, { passive: false });
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
+  window.addEventListener('touchmove', onTouchMove, { passive: false });
+  window.addEventListener('scroll', onScrollBeforeDrag, true);
+};
+
 const BooksPage = ({ adminEmail }) => {
   const router = useRouter();
   const mobile = usePhoneLayout();
@@ -955,6 +1056,12 @@ const BooksPage = ({ adminEmail }) => {
   const [collections, setCollections] = useState(BOOK_SHELVES.filter((s) => s.id !== 'all'));
   const [manageCollectionsOpen, setManageCollectionsOpen] = useState(false);
   const [genresModalOpen, setGenresModalOpen] = useState(false);
+  const [moveBookTarget, setMoveBookTarget] = useState(null);
+  const [draggingBookId, setDraggingBookId] = useState(null);
+  const [dropTargetShelf, setDropTargetShelf] = useState(null);
+  const [pointerDrag, setPointerDrag] = useState(null); // { book, x, y }
+  const dragStateRef = useRef(null);
+  const suppressCardClickRef = useRef(false);
   const [lastLoadedAt, setLastLoadedAt] = useState(null);
   const [activeShelf, setActiveShelf] = useState('all');
   const [viewMode, setViewMode] = useState('shelves');
@@ -1603,7 +1710,11 @@ const BooksPage = ({ adminEmail }) => {
         return true;
       }
       const updated = await updatePersistedBook(activeDetailBook.id, edits);
-      setBooks((current) => current.map((book) => (book.id === activeDetailBook.id ? updated : book)));
+      setBooks((current) =>
+        edits.shelf !== undefined
+          ? applyBookCollectionMove(current, updated)
+          : current.map((book) => (book.id === activeDetailBook.id ? updated : book))
+      );
       setActiveDetailBook(updated);
       setDetailPageInput(String(updated?.currentPage || 0));
       setDetailSnapshot(null);
@@ -1803,6 +1914,93 @@ const BooksPage = ({ adminEmail }) => {
     }
   };
 
+  const moveBookToCollection = useCallback(
+    async (book, targetShelfId) => {
+      const validation = validateMoveToCollection(book, targetShelfId, collections);
+      if (!validation.ok) {
+        showToast({ message: validation.message });
+        throw new Error(validation.message);
+      }
+      if (validation.noop) return;
+
+      const previousBooks = books;
+      const previousShelf = book.shelf;
+      const optimisticBook = { ...book, shelf: validation.targetId };
+      setBooks((current) => applyBookCollectionMove(current, optimisticBook));
+      setActiveDetailBook((current) =>
+        current?.id === book.id ? { ...current, shelf: validation.targetId } : current
+      );
+
+      try {
+        const updated = await updatePersistedBook(book.id, { shelf: validation.targetId });
+        setBooks((current) => applyBookCollectionMove(current, updated));
+        setActiveDetailBook((current) => (current?.id === book.id ? updated : current));
+        showToast({
+          message: `Moved “${book.title}” to ${validation.targetLabel}.`,
+          undo: async () => {
+            const restored = await updatePersistedBook(book.id, { shelf: previousShelf });
+            setBooks((current) => applyBookCollectionMove(current, restored));
+            setActiveDetailBook((current) => (current?.id === book.id ? restored : current));
+            showToast({ message: `Restored “${book.title}” to ${shelfLabelOf(previousShelf, collections)}.` });
+          }
+        });
+      } catch (err) {
+        setBooks(previousBooks);
+        setActiveDetailBook((current) => (current?.id === book.id ? { ...current, shelf: previousShelf } : current));
+        const message = err?.message || 'Could not move book to that collection.';
+        showToast({ message });
+        throw new Error(message);
+      }
+    },
+    [books, collections, showToast]
+  );
+
+  useEffect(() => {
+    const onMoveBookEvent = (event) => {
+      const { bookId, shelfId } = event.detail || {};
+      const targetBook = books.find((entry) => entry.id === bookId);
+      if (targetBook && shelfId) moveBookToCollection(targetBook, shelfId).catch(() => {});
+    };
+    window.addEventListener(MOVE_BOOK_EVENT, onMoveBookEvent);
+    return () => window.removeEventListener(MOVE_BOOK_EVENT, onMoveBookEvent);
+  }, [books, moveBookToCollection]);
+
+  const startLongPressDrag = useCallback(
+    (event, book) => {
+      beginLongPressBookDrag(event, book, {
+        onDragStart: ({ book: nextBook, x, y }) => {
+          suppressCardClickRef.current = true;
+          dragStateRef.current = { book: nextBook, activeTarget: null };
+          setDraggingBookId(nextBook.id);
+          setPointerDrag({ book: nextBook, x, y });
+        },
+        onDragMove: ({ book: nextBook, x, y }) => {
+          setPointerDrag({ book: nextBook, x, y });
+        },
+        onTargetChange: (validTarget) => {
+          if (dragStateRef.current) dragStateRef.current.activeTarget = validTarget;
+          setDropTargetShelf(validTarget);
+          window.dispatchEvent(new CustomEvent('sb:book-drag-hover', { detail: { shelfId: validTarget } }));
+        },
+        onDragEnd: () => {
+          dragStateRef.current = null;
+          setDraggingBookId(null);
+          setDropTargetShelf(null);
+          setPointerDrag(null);
+          window.dispatchEvent(new CustomEvent('sb:book-drag-hover', { detail: { shelfId: null } }));
+          // Clear click suppression shortly after pointerup if no synthetic click fired.
+          setTimeout(() => {
+            suppressCardClickRef.current = false;
+          }, 200);
+        },
+        onDrop: (droppedBook, target) => {
+          moveBookToCollection(droppedBook, target).catch(() => {});
+        }
+      });
+    },
+    [moveBookToCollection]
+  );
+
   const handleBulkShelf = async (shelf) => {
     const ids = [...selectedIds];
     const before = books.filter((b) => ids.includes(b.id)).map((b) => ({ id: b.id, shelf: b.shelf }));
@@ -1921,6 +2119,16 @@ const BooksPage = ({ adminEmail }) => {
         >
           <FiEdit2 className='size-3.5' aria-hidden='true' /> {!compact && 'Progress'}
         </button>
+        <button
+          type='button'
+          onClick={() => setMoveBookTarget(book)}
+          className={actionClass}
+          aria-label={`Move ${book.title} to another collection`}
+          title='Move to collection'
+          data-testid={`move-book-${book.id}`}
+        >
+          <FiLayers className='size-3.5' aria-hidden='true' /> {!compact && 'Move'}
+        </button>
         {!mobile && (
           <button
             type='button'
@@ -1940,10 +2148,18 @@ const BooksPage = ({ adminEmail }) => {
     const pages = pageCountOf(book);
     const pct = progressOf(book);
     const { label: formatLabel, Icon: FormatIcon } = formatInfo(book.format);
+    const isDragging = draggingBookId === book.id;
     return (
       <article
         key={book.id}
-        className='group relative flex flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(28,25,23,0.12)] focus-within:ring-2 focus-within:ring-amber-500 dark:border-stone-800 dark:bg-stone-950/70'
+        data-book-card={book.id}
+        onPointerDown={(event) => startLongPressDrag(event, book)}
+        onContextMenu={(event) => {
+          if (draggingBookId === book.id) event.preventDefault();
+        }}
+        className={`group relative flex select-none flex-col overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-[0_8px_24px_rgba(28,25,23,0.12)] focus-within:ring-2 focus-within:ring-amber-500 dark:border-stone-800 dark:bg-stone-950/70 ${
+          isDragging ? 'scale-[0.98] opacity-55 ring-2 ring-[#d38b30]' : ''
+        }`}
       >
         <div className='flex gap-3 p-4'>
           <div className='w-20 shrink-0'>{renderCardCover(book, 'h-28')}</div>
@@ -1956,7 +2172,15 @@ const BooksPage = ({ adminEmail }) => {
               {/* Stretched button: the whole card opens the record; footer actions sit above it. */}
               <button
                 type='button'
-                onClick={() => openBookDetail(book)}
+                onClick={(event) => {
+                  if (suppressCardClickRef.current) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    suppressCardClickRef.current = false;
+                    return;
+                  }
+                  openBookDetail(book);
+                }}
                 className="line-clamp-2 text-left after:absolute after:inset-0 after:content-[''] hover:text-amber-800 focus-visible:outline-none dark:hover:text-amber-300"
               >
                 {book.title}
@@ -1985,7 +2209,10 @@ const BooksPage = ({ adminEmail }) => {
             {book.description}
           </p>
         )}
-        <div className='relative z-10 mt-auto border-t border-stone-200 px-2 py-0.5 dark:border-stone-800'>
+        <div
+          data-book-actions
+          className='relative z-10 mt-auto border-t border-stone-200 px-2 py-0.5 dark:border-stone-800'
+        >
           {renderBookActions(book)}
         </div>
       </article>
@@ -2780,30 +3007,65 @@ const BooksPage = ({ adminEmail }) => {
                   const shelfBooks = filteredBooks.filter((b) => b.shelf === collection.id);
                   const ShelfIcon = shelfDef?.icon || FiLayers;
 
+                  const isDropTarget = dropTargetShelf === collection.id && draggingBookId;
+                  const draggingBook = draggingBookId ? books.find((b) => b.id === draggingBookId) : null;
+                  const canDropHere = Boolean(draggingBook && draggingBook.shelf !== collection.id);
+
                   return (
                     <section
                       key={collection.id}
                       aria-labelledby={`shelf-heading-${collection.id}`}
-                      className='space-y-4'
+                      data-collection-dropzone={collection.id}
+                      onDragOver={(event) => {
+                        if (!draggingBookId && !event.dataTransfer?.types?.includes(BOOK_DRAG_MIME)) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = 'move';
+                        if (dropTargetShelf !== collection.id) setDropTargetShelf(collection.id);
+                      }}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget) && dropTargetShelf === collection.id) {
+                          setDropTargetShelf(null);
+                        }
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        const bookId = event.dataTransfer?.getData(BOOK_DRAG_MIME) || draggingBookId;
+                        setDropTargetShelf(null);
+                        setDraggingBookId(null);
+                        const dragged = books.find((b) => b.id === bookId);
+                        if (dragged) moveBookToCollection(dragged, collection.id).catch(() => {});
+                      }}
+                      className={`space-y-4 rounded-2xl p-2 -m-2 transition ${
+                        isDropTarget && canDropHere
+                          ? 'bg-[#d38b30]/10 ring-2 ring-dashed ring-[#d38b30] dark:bg-[#d38b30]/15'
+                          : ''
+                      }`}
                     >
-                      <div className='flex items-start gap-3 border-b border-stone-200 pb-3 dark:border-stone-800'>
-                        <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'>
-                          <ShelfIcon className='size-4' aria-hidden='true' />
-                        </span>
-                        <div className='min-w-0'>
-                          <h2
-                            id={`shelf-heading-${collection.id}`}
-                            className='text-base font-bold tracking-tight text-stone-900 dark:text-white'
-                          >
-                            {collection.label}{' '}
-                            <span className='ml-1 text-xs font-semibold tabular-nums text-stone-600 dark:text-stone-400'>
-                              {shelfBooks.length} {shelfBooks.length === 1 ? 'book' : 'books'}
-                            </span>
-                          </h2>
-                          {shelfDef?.subtitle && (
-                            <p className='mt-0.5 text-xs text-stone-600 dark:text-stone-400'>{shelfDef.subtitle}</p>
-                          )}
+                      <div className='flex items-start justify-between gap-3 border-b border-stone-200 pb-3 dark:border-stone-800'>
+                        <div className='flex items-start gap-3 min-w-0'>
+                          <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'>
+                            <ShelfIcon className='size-4' aria-hidden='true' />
+                          </span>
+                          <div className='min-w-0'>
+                            <h2
+                              id={`shelf-heading-${collection.id}`}
+                              className='text-base font-bold tracking-tight text-stone-900 dark:text-white'
+                            >
+                              {collection.label}{' '}
+                              <span className='ml-1 text-xs font-semibold tabular-nums text-stone-600 dark:text-stone-400'>
+                                {shelfBooks.length} {shelfBooks.length === 1 ? 'book' : 'books'}
+                              </span>
+                            </h2>
+                            {shelfDef?.subtitle && (
+                              <p className='mt-0.5 text-xs text-stone-600 dark:text-stone-400'>{shelfDef.subtitle}</p>
+                            )}
+                          </div>
                         </div>
+                        {isDropTarget && canDropHere && (
+                          <span className='shrink-0 rounded-full bg-[#d38b30] px-2.5 py-1 text-[11px] font-bold text-white'>
+                            Drop to move here
+                          </span>
+                        )}
                       </div>
 
                       {shelfBooks.length === 0 ? (
@@ -3067,6 +3329,33 @@ const BooksPage = ({ adminEmail }) => {
                 refreshBooks();
               }}
               onClose={() => setManageCollectionsOpen(false)}
+            />
+          )}
+
+          {pointerDrag && (
+            <div
+              aria-hidden='true'
+              data-testid='drag-ghost'
+              style={{
+                position: 'fixed',
+                left: pointerDrag.x + 14,
+                top: pointerDrag.y + 14,
+                pointerEvents: 'none',
+                zIndex: 100
+              }}
+              className='flex max-w-[240px] items-center gap-2 rounded-xl border border-[#d38b30] bg-[#fcf8ef] px-3 py-2 text-xs font-semibold text-[#302821] shadow-xl dark:bg-[#21221f] dark:text-[#faf3e6]'
+            >
+              <FiMove className='size-3.5 shrink-0 text-[#d38b30]' />
+              <span className='truncate'>{pointerDrag.book.title}</span>
+            </div>
+          )}
+
+          {moveBookTarget && (
+            <MoveCollectionModal
+              book={moveBookTarget}
+              collections={collections}
+              onMove={moveBookToCollection}
+              onClose={() => setMoveBookTarget(null)}
             />
           )}
 
@@ -3571,6 +3860,15 @@ const BooksPage = ({ adminEmail }) => {
                       <div className='flex flex-wrap items-center gap-2 pt-2.5 text-xs font-sans'>
                         {detailEditMode ? (
                           <div className='flex flex-wrap items-center gap-2 w-full'>
+                            <div className='inline-flex items-center gap-1.5 text-xs text-slate-700 dark:text-neutral-300'>
+                              <span className='text-stone-600 dark:text-stone-400'>Collection:</span>
+                              <CollectionDropdown
+                                label='Book collection'
+                                value={activeDetailBook.shelf || ''}
+                                collections={collections}
+                                onChange={(shelf) => setActiveDetailBook({ ...activeDetailBook, shelf })}
+                              />
+                            </div>
                             <InlineText
                               value={activeDetailBook.language || ''}
                               onChange={(val) => {
