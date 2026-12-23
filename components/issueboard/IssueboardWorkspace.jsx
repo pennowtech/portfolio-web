@@ -912,10 +912,34 @@ const Overview = ({ returnTo, data, allProjects = false, onCompleteSprint, onNot
           Issue triage
         </h2>
         <div className='relative border-b border-[#dfd7c8] dark:border-[#463f37]'>
+          <div className='p-2 md:hidden'>
+            <label htmlFor='overview-queue-filter-select' className='sr-only'>
+              Filter issues
+            </label>
+            <select
+              id='overview-queue-filter-select'
+              name='queue-filter'
+              value={selected.key}
+              onChange={(event) => {
+                router.push(queueHref(event.target.value), undefined, { shallow: true, scroll: false });
+              }}
+              className={`min-h-11 w-full rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-base font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+            >
+              {QUEUES.map((queue) => (
+                <option
+                  key={queue.key}
+                  value={queue.key}
+                  className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                >
+                  {queue.label} ({queueItems[queue.key].length})
+                </option>
+              ))}
+            </select>
+          </div>
           <nav
             ref={tabsRef}
             aria-label='Triage queues'
-            className='flex gap-0.5 overflow-x-auto p-2 [scrollbar-width:none] sm:flex-wrap'
+            className='hidden gap-0.5 overflow-x-auto p-2 [scrollbar-width:none] md:flex md:flex-wrap'
           >
             {QUEUES.map((queue, index) => {
               const count = queueItems[queue.key].length;
@@ -952,7 +976,7 @@ const Overview = ({ returnTo, data, allProjects = false, onCompleteSprint, onNot
           {fade && (
             <span
               aria-hidden='true'
-              className='pointer-events-none absolute inset-y-0 right-0 w-10 rounded-tr-xl bg-gradient-to-l from-[#fffcf5] sm:hidden dark:from-[#21221f]'
+              className='pointer-events-none absolute inset-y-0 right-0 hidden w-10 rounded-tr-xl bg-gradient-to-l from-[#fffcf5] dark:from-[#21221f]'
             />
           )}
         </div>
