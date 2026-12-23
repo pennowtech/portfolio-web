@@ -51,6 +51,7 @@ const settingsSections = [
   'Workflow',
   'Issue types',
   'Priorities',
+  'Categories',
   'Labels',
   'Access',
   'Danger zone'
@@ -643,6 +644,251 @@ const LabelsPanel = ({ project }) => {
   );
 };
 
+const CATEGORY_PALETTE = [
+  { backgroundColor: '#dcfce7', textColor: '#14532d' },
+  { backgroundColor: '#fef3c7', textColor: '#78350f' },
+  { backgroundColor: '#ffedd5', textColor: '#9a3412' },
+  { backgroundColor: '#fae8ff', textColor: '#701a75' },
+  { backgroundColor: '#ffe4e6', textColor: '#881337' },
+  { backgroundColor: '#e2e8f0', textColor: '#1e293b' },
+  { backgroundColor: '#ecfccb', textColor: '#365314' },
+  { backgroundColor: '#f5efe2', textColor: '#4a3d31' }
+];
+
+const CategoryEditRow = ({ form, onChange, onSave, onCancel, busy }) => (
+  <div className='space-y-2 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-3 dark:border-[#463f37] dark:bg-[#191a18]'>
+    <input
+      value={form.name}
+      onChange={(event) => onChange({ ...form, name: event.target.value })}
+      placeholder='Category name (e.g. Library, Issueboard, Website)'
+      aria-label='Category name'
+      className='min-h-10 w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1.5 text-sm text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+    />
+    <div className='flex flex-wrap items-center gap-2'>
+      {CATEGORY_PALETTE.map((swatch) => (
+        <button
+          key={swatch.backgroundColor}
+          type='button'
+          onClick={() => onChange({ ...form, backgroundColor: swatch.backgroundColor, textColor: swatch.textColor })}
+          aria-label={`Use category color ${swatch.backgroundColor}`}
+          className={`size-6 rounded-full border-2 ${form.backgroundColor === swatch.backgroundColor ? 'border-[#145b43] dark:border-[#88dbb6]' : 'border-transparent'}`}
+          style={{ backgroundColor: swatch.backgroundColor }}
+        />
+      ))}
+      <div className='ml-auto flex gap-1'>
+        <button
+          type='button'
+          onClick={onSave}
+          disabled={busy || !form.name.trim()}
+          className='min-h-9 rounded-lg bg-[#145b43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#104a36] disabled:cursor-wait disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+        >
+          Save
+        </button>
+        <button
+          type='button'
+          onClick={onCancel}
+          disabled={busy}
+          aria-label='Cancel category edit'
+          className='min-h-9 rounded-lg px-2 py-1.5 text-xs font-bold hover:bg-[#dfd7c8]/60 dark:hover:bg-[#2f302b]'
+        >
+          <FiX />
+        </button>
+      </div>
+    </div>
+  </div>
+);
+
+const CategoriesPanel = ({ project, onChanged }) => {
+  const [status, setStatus] = useState('loading');
+  const [categories, setCategories] = useState([]);
+  const [error, setError] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [newForm, setNewForm] = useState({ name: '', ...CATEGORY_PALETTE[0] });
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    setStatus('loading');
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/categories`, {
+      headers: { Accept: 'application/json' }
+    });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not load categories.');
+      setStatus('error');
+      return;
+    }
+    setCategories(payload.categories || []);
+    setStatus('ready');
+  };
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.key]);
+
+  const handleCreate = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/categories`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        name: newForm.name.trim(),
+        backgroundColor: newForm.backgroundColor,
+        textColor: newForm.textColor
+      })
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not create category.');
+      return;
+    }
+    setCategories((current) => [...current, payload.category].sort((a, b) => a.name.localeCompare(b.name)));
+    setAdding(false);
+    setNewForm({ name: '', ...CATEGORY_PALETTE[0] });
+    onChanged?.();
+  };
+
+  const handleSaveEdit = async () => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/categories/${encodeURIComponent(editingId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        name: editForm.name.trim(),
+        backgroundColor: editForm.backgroundColor,
+        textColor: editForm.textColor
+      })
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not update category.');
+      return;
+    }
+    setCategories((current) => current.map((entry) => (entry.id === payload.category.id ? payload.category : entry)));
+    setEditingId(null);
+    setEditForm(null);
+    onChanged?.();
+  };
+
+  const handleDelete = async (categoryId) => {
+    setBusy(true);
+    setError(null);
+    const response = await fetch(`/api/issueboard/categories/${encodeURIComponent(categoryId)}`, {
+      method: 'DELETE',
+      headers: { Accept: 'application/json' }
+    });
+    const payload = await response.json().catch(() => null);
+    setBusy(false);
+    if (!response.ok || !payload?.ok) {
+      setError(payload?.error?.message || 'Could not delete category.');
+      return;
+    }
+    setCategories((current) => current.filter((entry) => entry.id !== categoryId));
+    onChanged?.();
+  };
+
+  return (
+    <>
+      <div className='flex flex-wrap items-start justify-between gap-2'>
+        <PanelHeading
+          title='Issue categories'
+          description='Define colored product areas (e.g. Library, Website, Issueboard) shown as capsules on the Backlog board.'
+        />
+        <button
+          type='button'
+          onClick={() => {
+            setAdding(true);
+            setEditingId(null);
+            setNewForm({ name: '', ...CATEGORY_PALETTE[categories.length % CATEGORY_PALETTE.length] });
+          }}
+          className='inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl bg-[#145b43] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#104a36] dark:bg-[#88dbb6] dark:text-[#191a18]'
+        >
+          <FiPlus className='size-3.5' aria-hidden='true' /> Add category
+        </button>
+      </div>
+      {status === 'loading' && <p className='text-sm text-[#635648] dark:text-[#c9bbaa]'>Loading categories…</p>}
+      {status === 'error' && <p className='text-sm text-rose-600 dark:text-rose-300'>{error}</p>}
+      {status === 'ready' && (
+        <div className='mt-3 space-y-2'>
+          {adding && (
+            <CategoryEditRow
+              form={newForm}
+              onChange={setNewForm}
+              onSave={handleCreate}
+              onCancel={() => setAdding(false)}
+              busy={busy}
+            />
+          )}
+          {categories.length === 0 && !adding && (
+            <p className='text-sm text-[#635648] dark:text-[#c9bbaa]'>
+              No categories yet. Add one to color-code issues on the Backlog board.
+            </p>
+          )}
+          {categories.map((category) =>
+            editingId === category.id ? (
+              <CategoryEditRow
+                key={category.id}
+                form={editForm}
+                onChange={setEditForm}
+                onSave={handleSaveEdit}
+                onCancel={() => setEditingId(null)}
+                busy={busy}
+              />
+            ) : (
+              <div
+                key={category.id}
+                className='flex items-center gap-3 rounded-xl border border-[#dfd7c8] px-3 py-2.5 dark:border-[#463f37]'
+              >
+                <span
+                  className='inline-flex items-center rounded-full px-2.5 py-1 text-xs font-bold leading-none'
+                  style={{ backgroundColor: category.backgroundColor, color: category.textColor }}
+                >
+                  {category.name}
+                </span>
+                <div className='ml-auto flex gap-1'>
+                  <button
+                    type='button'
+                    onClick={() => {
+                      setEditingId(category.id);
+                      setEditForm({
+                        name: category.name,
+                        backgroundColor: category.backgroundColor,
+                        textColor: category.textColor
+                      });
+                      setAdding(false);
+                    }}
+                    className='min-h-9 rounded-lg px-2.5 py-1 text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => handleDelete(category.id)}
+                    disabled={busy}
+                    aria-label={`Delete ${category.name}`}
+                    className='min-h-9 rounded-lg p-1.5 text-[#635648] hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50 dark:text-[#c9bbaa] dark:hover:bg-rose-950'
+                  >
+                    <FiTrash2 className='size-3.5' />
+                  </button>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      )}
+      {status === 'ready' && error && (
+        <p className='mt-2 text-xs font-semibold text-rose-600 dark:text-rose-300'>{error}</p>
+      )}
+    </>
+  );
+};
+
 const UsersPanel = ({ project }) => {
   const [users, setUsers] = useState([]);
   const [status, setStatus] = useState('loading');
@@ -877,7 +1123,8 @@ const SettingsPanel = ({
   saveError,
   archiveState,
   onArchive,
-  onCancelArchive
+  onCancelArchive,
+  onCategoriesChanged
 }) => {
   if (section === 'Details')
     return <DetailsPanel project={project} form={form} onFieldChange={onFieldChange} saveError={saveError} />;
@@ -921,6 +1168,7 @@ const SettingsPanel = ({
         />
       </>
     );
+  if (section === 'Categories') return <CategoriesPanel project={project} onChanged={onCategoriesChanged} />;
   if (section === 'Labels') return <LabelsPanel project={project} />;
   if (section === 'Access')
     return (
@@ -991,7 +1239,7 @@ const SettingsPanel = ({
   );
 };
 
-export const ProjectSettingsView = ({ project, onProjectUpdated, onProjectArchived }) => {
+export const ProjectSettingsView = ({ project, onProjectUpdated, onProjectArchived, onCategoriesChanged }) => {
   const [section, setSection] = useState('Details');
   const [form, setForm] = useState({
     name: project.name,
@@ -1079,6 +1327,7 @@ export const ProjectSettingsView = ({ project, onProjectUpdated, onProjectArchiv
             project={project}
             form={form}
             onFieldChange={onFieldChange}
+            onCategoriesChanged={onCategoriesChanged}
             saveError={saveError}
             archiveState={archiveState}
             onArchive={onArchive}

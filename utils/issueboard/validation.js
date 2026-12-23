@@ -81,6 +81,22 @@ export const updateLabelSchema = z
   })
   .strict();
 
+export const createCategorySchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    backgroundColor: hexColorSchema.optional(),
+    textColor: hexColorSchema.optional()
+  })
+  .strict();
+
+export const updateCategorySchema = z
+  .object({
+    name: z.string().trim().min(1).max(40),
+    backgroundColor: hexColorSchema,
+    textColor: hexColorSchema
+  })
+  .strict();
+
 export const createIssueSchema = z
   .object({
     projectKey: z
@@ -100,7 +116,8 @@ export const createIssueSchema = z
     storyPoints: z.number().min(0).max(999).optional(),
     dueAt: z.string().datetime().optional(),
     parentIssueId: z.string().uuid().optional(),
-    statusId: z.string().uuid().optional()
+    statusId: z.string().uuid().optional(),
+    categoryId: z.string().uuid().nullish()
   })
   .strict();
 
@@ -115,6 +132,7 @@ export const updateIssueSchema = z
     priority: z.enum(['highest', 'high', 'medium', 'low', 'lowest']),
     assignee: z.string().trim().max(200).nullish(),
     statusId: z.string().uuid(),
+    categoryId: z.string().uuid().nullish(),
     expectedUpdatedAt: z.string().datetime({ offset: true })
   })
   .strict();
@@ -200,7 +218,7 @@ export const startSprintSchema = z
 
 export const completeSprintSchema = z
   .object({
-    destinationSprintId: z.string().uuid().optional()
+    destinationSprintId: z.string().uuid().nullish()
   })
   .strict();
 

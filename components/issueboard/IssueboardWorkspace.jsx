@@ -310,6 +310,7 @@ const toDisplayIssue = (issue) => ({
   title: issue.title,
   description: issue.description || '',
   status: issue.status?.name || 'Backlog',
+  statusCategory: issue.status?.category || null,
   statusId: issue.status?.id || issue.statusId,
   sprintId: issue.sprintId,
   workState: capitalize(issue.workState) || 'Normal',
@@ -317,6 +318,8 @@ const toDisplayIssue = (issue) => ({
   rawPriority: issue.priority,
   estimate: issue.storyPoints ?? undefined,
   assignee: issue.assignee || null,
+  categoryId: issue.categoryId || issue.category?.id || null,
+  category: issue.category || null,
   labels: issue.labels || [],
   checklist: null,
   checklistItems: [],
@@ -571,7 +574,11 @@ const NoProjectsNotice = () => (
   </div>
 );
 
-const isDone = (issue) => issue.status?.category === 'done';
+const isDone = (issue) => {
+  const category = issue.status?.category || issue.statusCategory;
+  const workState = String(issue.workState || '').toLowerCase();
+  return category === 'done' || workState === 'done' || workState === 'rejected';
+};
 const assigneeMatches = (issue, assignee) =>
   !assignee ||
   (assignee === '__unassigned__'
@@ -1361,7 +1368,7 @@ const StartSprintForm = ({ onStart, onClose }) => {
 };
 
 const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => (
-  <div className='grid grid-cols-[auto_1fr_auto_auto] items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-0 dark:border-slate-800'>
+  <div className='grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-0 dark:border-slate-800'>
     <CreatorAvatar creator={issue.creator} />
     <IssueLink issue={issue} returnTo={returnTo}>
       <div className='flex items-center gap-2'>
@@ -1371,6 +1378,7 @@ const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => (
       </div>
       <IssueMeta issue={issue} showPriority />
     </IssueLink>
+    <CategoryCapsule category={issue.category} className='hidden sm:inline-flex' />
     <span
       className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-bold ${badgeClass(issue.status)}`}
     >
@@ -1637,7 +1645,8 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
     const statusName =
       iss.status?.name?.toLowerCase?.() || (typeof iss.status === 'string' ? iss.status.toLowerCase() : '');
     const category = iss.status?.category?.toLowerCase?.() || '';
-    return category === 'done' || statusName === 'done';
+    const workState = String(iss.workState || '').toLowerCase();
+    return category === 'done' || statusName === 'done' || workState === 'done' || workState === 'rejected';
   }).length;
   const percentDone = sprintIssues.length > 0 ? Math.round((doneCount / sprintIssues.length) * 100) : 0;
 
@@ -1922,9 +1931,35 @@ const BacklogSprintSidebar = ({
   );
 };
 
-const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = false, movePending = false }) => {
+export const CategoryCapsule = ({ category, className = '' }) => {
+  const hasCategory = Boolean(category?.name);
+  const style = hasCategory ? { backgroundColor: category.backgroundColor, color: category.textColor } : undefined;
+  return (
+    <span
+      title={hasCategory ? `Category: ${category.name}` : 'No category assigned'}
+      style={style}
+      className={`inline-flex max-w-[8rem] shrink-0 items-center justify-center truncate rounded-full px-2.5 py-1 text-[10px] font-bold leading-none ${
+        hasCategory ? 'ring-1 ring-black/5' : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
+      } ${className}`.trim()}
+    >
+      {hasCategory ? category.name : 'Uncategorized'}
+    </span>
+  );
+};
+
+const BacklogIssueRow = ({
+  issue,
+  sprints,
+  categories = [],
+  returnTo,
+  onMoveSprint,
+  onUpdateCategory,
+  isChild = false,
+  movePending = false
+}) => {
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
   const sprintLabel = currentSprint?.name || 'Backlog';
+  const hasCategory = Boolean(issue.category?.name);
 
   return (
     <div
@@ -1960,21 +1995,47 @@ const BacklogIssueRow = ({ issue, sprints, returnTo, onMoveSprint, isChild = fal
         </span>
       </div>
       <div className='flex flex-wrap items-center gap-2 sm:shrink-0'>
-        <span
-          title={sprintLabel}
-          className={`hidden sm:inline-flex max-w-full sm:w-24 shrink-0 text-center truncate min-h-6 items-center justify-center rounded-full px-2 text-[10px] font-bold ${
-            issue.sprintId
-              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800'
-              : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
-          }`}
-        >
-          {movePending ? 'Moving…' : sprintLabel}
-        </span>
+        {onUpdateCategory ? (
+          <select
+            value={issue.categoryId || issue.category?.id || ''}
+            onChange={(e) => onUpdateCategory(issue, e.target.value || null)}
+            aria-label={`Category for ${issue.key}`}
+            title={hasCategory ? `Category: ${issue.category.name}` : 'Assign category'}
+            style={
+              hasCategory
+                ? { backgroundColor: issue.category.backgroundColor, color: issue.category.textColor }
+                : undefined
+            }
+            className={`min-h-[44px] sm:min-h-0 max-w-[9rem] shrink-0 cursor-pointer truncate rounded-full border-0 px-2.5 py-1 text-base sm:text-[10px] font-bold leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] ${
+              hasCategory ? 'ring-1 ring-black/10' : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
+            }`}
+          >
+            <option value='' className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+              Uncategorized
+            </option>
+            {categories.map((cat) => (
+              <option
+                key={cat.id}
+                value={cat.id}
+                className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+              >
+                {cat.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <CategoryCapsule category={issue.category} />
+        )}
+        {movePending && (
+          <span className='inline-flex items-center rounded-full bg-[#f7f1e3] px-2 py-0.5 text-[10px] font-semibold text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'>
+            Moving…
+          </span>
+        )}
         <select
           disabled={movePending}
           value={issue.sprintId || ''}
           onChange={(e) => onMoveSprint(issue, e.target.value || null)}
-          aria-label={`Move ${issue.key} to sprint`}
+          aria-label={`Move ${issue.key} to sprint (currently ${sprintLabel})`}
           className='min-h-[44px] sm:min-h-0 flex-1 sm:flex-none sm:w-28 shrink-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] pl-2 pr-6 py-0.5 text-base sm:text-[10px] font-medium text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] truncate'
         >
           <option value=''>Backlog</option>
@@ -2000,6 +2061,7 @@ const BacklogEpicTree = ({
   issues,
   allIssues,
   sprints,
+  categories = [],
   returnTo,
   onMoveSprint,
   pendingSprintKeys = new Set(),
@@ -2276,7 +2338,11 @@ const BacklogEpicTree = ({
           (iss) => (iss.parentIssueId === epic.id || iss.parentIssueId === epic.key) && iss.id !== epic.id
         );
         const doneCount = children.filter(
-          (c) => c.status === 'Done' || c.status?.category === 'done' || c.status?.name?.toLowerCase() === 'done'
+          (c) =>
+            c.status === 'Done' ||
+            c.status?.category === 'done' ||
+            c.status?.name?.toLowerCase() === 'done' ||
+            ['done', 'rejected'].includes(String(c.workState || '').toLowerCase())
         ).length;
         const totalPoints = children.reduce((sum, c) => sum + (Number(c.estimate ?? c.storyPoints) || 0), 0);
         const percent = children.length > 0 ? Math.round((doneCount / children.length) * 100) : 0;
@@ -2505,8 +2571,12 @@ const BacklogEpicTree = ({
                         key={child.key}
                         issue={child}
                         sprints={sprints}
+                        categories={categories}
                         returnTo={returnTo}
                         onMoveSprint={onMoveSprint}
+                        onUpdateCategory={
+                          onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
+                        }
                         movePending={pendingSprintKeys.has(child.key)}
                         isChild
                       />
@@ -2546,8 +2616,10 @@ const BacklogEpicTree = ({
                 key={issue.key}
                 issue={issue}
                 sprints={sprints}
+                categories={categories}
                 returnTo={returnTo}
                 onMoveSprint={onMoveSprint}
+                onUpdateCategory={onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined}
                 movePending={pendingSprintKeys.has(issue.key)}
               />
             ))}
@@ -3083,6 +3155,7 @@ const Backlog = ({
                 issues={backlogIssues}
                 allIssues={filteredIssues}
                 sprints={openSprints}
+                categories={data.categories || []}
                 returnTo={returnTo}
                 onMoveSprint={handleMoveSprint}
                 pendingSprintKeys={pendingSprintKeys}
@@ -3305,7 +3378,8 @@ const ParentIssueCard = ({
   const [checklistError, setChecklistError] = useState('');
   const [checklistBusy, setChecklistBusy] = useState(false);
   const stateMenuRef = useRef(null);
-  const workState = issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
+  const isStatusDone = issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done';
+  const workState = isStatusDone ? 'Done' : issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
 
   useEffect(() => {
     if (!stateMenuOpen) return;
@@ -3377,7 +3451,9 @@ const ParentIssueCard = ({
 
   return (
     <article
-      className={`rounded-xl border p-3.5 shadow-sm transition-all duration-150 ${workStateClass(issue.workState)}`}
+      className={`relative rounded-xl border p-3.5 shadow-sm transition-all duration-150 ${
+        stateMenuOpen ? 'z-50' : ''
+      } ${workStateClass(workState)}`}
     >
       <div className='flex items-start justify-between gap-2'>
         <IssueLink issue={issue} returnTo={returnTo} className='min-w-0 flex-1'>
@@ -3415,7 +3491,7 @@ const ParentIssueCard = ({
           <div
             role='listbox'
             aria-label={`Choose state for ${issue.key}`}
-            className='absolute left-0 top-6 z-30 w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-900'
+            className='absolute left-0 top-6 z-[60] w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-900'
           >
             {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((state) => (
               <button
@@ -3563,7 +3639,8 @@ const StoryPod = ({
   const stateMenuRef = useRef(null);
 
   const isBlocked = issue.workState === 'Blocked';
-  const workState = issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
+  const isStatusDone = issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done';
+  const workState = isStatusDone ? 'Done' : issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
 
   useEffect(() => {
     if (!stateMenuOpen) return;
@@ -3635,7 +3712,7 @@ const StoryPod = ({
 
   return (
     <section
-      className={`rounded-2xl border transition-all duration-200 shadow-sm ${
+      className={`relative rounded-2xl border transition-all duration-200 shadow-sm ${stateMenuOpen ? 'z-50' : ''} ${
         isBlocked
           ? 'border-rose-300 bg-[#fcf8ef] dark:border-rose-800 dark:bg-[#21221f]'
           : 'border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#21221f]'
@@ -3736,7 +3813,7 @@ const StoryPod = ({
               <div
                 role='listbox'
                 aria-label={`Work state options for ${issue.key}`}
-                className='absolute right-0 top-12 sm:top-7 z-30 w-36 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
+                className='absolute right-0 top-12 sm:top-7 z-[60] w-36 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
               >
                 {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((st) => (
                   <button
@@ -4557,6 +4634,7 @@ const CreateIssueModal = ({
   sprints = [],
   issues = [],
   projectUsers = [],
+  categories = [],
   moveIssueSprint,
   onCreate,
   onClose,
@@ -4579,6 +4657,7 @@ const CreateIssueModal = ({
   const [targetSprintId, setTargetSprintId] = useState(defaultSprintId);
   const [storyPoints, setStoryPoints] = useState('');
   const [assignee, setAssignee] = useState('');
+  const [categoryId, setCategoryId] = useState('');
   const [parentIssueId, setParentIssueId] = useState(initialParentId);
   const [checklist, setChecklist] = useState([]);
   const [newChecklistItem, setNewChecklistItem] = useState('');
@@ -4708,6 +4787,7 @@ const CreateIssueModal = ({
           description,
           priority,
           assignee: assignee || undefined,
+          categoryId: categoryId || undefined,
           storyPoints: issueType !== 'epic' && storyPoints !== '' ? Number(storyPoints) : undefined,
           parentIssueId: issueType !== 'epic' && parentIssueId ? parentIssueId : undefined
         });
@@ -4939,6 +5019,28 @@ const CreateIssueModal = ({
                     </select>
                   </label>
                   <label className='text-sm font-semibold'>
+                    Category
+                    <select
+                      value={categoryId}
+                      onChange={(event) => setCategoryId(event.target.value)}
+                      className={`${issueFormControl} mt-1`}
+                    >
+                      <option value=''>Uncategorized</option>
+                      {categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                    {categories.length === 0 && (
+                      <span className='mt-1 block text-[11px] font-normal text-[#635648] dark:text-[#c9bbaa]'>
+                        Configure in Project settings → Categories
+                      </span>
+                    )}
+                  </label>
+                </div>
+                <div className='grid grid-cols-2 gap-3'>
+                  <label className='text-sm font-semibold'>
                     Priority
                     <select
                       value={priority}
@@ -4952,25 +5054,25 @@ const CreateIssueModal = ({
                       ))}
                     </select>
                   </label>
+                  {issueType !== 'epic' ? (
+                    <label className='block text-sm font-semibold'>
+                      Sprint
+                      <select
+                        value={targetSprintId}
+                        onChange={(event) => setTargetSprintId(event.target.value)}
+                        className={`${issueFormControl} mt-1`}
+                      >
+                        <option value=''>Backlog</option>
+                        {writableSprints.map((sprint) => (
+                          <option key={sprint.id} value={sprint.id}>
+                            {sprint.name}
+                            {sprint.state === 'active' ? ' (Active)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
                 </div>
-                {issueType !== 'epic' && (
-                  <label className='block text-sm font-semibold'>
-                    Sprint
-                    <select
-                      value={targetSprintId}
-                      onChange={(event) => setTargetSprintId(event.target.value)}
-                      className={`${issueFormControl} mt-1`}
-                    >
-                      <option value=''>Backlog</option>
-                      {writableSprints.map((sprint) => (
-                        <option key={sprint.id} value={sprint.id}>
-                          {sprint.name}
-                          {sprint.state === 'active' ? ' (Active)' : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
               </fieldset>
               <button
                 type='button'
@@ -5764,6 +5866,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         <ProjectSettingsView
           project={data.project}
           onProjectUpdated={data.reload}
+          onCategoriesChanged={data.reload}
           onProjectArchived={() => {
             data.reload();
             router.push('/admin/issues?view=projects');
@@ -5795,6 +5898,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           sprints={data.sprints || []}
           issues={data.issues || []}
           projectUsers={data.projectUsers || []}
+          categories={data.categories || []}
           moveIssueSprint={async (issue, sprintId) => {
             const current = data.issues.find((entry) => entry.key === issue.key) || issue;
             const moved = current.sprintId === sprintId ? current : await data.moveIssueSprint(current, sprintId);

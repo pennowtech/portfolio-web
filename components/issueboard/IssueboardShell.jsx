@@ -215,7 +215,7 @@ const Sidebar = ({
             aria-label='Account preferences'
             className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-[#faf3e6]/85 hover:bg-white/10 hover:text-white ${FOCUS_RING}`}
           >
-            <FiSettings className='size-4' />
+            <FiSettings aria-hidden='true' className='size-4' />
           </button>
           <button
             type='button'
@@ -339,7 +339,7 @@ const IssueboardShell = ({
               onClick={() => setMenuOpen(false)}
               className={`absolute right-2 top-2 grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-white hover:bg-white/15 ${FOCUS_RING}`}
             >
-              <FiX />
+              <FiX aria-hidden='true' />
             </button>
           </DialogPanel>
         </Dialog>
@@ -352,7 +352,7 @@ const IssueboardShell = ({
               onClick={() => setMenuOpen(true)}
               className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] lg:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
             >
-              <FiMenu />
+              <FiMenu aria-hidden='true' />
             </button>
             <div className='min-w-0 flex-1'>
               <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>

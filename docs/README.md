@@ -6,6 +6,7 @@ related guides are linked where one system depends on another.
 | Guide                                                     | Purpose                                                                   |
 | --------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [Development](DEVELOPMENT.md)                             | Install, run, validate, and troubleshoot the portfolio locally.           |
+| [Branching](BRANCHING.md)                                 | Name branches by type, issue area, Issueboard issue, and description.     |
 | [VS Code Tasks](VSCODE_TASKS.md)                          | Run the automated workspace setup, quality, build, and Git commands.      |
 | [Notion](NOTION.md)                                       | Connect the articles database and configure content access.               |
 | [Publishing Articles](ARTICLE_PUBLISHING.md)              | Use the protected Markdown editor and publish articles to Notion.         |
