@@ -7,6 +7,7 @@ import {
   FiCheckCircle,
   FiCheckSquare,
   FiChevronDown,
+  FiChevronRight,
   FiColumns,
   FiEdit2,
   FiExternalLink,
@@ -33,6 +34,12 @@ import { issueHref, workspaceHref } from '@utils/issueboardNavigation';
 import { Dialog, DialogPanel, DialogTitle, Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
 import { ACCEPTED_ATTACHMENT_MIME_TYPES } from '@utils/issueboard/attachmentTypes';
 import { useIssueboardData } from '@utils/issueboard/useIssueboardData';
+import {
+  groupIssuesByParent,
+  issueHierarchyStorageKey,
+  loadExpandedParents,
+  saveExpandedParents
+} from '@utils/issueboard/hierarchy';
 
 const validViews = ['overview', 'backlog', 'board', 'calendar', 'reports', 'projects', 'integrations', 'settings'];
 const viewTitles = {
@@ -2061,7 +2068,10 @@ const BacklogIssueRow = ({
   onMoveSprint,
   onUpdateCategory,
   isChild = false,
-  movePending = false
+  movePending = false,
+  childCount = 0,
+  expanded = false,
+  onToggleExpand
 }) => {
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
   const sprintLabel = currentSprint?.name || 'Backlog';
@@ -2071,17 +2081,40 @@ const BacklogIssueRow = ({
   return (
     <div
       key={issue.key}
+      data-issue-row={issue.key}
+      data-child-row={isChild ? 'true' : undefined}
       onClick={(event) => {
         if (openModal && !isInteractiveTarget(event.target)) openModal(issue.key);
       }}
       className={`flex cursor-pointer flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
         isChild
-          ? 'border-[#dfd7c8] bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
+          ? 'ml-5 border-[#dfd7c8] border-l-2 border-l-[#145b43]/45 bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 sm:ml-8 dark:border-[#463f37] dark:border-l-[#88dbb6]/45 dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
           : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40'
       }`}
     >
       <div className='flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5 min-w-0 flex-1'>
         <div className='flex items-center gap-2 min-w-0'>
+          {childCount > 0 && onToggleExpand && (
+            <button
+              type='button'
+              onClick={(event) => {
+                event.stopPropagation();
+                onToggleExpand();
+              }}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Collapse' : 'Expand'} ${childCount} ${childCount === 1 ? 'subtask' : 'subtasks'} for ${issue.key}`}
+              title={`${expanded ? 'Hide' : 'Show'} ${childCount} ${childCount === 1 ? 'subtask' : 'subtasks'}`}
+              data-testid={`toggle-children-${issue.key}`}
+              className='inline-flex min-h-[36px] min-w-[36px] sm:min-h-6 sm:min-w-0 items-center justify-center gap-1 rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-1.5 font-mono text-[10px] font-bold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] shrink-0'
+            >
+              {expanded ? (
+                <FiChevronDown className='size-3.5 shrink-0' aria-hidden='true' />
+              ) : (
+                <FiChevronRight className='size-3.5 shrink-0' aria-hidden='true' />
+              )}
+              <span>{childCount}</span>
+            </button>
+          )}
           <TypeIcon type={issue.type} />
           <IssueLink
             issue={issue}
@@ -2187,6 +2220,20 @@ const BacklogEpicTree = ({
   }, [allIssues]);
 
   const [collapsedEpics, setCollapsedEpics] = useState({});
+  const hierarchyKey = issueHierarchyStorageKey(projectKey, 'backlog');
+  const [expandedParents, setExpandedParents] = useState(() => new Set());
+  useEffect(() => {
+    setExpandedParents(loadExpandedParents(hierarchyKey));
+  }, [hierarchyKey]);
+  const toggleParentExpanded = (parentId) => {
+    setExpandedParents((prev) => {
+      const next = new Set(prev);
+      if (next.has(parentId)) next.delete(parentId);
+      else next.add(parentId);
+      saveExpandedParents(hierarchyKey, next);
+      return next;
+    });
+  };
   const [creatingEpic, setCreatingEpic] = useState(false);
   const [epicTitle, setEpicTitle] = useState('');
   const [epicDescription, setEpicDescription] = useState('');
@@ -2303,7 +2350,7 @@ const BacklogEpicTree = ({
 
   const epicIdSet = useMemo(() => new Set(epics.map((e) => e.id)), [epics]);
 
-  const unassignedIssues = useMemo(() => {
+  const unassignedRaw = useMemo(() => {
     return issues.filter(
       (iss) =>
         (!iss.parentIssueId || !epicIdSet.has(iss.parentIssueId)) &&
@@ -2311,6 +2358,9 @@ const BacklogEpicTree = ({
         iss.type?.toLowerCase() !== 'epic'
     );
   }, [issues, epicIdSet]);
+
+  const unassignedTree = useMemo(() => groupIssuesByParent(unassignedRaw), [unassignedRaw]);
+  const unassignedIssues = unassignedTree.roots;
 
   const allEpicsCollapsed = epics.length > 0 && epics.every((e) => collapsedEpics[e.id]);
   const toggleAllEpics = () => {
@@ -2681,21 +2731,48 @@ const BacklogEpicTree = ({
                 ) : (
                   <>
                     <div className='hidden sm:flex items-center justify-between px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400'></div>
-                    {children.map((child) => (
-                      <BacklogIssueRow
-                        key={child.key}
-                        issue={child}
-                        sprints={sprints}
-                        categories={categories}
-                        returnTo={returnTo}
-                        onMoveSprint={onMoveSprint}
-                        onUpdateCategory={
-                          onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
-                        }
-                        movePending={pendingSprintKeys.has(child.key)}
-                        isChild
-                      />
-                    ))}
+                    {(() => {
+                      const epicChildTree = groupIssuesByParent(children);
+                      return epicChildTree.roots.map((child) => {
+                        const nestedChildren = epicChildTree.childrenByParentId.get(child.id) || [];
+                        const isExpanded = expandedParents.has(child.id);
+                        return (
+                          <Fragment key={child.key}>
+                            <BacklogIssueRow
+                              issue={child}
+                              sprints={sprints}
+                              categories={categories}
+                              returnTo={returnTo}
+                              onMoveSprint={onMoveSprint}
+                              onUpdateCategory={
+                                onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
+                              }
+                              movePending={pendingSprintKeys.has(child.key)}
+                              isChild
+                              childCount={nestedChildren.length}
+                              expanded={isExpanded}
+                              onToggleExpand={() => toggleParentExpanded(child.id)}
+                            />
+                            {isExpanded &&
+                              nestedChildren.map((nested) => (
+                                <BacklogIssueRow
+                                  key={nested.key}
+                                  issue={nested}
+                                  sprints={sprints}
+                                  categories={categories}
+                                  returnTo={returnTo}
+                                  onMoveSprint={onMoveSprint}
+                                  onUpdateCategory={
+                                    onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
+                                  }
+                                  movePending={pendingSprintKeys.has(nested.key)}
+                                  isChild
+                                />
+                              ))}
+                          </Fragment>
+                        );
+                      });
+                    })()}
                   </>
                 )}
               </div>
@@ -2726,18 +2803,44 @@ const BacklogEpicTree = ({
           </div>
 
           <div className='space-y-1.5'>
-            {unassignedIssues.map((issue) => (
-              <BacklogIssueRow
-                key={issue.key}
-                issue={issue}
-                sprints={sprints}
-                categories={categories}
-                returnTo={returnTo}
-                onMoveSprint={onMoveSprint}
-                onUpdateCategory={onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined}
-                movePending={pendingSprintKeys.has(issue.key)}
-              />
-            ))}
+            {unassignedIssues.map((issue) => {
+              const childItems = unassignedTree.childrenByParentId.get(issue.id) || [];
+              const isExpanded = expandedParents.has(issue.id);
+              return (
+                <Fragment key={issue.key}>
+                  <BacklogIssueRow
+                    issue={issue}
+                    sprints={sprints}
+                    categories={categories}
+                    returnTo={returnTo}
+                    onMoveSprint={onMoveSprint}
+                    onUpdateCategory={
+                      onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
+                    }
+                    movePending={pendingSprintKeys.has(issue.key)}
+                    childCount={childItems.length}
+                    expanded={isExpanded}
+                    onToggleExpand={() => toggleParentExpanded(issue.id)}
+                  />
+                  {isExpanded &&
+                    childItems.map((child) => (
+                      <BacklogIssueRow
+                        key={child.key}
+                        issue={child}
+                        sprints={sprints}
+                        categories={categories}
+                        returnTo={returnTo}
+                        onMoveSprint={onMoveSprint}
+                        onUpdateCategory={
+                          onUpdateIssue ? (iss, categoryId) => onUpdateIssue(iss, { categoryId }) : undefined
+                        }
+                        movePending={pendingSprintKeys.has(child.key)}
+                        isChild
+                      />
+                    ))}
+                </Fragment>
+              );
+            })}
           </div>
         </div>
       )}
@@ -2746,6 +2849,7 @@ const BacklogEpicTree = ({
 };
 
 const BacklogHighDensity = ({
+  projectKey,
   issues,
   sprints,
   returnTo,
@@ -2759,11 +2863,27 @@ const BacklogHighDensity = ({
   const [selectedKeys, setSelectedKeys] = useState(new Set());
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchResult, setBatchResult] = useState(null);
+  const hierarchyKey = issueHierarchyStorageKey(projectKey, 'backlog');
+  const [expandedParents, setExpandedParents] = useState(() => new Set());
+  useEffect(() => {
+    setExpandedParents(loadExpandedParents(hierarchyKey));
+  }, [hierarchyKey]);
+  const toggleParentExpanded = (parentId) => {
+    setExpandedParents((prev) => {
+      const next = new Set(prev);
+      if (next.has(parentId)) next.delete(parentId);
+      else next.add(parentId);
+      saveExpandedParents(hierarchyKey, next);
+      return next;
+    });
+  };
 
   // Guarantee no epics are ever shown in Backlog table
   const terminalIssues = useMemo(() => {
     return issues.filter((iss) => iss.issueType !== 'epic' && iss.type?.toLowerCase() !== 'epic');
   }, [issues]);
+
+  const tableTree = useMemo(() => groupIssuesByParent(terminalIssues), [terminalIssues]);
 
   const visibleKeys = new Set(terminalIssues.map((issue) => issue.key));
   const visibleSelection = new Set([...selectedKeys].filter((key) => visibleKeys.has(key)));
@@ -2942,78 +3062,117 @@ const BacklogHighDensity = ({
                 </td>
               </tr>
             )}
-            {terminalIssues.map((issue) => {
-              const isSelected = visibleSelection.has(issue.key);
-              return (
-                <tr
-                  key={issue.key}
-                  className={`transition ${
-                    isSelected
-                      ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/15'
-                      : 'hover:bg-[#f7f1e3]/80 dark:hover:bg-[#2f302b]/60'
-                  }`}
-                >
-                  <td className='p-2.5 text-center'>
-                    <input
-                      type='checkbox'
-                      checked={isSelected}
-                      disabled={batchBusy}
-                      onChange={() => toggleSelectOne(issue.key)}
-                      aria-label={`Select ${issue.key}`}
-                      className='issueboard-checkbox'
-                    />
-                  </td>
-                  <td className='p-2.5 font-bold text-emerald-600 dark:text-emerald-400'>
-                    <IssueLink issue={issue} returnTo={returnTo} className='hover:underline'>
-                      {issue.key}
-                    </IssueLink>
-                  </td>
-                  <td className='p-2.5 font-sans font-semibold text-slate-800 dark:text-slate-200'>
-                    <div className='flex items-center gap-2'>
-                      <IssueLink
-                        issue={issue}
-                        returnTo={returnTo}
-                        className='hover:text-emerald-600 truncate block max-w-md'
-                      >
-                        {issue.title}
+            {tableTree.roots
+              .flatMap((issue) => {
+                const children = tableTree.childrenByParentId.get(issue.id) || [];
+                const isExpanded = expandedParents.has(issue.id);
+                const rows = [{ item: issue, isChild: false, children }];
+                if (isExpanded) {
+                  children.forEach((child) => rows.push({ item: child, isChild: true, children: [] }));
+                }
+                return rows;
+              })
+              .map(({ item: issue, isChild, children }) => {
+                const isSelected = visibleSelection.has(issue.key);
+                const isExpanded = expandedParents.has(issue.id);
+                return (
+                  <tr
+                    key={issue.key}
+                    data-issue-row={issue.key}
+                    data-child-row={isChild ? 'true' : undefined}
+                    className={`transition ${
+                      isSelected
+                        ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/15'
+                        : isChild
+                          ? 'bg-[#f7f1e3]/50 hover:bg-[#f7f1e3] dark:bg-[#191a18]/50 dark:hover:bg-[#2f302b]/60'
+                          : 'hover:bg-[#f7f1e3]/80 dark:hover:bg-[#2f302b]/60'
+                    }`}
+                  >
+                    <td className='p-2.5 text-center'>
+                      <input
+                        type='checkbox'
+                        checked={isSelected}
+                        disabled={batchBusy}
+                        onChange={() => toggleSelectOne(issue.key)}
+                        aria-label={`Select ${issue.key}`}
+                        className='issueboard-checkbox'
+                      />
+                    </td>
+                    <td className='p-2.5 font-bold text-emerald-600 dark:text-emerald-400'>
+                      <IssueLink issue={issue} returnTo={returnTo} className='hover:underline'>
+                        {issue.key}
                       </IssueLink>
-                      <WorkStateBadge workState={issue.workState} />
-                    </div>
-                  </td>
-                  <td className='p-2.5 font-sans'>
-                    <span className='inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
-                      <TypeIcon type={issue.type} />
-                      <span>{issue.type}</span>
-                    </span>
-                  </td>
-                  <td className='p-2.5 font-sans'>
-                    <span className={`text-[11px] font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
-                  </td>
-                  <td className='p-2.5 font-sans'>
-                    <select
-                      value={issue.sprintId || ''}
-                      disabled={batchBusy || pendingSprintKeys.has(issue.key)}
-                      onChange={(e) => onMoveSprint(issue, e.target.value || null)}
-                      aria-label={`Move ${issue.key} sprint`}
-                      className='w-full rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 py-1 text-[11px] font-medium text-slate-700 min-w-[7.5rem] dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
+                    </td>
+                    <td
+                      className={`p-2.5 font-sans font-semibold text-slate-800 dark:text-slate-200 ${isChild ? 'pl-8' : ''}`}
                     >
-                      <option value=''>Backlog</option>
-                      {sprints.map((sp) => (
-                        <option key={sp.id} value={sp.id}>
-                          {sp.name}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td className='p-2.5 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
-                    {issue.assignee || 'Unassigned'}
-                  </td>
-                  <td className='p-2.5 text-right font-bold text-slate-800 dark:text-slate-200'>
-                    {issue.estimate ?? issue.storyPoints ?? '—'}
-                  </td>
-                </tr>
-              );
-            })}
+                      <div className='flex items-center gap-2'>
+                        {!isChild && children.length > 0 && (
+                          <button
+                            type='button'
+                            onClick={() => toggleParentExpanded(issue.id)}
+                            aria-expanded={isExpanded}
+                            aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${children.length} ${children.length === 1 ? 'subtask' : 'subtasks'} for ${issue.key}`}
+                            data-testid={`toggle-children-${issue.key}`}
+                            className='inline-flex h-6 items-center gap-0.5 rounded border border-[#dfd7c8] bg-[#f7f1e3] px-1.5 font-mono text-[10px] font-bold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] shrink-0'
+                          >
+                            {isExpanded ? (
+                              <FiChevronDown className='size-3.5' aria-hidden='true' />
+                            ) : (
+                              <FiChevronRight className='size-3.5' aria-hidden='true' />
+                            )}
+                            <span>{children.length}</span>
+                          </button>
+                        )}
+                        {isChild && (
+                          <span aria-hidden='true' className='font-mono text-[#635648] dark:text-[#c9bbaa]'>
+                            ↳
+                          </span>
+                        )}
+                        <IssueLink
+                          issue={issue}
+                          returnTo={returnTo}
+                          className='hover:text-emerald-600 truncate block max-w-md'
+                        >
+                          {issue.title}
+                        </IssueLink>
+                        <WorkStateBadge workState={issue.workState} />
+                      </div>
+                    </td>
+                    <td className='p-2.5 font-sans'>
+                      <span className='inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+                        <TypeIcon type={issue.type} />
+                        <span>{issue.type}</span>
+                      </span>
+                    </td>
+                    <td className='p-2.5 font-sans'>
+                      <span className={`text-[11px] font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
+                    </td>
+                    <td className='p-2.5 font-sans'>
+                      <select
+                        value={issue.sprintId || ''}
+                        disabled={batchBusy || pendingSprintKeys.has(issue.key)}
+                        onChange={(e) => onMoveSprint(issue, e.target.value || null)}
+                        aria-label={`Move ${issue.key} sprint`}
+                        className='w-full rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 py-1 text-[11px] font-medium text-slate-700 min-w-[7.5rem] dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
+                      >
+                        <option value=''>Backlog</option>
+                        {sprints.map((sp) => (
+                          <option key={sp.id} value={sp.id}>
+                            {sp.name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className='p-2.5 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
+                      {issue.assignee || 'Unassigned'}
+                    </td>
+                    <td className='p-2.5 text-right font-bold text-slate-800 dark:text-slate-200'>
+                      {issue.estimate ?? issue.storyPoints ?? '—'}
+                    </td>
+                  </tr>
+                );
+              })}
           </tbody>
         </table>
 
@@ -3115,9 +3274,8 @@ const Backlog = ({
     )
   ].sort();
   const normalizedSearch = search.trim().toLowerCase();
-  const filteredIssues = issues.filter((issue) => {
+  const matchesBacklogFilters = (issue) => {
     if (issue.archivedAt) return false;
-    if (issue.issueType === 'subtask' || issue.type?.toLowerCase() === 'subtask') return false;
     if (effectiveTypeFilter && issue.type !== effectiveTypeFilter) return false;
     if (priorityFilter && issue.priority !== priorityFilter) return false;
     if (!assigneeMatches(issue, assigneeFilter)) return false;
@@ -3129,7 +3287,12 @@ const Backlog = ({
     )
       return false;
     return true;
-  });
+  };
+  const directMatches = issues.filter(matchesBacklogFilters);
+  const matchedParentIds = new Set(directMatches.map((issue) => issue.parentIssueId).filter(Boolean));
+  const filteredIssues = issues.filter(
+    (issue) => !issue.archivedAt && (matchesBacklogFilters(issue) || matchedParentIds.has(issue.id))
+  );
   const filtersActive = Boolean(search || effectiveTypeFilter || priorityFilter || assigneeFilter);
   const byRank = (a, b) => a.rank.localeCompare(b.rank);
   const toRows = (list) => [...list].sort(byRank).map(toDisplayIssue);
@@ -3242,6 +3405,7 @@ const Backlog = ({
                 </div>
               </header>
               <BacklogHighDensity
+                projectKey={data.project?.key}
                 issues={nonEpicBacklogIssues}
                 sprints={openSprints}
                 returnTo={returnTo}
@@ -4089,6 +4253,17 @@ const Board = ({
     setAssigneeFilter
   ] = useWorkspaceFilters(returnTo);
   const [collapsedPods, setCollapsedPods] = useState({});
+  const boardPodsStorageKey = issueHierarchyStorageKey(project?.key, 'board-pods');
+  useEffect(() => {
+    const saved = loadExpandedParents(boardPodsStorageKey);
+    if (saved.size > 0) {
+      const next = {};
+      saved.forEach((key) => {
+        next[key] = true;
+      });
+      setCollapsedPods(next);
+    }
+  }, [boardPodsStorageKey]);
   const [narrow, setNarrow] = useState(null);
   const [mobileStatus, setMobileStatus] = useState('');
   useEffect(() => {
@@ -4117,7 +4292,12 @@ const Board = ({
   }, [data.projectUsers, issues]);
 
   const togglePod = (key) => {
-    setCollapsedPods((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCollapsedPods((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      const savedSet = new Set(Object.keys(next).filter((k) => next[k]));
+      saveExpandedParents(boardPodsStorageKey, savedSet);
+      return next;
+    });
   };
 
   if (status === 'loading') return <WorkspaceLoading />;
@@ -4179,7 +4359,7 @@ const Board = ({
   const allParentIssues = [];
   const subtasksByParent = {};
   for (const issue of activeIssues) {
-    if ((issue.issueType || issue.type) === 'subtask' && activeIds.has(issue.parentIssueId)) {
+    if (issue.parentIssueId && activeIds.has(issue.parentIssueId)) {
       (subtasksByParent[issue.parentIssueId] ||= []).push(issue);
     } else {
       allParentIssues.push(issue);
