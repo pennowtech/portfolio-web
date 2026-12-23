@@ -19,7 +19,7 @@ import {
   FiHash
 } from 'react-icons/fi';
 import AiSkillsModal from './AiSkillsModal';
-import { applySkillsToPrompt, loadAiSkills } from '@utils/admin/aiSkillsStore';
+import { buildSkillDirectives, loadAiSkills } from '@utils/admin/aiSkillsStore';
 import { LuSparkles } from 'react-icons/lu';
 import { useBookAiContext } from './BookAiContext';
 import {
@@ -943,11 +943,17 @@ export const BookAiPanel = ({
     const rawText = input.trim();
     if (!rawText || !chat) return;
     setInput('');
-    const { text } = applySkillsToPrompt(rawText, skills);
+    const { directives } = buildSkillDirectives(rawText, skills);
     const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
     const textFiles = attachments.filter((a) => a.kind === 'text').map((a) => ({ name: a.name, text: a.text }));
     setAttachments([]);
-    await sendMessage(chat.id, { text, images, textFiles, readingPosition: getReadingPosition?.() || null });
+    await sendMessage(chat.id, {
+      text: rawText,
+      images,
+      textFiles,
+      skillDirectives: directives,
+      readingPosition: getReadingPosition?.() || null
+    });
   };
 
   const insertSkillSlug = (slug) => {

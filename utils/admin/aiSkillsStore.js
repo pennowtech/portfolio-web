@@ -161,15 +161,22 @@ export const resolveHashSkills = (text, skills = loadAiSkills()) => {
   return skills.filter((s) => s.enabled !== false && matches.has(s.slug.toLowerCase()));
 };
 
-/** Injects active `#skill` full instructions into the prompt sent to the model. */
-export const applySkillsToPrompt = (text, skills = loadAiSkills()) => {
+/** Formats active `#skill` directives for background injection into systemPrompt. */
+export const buildSkillDirectives = (text, skills = loadAiSkills()) => {
   const active = resolveHashSkills(text, skills);
-  if (!active.length) return { text, applied: [] };
-  const header = active
+  if (!active.length) return { directives: '', applied: [] };
+  const directives = active
     .map(
       (s) =>
         `=== Installed Skill #${s.slug}${s.version ? ` v${s.version}` : ''} (hash: ${s.hash}) ===\n${s.prompt}\n=== End Skill #${s.slug} ===`
     )
     .join('\n\n');
-  return { text: `${header}\n\nUser request:\n${text}`, applied: active };
+  return { directives, applied: active };
+};
+
+/** Injects active `#skill` full instructions into the prompt sent to the model. */
+export const applySkillsToPrompt = (text, skills = loadAiSkills()) => {
+  const { directives, applied } = buildSkillDirectives(text, skills);
+  if (!applied.length) return { text, applied: [] };
+  return { text: `${directives}\n\nUser request:\n${text}`, applied };
 };

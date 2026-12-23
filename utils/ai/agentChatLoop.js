@@ -66,6 +66,7 @@ export const connOptsSchema = z
 export const agentChatRequestFields = {
   messages: z.array(chatMessageSchema).min(1),
   imageDataUrls: z.array(z.string()).max(4).optional(),
+  skillDirectives: z.string().max(120000).optional(),
   provider: z.string(),
   apiKey: z.string().optional(),
   baseUrl: z.string().optional(),
@@ -167,6 +168,7 @@ export const runAgentChat = async ({
   request: {
     messages: clientMessages,
     imageDataUrls,
+    skillDirectives,
     provider,
     apiKey,
     baseUrl,
@@ -234,8 +236,9 @@ export const runAgentChat = async ({
       }
     }
 
-    const systemPrompt = await buildSystemPrompt({ messages, isAborted });
-    if (systemPrompt == null || aborted) return res.end();
+    const baseSystemPrompt = await buildSystemPrompt({ messages, isAborted });
+    if (baseSystemPrompt == null || aborted) return res.end();
+    const systemPrompt = skillDirectives ? `${baseSystemPrompt}\n\n${skillDirectives}` : baseSystemPrompt;
 
     // What the provider sees. Starts as the full history and only shrinks when
     // a provider says the request is too large; the client keeps the full chat.
