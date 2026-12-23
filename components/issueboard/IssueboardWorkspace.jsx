@@ -2094,12 +2094,13 @@ const BacklogIssueRow = ({
             <WorkStateBadge workState={issue.workState} />
           </span>
         </div>
-        <span
-          className='line-clamp-2 sm:line-clamp-1 sm:truncate font-medium text-[#302821] dark:text-[#faf3e6]'
-          title={issue.title}
+        <IssueLink
+          issue={issue}
+          returnTo={returnTo}
+          className='line-clamp-2 sm:line-clamp-1 sm:truncate font-medium text-[#302821] hover:text-[#145b43] hover:underline dark:text-[#faf3e6] dark:hover:text-[#88dbb6]'
         >
-          {issue.title}
-        </span>
+          <span title={issue.title}>{issue.title}</span>
+        </IssueLink>
         <span className='hidden sm:inline-flex shrink-0'>
           <WorkStateBadge workState={issue.workState} />
         </span>
@@ -2564,9 +2565,13 @@ const BacklogEpicTree = ({
                       >
                         {epic.key}
                       </IssueLink>
-                      <span className='text-xs font-bold text-[#302821] dark:text-[#faf3e6] break-words sm:truncate'>
+                      <IssueLink
+                        issue={epic}
+                        returnTo={returnTo}
+                        className='min-w-0 text-xs font-bold text-[#302821] hover:text-[#8d422b] hover:underline dark:text-[#faf3e6] dark:hover:text-[#f2b799] break-words sm:truncate'
+                      >
                         {epic.title}
-                      </span>
+                      </IssueLink>
                       <span className='hidden sm:inline-flex rounded bg-[#d38b30]/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#8d422b] dark:bg-[#f2b799]/15 dark:text-[#f2b799] border border-[#d38b30]/40 shrink-0'>
                         EPIC
                       </span>
@@ -3784,7 +3789,13 @@ const StoryPod = ({
               >
                 {issue.key}
               </IssueLink>
-              <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] break-words'>{issue.title}</h2>
+              <IssueLink
+                issue={issue}
+                returnTo={returnTo}
+                className='min-w-0 hover:text-[#145b43] hover:underline dark:hover:text-[#88dbb6] transition'
+              >
+                <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] break-words'>{issue.title}</h2>
+              </IssueLink>
             </div>
             <div className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa] mt-1 flex-wrap'>
               <details>
@@ -6134,9 +6145,11 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         )}
         {modalIssueKey && (
           <IssueDetailModal
+            adminEmail={adminEmail}
             issueKey={modalIssueKey}
             returnTo={returnTo}
             onClose={() => setModalIssueKey(null)}
+            onOpenIssue={(nextKey) => setModalIssueKey(nextKey)}
             onIssueChanged={() => data.reload?.()}
           />
         )}
