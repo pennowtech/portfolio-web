@@ -3043,6 +3043,10 @@ const BooksPage = ({ adminEmail }) => {
             <GenresModal
               books={books}
               onSelectGenre={(name) => setSearch(name)}
+              onUpdateBooks={async (updates) => {
+                const results = await Promise.all(updates.map(({ id, genre }) => updatePersistedBook(id, { genre })));
+                setBooks((current) => current.map((book) => results.find((u) => u.id === book.id) || book));
+              }}
               onClose={() => setGenresModalOpen(false)}
             />
           )}
