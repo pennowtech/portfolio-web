@@ -3,12 +3,43 @@ import { FiCheck, FiCode, FiCopy, FiImage } from 'react-icons/fi';
 
 // A ```mermaid block drawn as a diagram, with its code one click away and a
 // Copy button -- used by the published article renderer (components/Code.jsx)
-// and every AI chat (components/admin/books/ai/MarkdownMessage.jsx). The
-// `mermaid` package is loaded lazily, so a page only pays for it once it
-// actually shows a diagram.
+// and every AI chat (components/admin/books/ai/MarkdownMessage.jsx).
+// Loads Mermaid from its prebuilt browser bundle in /public/vendor/mermaid.min.js
+// (copied from node_modules/mermaid/dist/mermaid.min.js) instead of importing
+// `mermaid` through the bundler, which forces Turbopack dev to compile 290+
+// @mermaid-js/* diagram chunks even on pages that never show a diagram.
 let mermaidPromise;
 const loadMermaid = () => {
-  if (!mermaidPromise) mermaidPromise = import('mermaid').then((mod) => mod.default);
+  if (typeof window === 'undefined') return Promise.reject(new Error('Mermaid requires a browser.'));
+  if (window.mermaid) return Promise.resolve(window.mermaid);
+  if (!mermaidPromise) {
+    mermaidPromise = new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-mermaid-vendor]');
+      const onLoad = () => {
+        if (window.mermaid) resolve(window.mermaid);
+        else {
+          mermaidPromise = null;
+          reject(new Error('Mermaid loaded without exposing window.mermaid.'));
+        }
+      };
+      const onError = () => {
+        mermaidPromise = null;
+        reject(new Error('Could not load Mermaid script.'));
+      };
+      if (existing) {
+        existing.addEventListener('load', onLoad, { once: true });
+        existing.addEventListener('error', onError, { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = '/vendor/mermaid.min.js';
+      script.async = true;
+      script.dataset.mermaidVendor = 'true';
+      script.addEventListener('load', onLoad, { once: true });
+      script.addEventListener('error', onError, { once: true });
+      document.head.appendChild(script);
+    });
+  }
   return mermaidPromise;
 };
 

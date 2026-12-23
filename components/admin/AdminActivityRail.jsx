@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { FiSearch, FiGrid, FiEdit3, FiTrello, FiBookOpen, FiSettings, FiSidebar, FiExternalLink } from 'react-icons/fi';
-import SettingsModal from './SettingsModal';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
+
+const SettingsModal = dynamic(() => import('./SettingsModal'), { ssr: false });
 
 const NAV_ITEMS = [
   {
@@ -154,7 +156,7 @@ export const AdminActivityRail = ({ sidebarExpanded, onToggleSidebar, hideToggle
         </button>
       </div>
 
-      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
+      {settingsOpen && <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />}
     </aside>
   );
 };

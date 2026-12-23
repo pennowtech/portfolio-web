@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import {
   FiX,
   FiPlus,
@@ -18,7 +19,6 @@ import {
   FiFileText,
   FiHash
 } from 'react-icons/fi';
-import AiSkillsModal from './AiSkillsModal';
 import { buildSkillDirectives, loadAiSkills } from '@utils/admin/aiSkillsStore';
 import { LuSparkles } from 'react-icons/lu';
 import { useBookAiContext } from './BookAiContext';
@@ -40,7 +40,6 @@ import {
   setChatProvider,
   credsForChat
 } from './chatStore';
-import { MarkdownMessage } from './MarkdownMessage';
 import { AiToasts } from './AiToasts';
 import {
   loadAiConfig,
@@ -52,10 +51,13 @@ import {
 } from '@utils/admin/aiConfigStore';
 import { supportsVision, VISION_RECOMMENDATION } from '@utils/admin/visionSupport';
 import { ProviderMark, providerDisplayName } from '../../aiProviderMark';
-import SettingsModal from '../../SettingsModal';
 import { Elapsed, formatDuration } from '@utils/books/useElapsed';
 import DiffView from '../../DiffView';
 import { blockLabel } from '@utils/admin/articleBlocks';
+
+const AiSkillsModal = dynamic(() => import('./AiSkillsModal'), { ssr: false });
+const MarkdownMessage = dynamic(() => import('./MarkdownMessage').then((m) => m.MarkdownMessage), { ssr: false });
+const SettingsModal = dynamic(() => import('../../SettingsModal'), { ssr: false });
 
 // Describes the provider/model a specific chat will actually use right now
 // (its own choice if set and still valid, else the global default) -- the
@@ -1534,7 +1536,7 @@ export const BookAiPanel = ({
         </form>
       </aside>
       <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />
-      <SettingsModal isOpen={fullSettingsOpen} onClose={() => setFullSettingsOpen(false)} />
+      {fullSettingsOpen && <SettingsModal isOpen={fullSettingsOpen} onClose={() => setFullSettingsOpen(false)} />}
       {skillsOpen && (
         <AiSkillsModal
           skills={skills}

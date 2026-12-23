@@ -1,11 +1,6 @@
 module.exports = {
   darkMode: 'class',
-  content: [
-    './pages/**/*.{js,ts,jsx,tsx}',
-    './components/**/*.{js,ts,jsx,tsx}',
-    './node_modules/flowbite/**/*.js',
-    './node_modules/flowbite-react/**/*.js'
-  ],
+  content: ['./pages/**/*.{js,ts,jsx,tsx}', './components/**/*.{js,ts,jsx,tsx}'],
   safelist: [
     'bg-red-500',
     'bg-orange-500',

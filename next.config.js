@@ -14,6 +14,9 @@ const sharpBinaries = ['./node_modules/@img/sharp-linux-x64/**/*', './node_modul
 module.exports = {
   // Keep the Codespaces dev badge from intercepting fixed mobile navigation.
   ...(CODESPACE_NAME ? { devIndicators: false } : {}),
+  // Turbopack's persistent dev cache can grow to multi-GB SST files and stall on compaction
+  // in constrained Codespaces disks/CPUs; disable it there while keeping the default elsewhere.
+  ...(CODESPACE_NAME ? { experimental: { turbopackFileSystemCacheForDev: false } } : {}),
   // Shown in the admin sidebar footer; read from package.json at build time so it never goes stale.
   env: { NEXT_PUBLIC_APP_VERSION: require('./package.json').version },
   outputFileTracingRoot: path.resolve(__dirname),
