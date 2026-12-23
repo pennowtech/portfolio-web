@@ -367,7 +367,10 @@ const assistantAndToolMessagesOnly = (messages) =>
 // reader page at send time -- so "what's happening in this chapter" grounds
 // on wherever the user actually is, not wherever they were when the chat
 // was first opened.
-export const sendMessage = async (chatId, { text, images = [], textFiles = [], readingPosition = null }) => {
+export const sendMessage = async (
+  chatId,
+  { text, images = [], textFiles = [], skillDirectives = '', readingPosition = null }
+) => {
   const chat = getChat(chatId);
   if (!chat) return;
   const userMessage = { role: 'user', content: buildUserContent(text, textFiles) };
@@ -383,6 +386,7 @@ export const sendMessage = async (chatId, { text, images = [], textFiles = [], r
     ...scopeContext(chatId),
     messages: assistantAndToolMessagesOnly(nextMessages),
     imageDataUrls: images,
+    ...(skillDirectives ? { skillDirectives } : {}),
     ...providerPayload(chat, config)
   });
 };

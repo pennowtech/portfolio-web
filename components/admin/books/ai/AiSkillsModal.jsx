@@ -5,6 +5,7 @@ import {
   FiDownload,
   FiExternalLink,
   FiHash,
+  FiInfo,
   FiLoader,
   FiPlus,
   FiRefreshCw,
@@ -27,6 +28,7 @@ const AiSkillsModal = ({ skills, onSkillsChange, onInsertSkill, onClose }) => {
   const [updatingId, setUpdatingId] = useState('');
   const [expandedId, setExpandedId] = useState('');
   const [showCustom, setShowCustom] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [description, setDescription] = useState('');
@@ -130,14 +132,25 @@ const AiSkillsModal = ({ skills, onSkillsChange, onInsertSkill, onClose }) => {
               AI Skills &amp; Plugins
             </h2>
           </div>
-          <button
-            type='button'
-            onClick={onClose}
-            aria-label='Close skills manager'
-            className='grid size-8 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
-          >
-            <FiX className='size-4' />
-          </button>
+          <div className='flex items-center gap-1'>
+            <button
+              type='button'
+              onClick={() => setShowHelp(true)}
+              aria-label='How to use and manage skills'
+              title='Help: how to use & manage skills'
+              className='grid size-8 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#88dbb6]'
+            >
+              <FiInfo className='size-4' aria-hidden='true' />
+            </button>
+            <button
+              type='button'
+              onClick={onClose}
+              aria-label='Close skills manager'
+              className='grid size-8 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
+            >
+              <FiX className='size-4' />
+            </button>
+          </div>
         </div>
 
         <div className='flex-1 space-y-4 overflow-y-auto p-4 text-xs'>
@@ -388,6 +401,121 @@ const AiSkillsModal = ({ skills, onSkillsChange, onInsertSkill, onClose }) => {
           </div>
         </div>
       </div>
+
+      {showHelp && (
+        <div
+          className='fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4 backdrop-blur-[2px]'
+          role='dialog'
+          aria-modal='true'
+          aria-labelledby='ai-skills-help-title'
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowHelp(false);
+          }}
+        >
+          <div className='flex max-h-[82vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] text-[#302821] shadow-2xl dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+            <div className='flex items-center justify-between border-b border-[#dfd7c8] px-4 py-3 dark:border-[#463f37]'>
+              <div className='flex items-center gap-2'>
+                <FiInfo className='size-4 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />
+                <h3 id='ai-skills-help-title' className='text-sm font-bold'>
+                  Using &amp; Managing AI Skills
+                </h3>
+              </div>
+              <button
+                type='button'
+                onClick={() => setShowHelp(false)}
+                aria-label='Close help popup'
+                className='grid size-8 place-items-center rounded-lg text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
+              >
+                <FiX className='size-4' />
+              </button>
+            </div>
+
+            <div className='flex-1 space-y-4 overflow-y-auto p-4 text-xs leading-relaxed'>
+              <section className='space-y-1.5'>
+                <h4 className='font-bold text-[#145b43] dark:text-[#88dbb6]'>1. How to install</h4>
+                <ul className='list-disc space-y-1 pl-4 text-[#302821] dark:text-[#faf3e6]/90'>
+                  <li>
+                    <strong>GitHub URL:</strong> Paste a repo link (e.g.{' '}
+                    <code className='rounded bg-[#f7f1e3] px-1 font-mono text-[10px] dark:bg-[#2f302b]'>
+                      https://github.com/cathrynlavery/diagram-design
+                    </code>
+                    ) or a direct <code className='font-mono text-[10px]'>.md</code> URL and click{' '}
+                    <strong>Install</strong>. Nested <code className='font-mono text-[10px]'>SKILL.md</code> files are
+                    discovered automatically.
+                  </li>
+                  <li>
+                    <strong>Local file:</strong> Click <strong>Upload SKILL.md</strong> to import a markdown skill from
+                    your computer or phone.
+                  </li>
+                  <li>
+                    <strong>Custom skill:</strong> Use <strong>Write custom skill</strong> to save your own reusable
+                    prompt instructions under a <code className='font-mono text-[10px]'>#slug</code>.
+                  </li>
+                </ul>
+              </section>
+
+              <section className='space-y-1.5'>
+                <h4 className='font-bold text-[#145b43] dark:text-[#88dbb6]'>2. How to use in chat</h4>
+                <ul className='list-disc space-y-1 pl-4 text-[#302821] dark:text-[#faf3e6]/90'>
+                  <li>
+                    Type <code className='rounded bg-[#f7f1e3] px-1 font-mono text-[10px] dark:bg-[#2f302b]'>#</code> in
+                    any AI chat (Library, Articles, or Issueboard) to pick from enabled skills.
+                  </li>
+                  <li>
+                    Or click a <code className='font-mono text-[10px]'>#slug</code> inside this modal to insert it
+                    directly into your message.
+                  </li>
+                  <li>
+                    You can combine multiple skills in one prompt (for example:{' '}
+                    <code className='rounded bg-[#f7f1e3] px-1 font-mono text-[10px] dark:bg-[#2f302b]'>
+                      #humanizer #summary rewrite these notes
+                    </code>
+                    ). Their full instructions are injected automatically when you send.
+                  </li>
+                </ul>
+              </section>
+
+              <section className='space-y-1.5'>
+                <h4 className='font-bold text-[#145b43] dark:text-[#88dbb6]'>3. How to manage</h4>
+                <ul className='list-disc space-y-1 pl-4 text-[#302821] dark:text-[#faf3e6]/90'>
+                  <li>
+                    <strong>Enable / disable:</strong> Use the checkbox on any row to turn a skill on or off without
+                    removing it.
+                  </li>
+                  <li>
+                    <strong>Inspect &amp; hash:</strong> Click <strong>View instructions</strong> to review the imported
+                    text, and hover the hash badge to see the full <strong>SHA-256</strong> revision hash.
+                  </li>
+                  <li>
+                    <strong>Update:</strong> Click the refresh icon (<FiRefreshCw className='inline size-3' />) to
+                    re-fetch the latest <code className='font-mono text-[10px]'>SKILL.md</code> from its source URL.
+                  </li>
+                  <li>
+                    <strong>Uninstall:</strong> Click the trash icon (<FiTrash2 className='inline size-3' />) to remove
+                    a skill permanently.
+                  </li>
+                </ul>
+              </section>
+
+              <section className='rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-2.5 text-[11px] text-[#635648] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
+                <strong>Note:</strong> Only the root <code className='font-mono text-[10px]'>SKILL.md</code>{' '}
+                instructions are imported (external scripts or referenced sub-files are not executed in web chat), and
+                installed skills are saved per browser in <code className='font-mono text-[10px]'>localStorage</code>.
+              </section>
+            </div>
+
+            <div className='flex justify-end border-t border-[#dfd7c8] px-4 py-2.5 dark:border-[#463f37]'>
+              <button
+                type='button'
+                onClick={() => setShowHelp(false)}
+                className='inline-flex min-h-8 items-center rounded-lg bg-[#145b43] px-3 text-xs font-bold text-white hover:bg-[#197053]'
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

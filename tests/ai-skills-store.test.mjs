@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applySkillsToPrompt,
+  buildSkillDirectives,
   computeSkillHash,
   normalizeSkillSlug,
   parseSkillMarkdown,
@@ -80,4 +81,13 @@ test('applySkillsToPrompt injects full skill instructions with version and hash'
   assert.ok(text.includes('=== Installed Skill #diagram-design v2.6 (hash: 112233445566) ==='));
   assert.ok(text.includes('Create editorial inline SVG diagrams.'));
   assert.ok(text.endsWith('User request:\nDraw this #diagram-design'));
+});
+
+test('buildSkillDirectives returns skill instructions separately and leaves the message alone', () => {
+  const { directives, applied } = buildSkillDirectives('#humanizer tidy this', SAMPLE_SKILLS);
+  assert.equal(applied.length, 1);
+  assert.ok(directives.startsWith('=== Installed Skill #humanizer v3.1.0 (hash: a1b2c3d4e5f6) ==='));
+  assert.ok(directives.includes('Rewrite prose so it reads naturally.'));
+  assert.ok(!directives.includes('tidy this'));
+  assert.deepEqual(buildSkillDirectives('no skills here', SAMPLE_SKILLS), { directives: '', applied: [] });
 });
