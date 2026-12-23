@@ -177,7 +177,16 @@ const jsonFetch = async (url, init) => {
   }
 };
 
-const IssueDetail = ({ adminEmail, issueKey }) => {
+const IssueDetail = ({
+  adminEmail,
+  issueKey,
+  embedded = false,
+  returnTo: returnToProp,
+  onClose,
+  onOpenIssue,
+  onIssueChanged,
+  requestCloseRef
+}) => {
   const router = useRouter();
   const [data, setData] = useState({ status: 'loading', issue: null, statuses: [], error: null });
   const [title, setTitle] = useState('');
@@ -271,7 +280,10 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
   const fileInputRef = useRef(null);
   const subtaskInputRef = useRef(null);
   const checklistInputRef = useRef(null);
-  const returnTo = useMemo(() => getSafeIssueboardReturnTo(router.query.returnTo), [router.query.returnTo]);
+  const returnTo = useMemo(
+    () => getSafeIssueboardReturnTo(returnToProp ?? router.query.returnTo),
+    [returnToProp, router.query.returnTo]
+  );
 
   const loadSections = useCallback(
     async (only) => {
@@ -536,6 +548,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
     setConflictIssue(null);
     setConflictFetchFailed(false);
     setData((current) => ({ ...current, issue: payload.issue }));
+    onIssueChanged?.(payload.issue);
     if (descriptionOnly) {
       setDescription(payload.issue.description || '');
       descriptionReturnFocus.current = true;
@@ -627,6 +640,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
     setConflictIssue(null);
     setConflictFetchFailed(false);
     setData((current) => ({ ...current, issue: payload.issue }));
+    onIssueChanged?.(payload.issue);
     setPriority(payload.issue.priority);
     setStatusId(payload.issue.status?.id || '');
     setAssignee(payload.issue.assignee || '');
@@ -719,7 +733,11 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
     const onShortcut = (event) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       if (isTypingTarget(document.activeElement) || data.status !== 'ready') return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (embedded) {
+        if (document.querySelectorAll('[role="dialog"]').length > 1) return;
+      } else if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
       const key = event.key.toLowerCase();
       if (key === 'e' && !descriptionEditing) {
         event.preventDefault();
@@ -737,12 +755,18 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         setAssigneePickerOpen(true);
       } else if ((key === 'j' || key === 'k') && neighbours[key === 'j' ? 'next' : 'previous']) {
         event.preventDefault();
-        router.push(issueHref(neighbours[key === 'j' ? 'next' : 'previous'], returnTo)).catch(() => {});
+        const targetKey = neighbours[key === 'j' ? 'next' : 'previous'];
+        if (onOpenIssue) {
+          if (hasDraft) setPendingRoute({ kind: 'open', issueKey: targetKey });
+          else onOpenIssue(targetKey);
+        } else {
+          router.push(issueHref(targetKey, returnTo)).catch(() => {});
+        }
       }
     };
     document.addEventListener('keydown', onShortcut);
     return () => document.removeEventListener('keydown', onShortcut);
-  }, [descriptionEditing, data.status, neighbours, returnTo, router]);
+  }, [descriptionEditing, data.status, embedded, hasDraft, neighbours, onOpenIssue, returnTo, router]);
 
   // Previous/next issue in the same project (by number) for the J/K shortcuts and the header chevrons.
   useEffect(() => {
@@ -1098,7 +1122,10 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       setArchiving(false);
       return;
     }
-    if (payload.issue) setData((current) => ({ ...current, issue: payload.issue }));
+    if (payload.issue) {
+      setData((current) => ({ ...current, issue: payload.issue }));
+      onIssueChanged?.(payload.issue);
+    }
     setArchiving(false);
     if (skipUndo) {
       setPropertyUndo(null);
@@ -1136,13 +1163,42 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
     } catch {
       /* Storage may be disabled. */
     }
+    onIssueChanged?.(null);
+    if (embedded && onClose) {
+      onClose();
+      return;
+    }
     router.push(returnTo).catch(() => {
       skipNavigationGuard.current = false;
     });
   };
 
   const issue = data.issue;
-  const closeIssue = () => router.push(returnTo).catch(() => {});
+  const openLinkedIssue = (nextKey, event) => {
+    if (!onOpenIssue) return;
+    if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) return;
+    event?.preventDefault();
+    if (hasDraft) setPendingRoute({ kind: 'open', issueKey: nextKey });
+    else onOpenIssue(nextKey);
+  };
+  const closeIssue = () => {
+    if (embedded && onClose) {
+      if (hasDraft) setPendingRoute({ kind: 'close' });
+      else onClose();
+      return;
+    }
+    router.push(returnTo).catch(() => {});
+  };
+  useEffect(() => {
+    if (!requestCloseRef) return undefined;
+    requestCloseRef.current = () => {
+      if (hasDraft) setPendingRoute({ kind: 'close' });
+      else onClose?.();
+    };
+    return () => {
+      requestCloseRef.current = null;
+    };
+  }, [hasDraft, onClose, requestCloseRef]);
   const reloadSubtasks = async () => {
     const { ok, payload } = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}/subtasks`);
     if (ok && payload?.ok) setSubtasks(payload.subtasks);
@@ -1165,6 +1221,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       return;
     }
     if (target?.linkedSubtaskId) reloadSubtasks();
+    onIssueChanged?.();
   };
   const deleteChecklistItem = (id) => {
     if (checklistBusy || pendingChecklist.length) return;
@@ -1356,18 +1413,30 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
   const subtasksVisible = subtasks.length > 0 || showSubtasks;
   const attachmentsVisible = attachments.length > 0 || showAttachments || uploading || Boolean(uploadError);
 
-  if (data.status === 'loading') {
-    return (
+  const renderFrame = (content, shellProps = {}) =>
+    embedded ? (
+      <div className='min-w-0'>{content}</div>
+    ) : (
       <IssueboardShell
         adminEmail={adminEmail}
         currentView=''
         currentProject={currentProject}
         projects={projects}
         title={issueKey}
+        {...shellProps}
       >
+        {content}
+      </IssueboardShell>
+    );
+
+  if (data.status === 'loading') {
+    return renderFrame(
+      <>
         <div aria-hidden='true' className='animate-pulse motion-reduce:animate-none'>
           <div className='h-11 w-40 rounded-lg bg-[#f7f1e3] dark:bg-[#21221f]' />
-          <div className='mt-6 grid gap-6 xl:grid-cols-[minmax(0,1.7fr)_20rem]'>
+          <div
+            className={`mt-6 grid gap-6 ${embedded ? 'lg:grid-cols-[minmax(0,1.7fr)_19rem]' : 'xl:grid-cols-[minmax(0,1.7fr)_20rem]'}`}
+          >
             <div className='space-y-4'>
               <div className='h-9 w-3/4 rounded-lg bg-[#f7f1e3] dark:bg-[#21221f]' />
               <div className='flex gap-2'>
@@ -1376,32 +1445,28 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
               </div>
               <div className='h-48 rounded-2xl bg-[#f7f1e3] dark:bg-[#21221f]' />
             </div>
-            <div className='hidden h-72 rounded-2xl bg-[#f7f1e3] xl:block dark:bg-[#21221f]' />
+            <div
+              className={`hidden h-72 rounded-2xl bg-[#f7f1e3] dark:bg-[#21221f] ${embedded ? 'lg:block' : 'xl:block'}`}
+            />
           </div>
         </div>
         <p role='status' className='sr-only'>
           Loading issue {issueKey}…
         </p>
-      </IssueboardShell>
+      </>
     );
   }
 
   if (data.status === 'not-found') {
-    return (
-      <IssueboardShell
-        adminEmail={adminEmail}
-        currentView=''
-        currentProject={currentProject}
-        projects={projects}
-        title={issueKey}
-      >
-        <div className='rounded-2xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-7 text-center dark:border-[#463f37] dark:bg-[#21221f]'>
-          <h2 className='font-bold text-[#302821] dark:text-[#faf3e6]'>Issue not found</h2>
-          <p className='mt-1 text-sm text-[#635648] dark:text-[#c9bbaa]'>{issueKey} does not exist or was deleted.</p>
-          <div className='mt-4 flex flex-wrap justify-center gap-2'>
-            <button type='button' onClick={closeIssue} className={`${PRIMARY_BUTTON} ${FOCUS_RING}`}>
-              <FiArrowLeft aria-hidden='true' /> Back to board
-            </button>
+    return renderFrame(
+      <div className='rounded-2xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-7 text-center dark:border-[#463f37] dark:bg-[#21221f]'>
+        <h2 className='font-bold text-[#302821] dark:text-[#faf3e6]'>Issue not found</h2>
+        <p className='mt-1 text-sm text-[#635648] dark:text-[#c9bbaa]'>{issueKey} does not exist or was deleted.</p>
+        <div className='mt-4 flex flex-wrap justify-center gap-2'>
+          <button type='button' onClick={closeIssue} className={`${PRIMARY_BUTTON} ${FOCUS_RING}`}>
+            <FiArrowLeft aria-hidden='true' /> {embedded ? 'Close' : 'Back to board'}
+          </button>
+          {!embedded && (
             <button
               type='button'
               onClick={openAdminSearch}
@@ -1409,59 +1474,29 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
             >
               <FiSearch aria-hidden='true' /> Search issues
             </button>
-          </div>
+          )}
         </div>
-      </IssueboardShell>
+      </div>
     );
   }
 
   if (data.status === 'unavailable') {
-    return (
-      <IssueboardShell
-        adminEmail={adminEmail}
-        currentView=''
-        currentProject={currentProject}
-        projects={projects}
-        title={issueKey}
+    return renderFrame(
+      <div
+        role='alert'
+        className='rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
       >
-        <div
-          role='alert'
-          className='rounded-2xl border border-amber-300 bg-amber-50 p-5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200'
-        >
-          <strong className='block'>Issue management is temporarily unavailable</strong>
-          <p className='mt-1 text-sm leading-5'>{data.error}</p>
-          <button type='button' className={`${PRIMARY_BUTTON} mt-3 min-h-11 ${FOCUS_RING}`} onClick={load}>
-            Try again
-          </button>
-        </div>
-      </IssueboardShell>
+        <strong className='block'>Issue management is temporarily unavailable</strong>
+        <p className='mt-1 text-sm leading-5'>{data.error}</p>
+        <button type='button' className={`${PRIMARY_BUTTON} mt-3 min-h-11 ${FOCUS_RING}`} onClick={load}>
+          Try again
+        </button>
+      </div>
     );
   }
 
-  return (
-    <IssueboardShell
-      adminEmail={adminEmail}
-      currentView=''
-      currentProject={currentProject}
-      currentIssue={issue}
-      onAiChanged={async () => {
-        loadSections(['subtasks', 'checklist', 'comments']);
-        if (!dirtyTitle && !dirtyDescription) {
-          const result = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}`);
-          if (result.ok && result.payload?.ok && result.payload.issue) {
-            setData((current) => ({ ...current, issue: result.payload.issue }));
-            setTitle(result.payload.issue.title);
-            setDescription(result.payload.issue.description || '');
-            setStatusId(result.payload.issue.status?.id || '');
-            setPriority(result.payload.issue.priority);
-            setAssignee(result.payload.issue.assignee || '');
-          }
-        }
-      }}
-      projects={projects}
-      title={issue.key}
-      titleAs='p'
-    >
+  return renderFrame(
+    <>
       {Object.keys(sectionErrors).length > 0 && (
         <div
           role='alert'
@@ -1566,14 +1601,16 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
       {/* Top Header & Command Bar */}
       <div className='mb-3 flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-[#dfd7c8] pb-3 sm:mb-4 sm:gap-3 sm:pb-4 dark:border-[#463f37]'>
         <div className='flex flex-wrap items-center gap-2'>
-          <button
-            type='button'
-            onClick={closeIssue}
-            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] shadow-sm transition hover:bg-[#f7f1e3] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
-          >
-            <FiArrowLeft className='size-3.5' aria-hidden='true' />{' '}
-            {returnTo.startsWith('/admin/issues/') ? 'Back to issue' : 'Back to board'}
-          </button>
+          {!embedded && (
+            <button
+              type='button'
+              onClick={closeIssue}
+              className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] shadow-sm transition hover:bg-[#f7f1e3] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+            >
+              <FiArrowLeft className='size-3.5' aria-hidden='true' />{' '}
+              {returnTo.startsWith('/admin/issues/') ? 'Back to issue' : 'Back to board'}
+            </button>
+          )}
           <span
             className={`inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold ${getIssueTypeCapsule(issue.type).classes}`}
           >
@@ -1596,7 +1633,10 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                   key={direction}
                   type='button'
                   disabled={!neighbours[direction]}
-                  onClick={() => router.push(issueHref(neighbours[direction], returnTo)).catch(() => {})}
+                  onClick={() =>
+                    openLinkedIssue(neighbours[direction]) ||
+                    (!onOpenIssue && router.push(issueHref(neighbours[direction], returnTo)).catch(() => {}))
+                  }
                   aria-label={`${label}${neighbours[direction] ? ` (${neighbours[direction]})` : ''}`}
                   aria-keyshortcuts={shortcut}
                   title={`${label} · ${shortcut}`}
@@ -1671,9 +1711,19 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
         </div>
       </div>
 
-      <div className='grid min-w-0 grid-cols-[minmax(0,1fr)] items-start xl:grid-rows-[auto_1fr] gap-4 xl:grid-cols-[minmax(0,1.7fr)_20rem] xl:gap-6'>
+      <div
+        className={`grid min-w-0 grid-cols-[minmax(0,1fr)] items-start gap-4 ${
+          embedded
+            ? 'lg:grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,1.7fr)_19rem] lg:gap-6'
+            : 'xl:grid-rows-[auto_1fr] xl:grid-cols-[minmax(0,1.7fr)_20rem] xl:gap-6'
+        }`}
+      >
         {/* Left Primary Column */}
-        <div className='min-w-0 space-y-4 xl:col-start-1 xl:row-start-1 xl:space-y-6'>
+        <div
+          className={`min-w-0 space-y-4 ${
+            embedded ? 'lg:col-start-1 lg:row-start-1 lg:space-y-6' : 'xl:col-start-1 xl:row-start-1 xl:space-y-6'
+          }`}
+        >
           <div>
             {titleEditing ? (
               <>
@@ -1902,7 +1952,13 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
           </section>
         </div>
         {/* Right Inspector & Relationships Panel */}
-        <aside className='min-w-0 space-y-4 max-xl:order-2 xl:col-start-2 xl:row-start-1 xl:row-span-2'>
+        <aside
+          className={`min-w-0 space-y-4 ${
+            embedded
+              ? 'max-lg:order-2 lg:col-start-2 lg:row-start-1 lg:row-span-2'
+              : 'max-xl:order-2 xl:col-start-2 xl:row-start-1 xl:row-span-2'
+          }`}
+        >
           {/* Properties Card */}
           <section
             aria-labelledby='issue-properties-heading'
@@ -1912,7 +1968,9 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
               type='button'
               aria-expanded={propertiesOpen}
               onClick={() => setPropertiesOpen((open) => !open)}
-              className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-sm font-semibold text-[#302821] xl:hidden dark:text-[#faf3e6] ${FOCUS_RING}`}
+              className={`flex min-h-11 w-full items-center justify-between gap-2 rounded-lg text-sm font-semibold text-[#302821] dark:text-[#faf3e6] ${
+                embedded ? 'lg:hidden' : 'xl:hidden'
+              } ${FOCUS_RING}`}
             >
               Assignee, labels and details{' '}
               <span className='ml-auto truncate text-sm font-normal text-[#635648] dark:text-[#c9bbaa]'>
@@ -1922,14 +1980,17 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
               <FiChevronDown aria-hidden='true' className={propertiesOpen ? 'rotate-180' : ''} />
             </button>
             {labelError && !propertiesOpen && (
-              <p role='alert' className='mt-2 text-sm text-rose-700 xl:hidden dark:text-rose-300'>
+              <p
+                role='alert'
+                className={`mt-2 text-sm text-rose-700 dark:text-rose-300 ${embedded ? 'lg:hidden' : 'xl:hidden'}`}
+              >
                 {labelError}
               </p>
             )}
-            <div className={`${propertiesOpen ? 'block' : 'hidden'} space-y-4 xl:block`}>
+            <div className={`${propertiesOpen ? 'block' : 'hidden'} space-y-4 ${embedded ? 'lg:block' : 'xl:block'}`}>
               <h2
                 id='issue-properties-heading'
-                className={`hidden border-b border-[#dfd7c8] pb-2 xl:block dark:border-[#463f37] ${SECTION_HEADING}`}
+                className={`hidden border-b border-[#dfd7c8] pb-2 dark:border-[#463f37] ${embedded ? 'lg:block' : 'xl:block'} ${SECTION_HEADING}`}
               >
                 Properties
               </h2>
@@ -2347,6 +2408,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                     <div key={rel.id} className='flex items-start gap-1 p-1.5'>
                       <Link
                         href={issueHref(rel.issue.key, `/admin/issues/${issueKey}`)}
+                        onClick={(event) => openLinkedIssue(rel.issue.key, event)}
                         className={`block min-h-11 min-w-0 flex-1 rounded-lg px-2 py-1.5 hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
                       >
                         <span className='flex flex-wrap items-center gap-1.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
@@ -2477,7 +2539,13 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
             )}
           </section>
         </aside>
-        <div className='flex min-w-0 flex-col gap-4 max-xl:order-3 xl:col-start-1 xl:row-start-2 xl:gap-6'>
+        <div
+          className={`flex min-w-0 flex-col gap-4 ${
+            embedded
+              ? 'max-lg:order-3 lg:col-start-1 lg:row-start-2 lg:gap-6'
+              : 'max-xl:order-3 xl:col-start-1 xl:row-start-2 xl:gap-6'
+          }`}
+        >
           {/* Activity and Comments Card */}
           <section
             aria-labelledby='issue-comments-heading'
@@ -2820,6 +2888,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                           {item.linkedSubtask && (
                             <Link
                               href={issueHref(item.linkedSubtask.key, `/admin/issues/${issueKey}`)}
+                              onClick={(event) => openLinkedIssue(item.linkedSubtask.key, event)}
                               className={`mt-1 inline-flex min-h-7 items-center gap-1 rounded bg-[#f7f1e3] px-2 py-0.5 font-mono text-xs font-semibold text-[#145b43] hover:underline dark:bg-[#191a18] dark:text-[#88dbb6] ${FOCUS_RING}`}
                             >
                               <FiLayers className='size-3' aria-hidden='true' /> {item.linkedSubtask.key}
@@ -2995,6 +3064,7 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                     <Link
                       key={subtask.key}
                       href={issueHref(subtask.key, `/admin/issues/${issueKey}`)}
+                      onClick={(event) => openLinkedIssue(subtask.key, event)}
                       className={`grid min-h-11 grid-cols-[auto_1fr_auto] items-center gap-3 px-3 py-2 text-sm transition hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
                     >
                       <span
@@ -3411,6 +3481,14 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
                   const target = pendingRoute;
                   setPendingRoute(null);
                   skipNavigationGuard.current = true;
+                  if (target?.kind === 'close') {
+                    onClose?.();
+                    return;
+                  }
+                  if (target?.kind === 'open') {
+                    onOpenIssue?.(target.issueKey);
+                    return;
+                  }
                   router.push(target).catch(() => {
                     skipNavigationGuard.current = false;
                   });
@@ -3423,7 +3501,27 @@ const IssueDetail = ({ adminEmail, issueKey }) => {
           </DialogPanel>
         </Dialog>
       )}
-    </IssueboardShell>
+    </>,
+    {
+      currentIssue: issue,
+      title: issue.key,
+      titleAs: 'p',
+      onAiChanged: async () => {
+        loadSections(['subtasks', 'checklist', 'comments']);
+        if (!dirtyTitle && !dirtyDescription) {
+          const result = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}`);
+          if (result.ok && result.payload?.ok && result.payload.issue) {
+            setData((current) => ({ ...current, issue: result.payload.issue }));
+            setTitle(result.payload.issue.title);
+            setDescription(result.payload.issue.description || '');
+            setStatusId(result.payload.issue.status?.id || '');
+            setPriority(result.payload.issue.priority);
+            setAssignee(result.payload.issue.assignee || '');
+            onIssueChanged?.(result.payload.issue);
+          }
+        }
+      }
+    }
   );
 };
 
