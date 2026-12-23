@@ -243,6 +243,9 @@ const describeArgs = (name, args) => {
   return '';
 };
 
+const MAX_IMAGE_DIM = 1600;
+const IMAGE_JPEG_QUALITY = 0.82;
+
 const readFileAsDataUrl = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -250,6 +253,35 @@ const readFileAsDataUrl = (file) =>
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+
+// Compress large photos client-side before sending base64 payloads through
+// serverless API routes (Vercel hard-caps request bodies at 4.5 MB).
+const compressImageToDataUrl = async (file) => {
+  const raw = await readFileAsDataUrl(file);
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return raw;
+  // Skip small files that are already well under API limits.
+  if (file.size <= 350 * 1024 && /^image\/(jpeg|webp|png)$/i.test(file.type)) return raw;
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = raw;
+    });
+    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+    const width = Math.max(1, Math.round((img.naturalWidth || 1) * scale));
+    const height = Math.max(1, Math.round((img.naturalHeight || 1) * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return raw;
+    ctx.drawImage(img, 0, 0, width, height);
+    return canvas.toDataURL('image/jpeg', IMAGE_JPEG_QUALITY);
+  } catch {
+    return raw;
+  }
+};
 
 const readFileAsText = (file) =>
   new Promise((resolve, reject) => {
@@ -867,11 +899,15 @@ export const BookAiPanel = ({
     const next = [];
     for (const file of files) {
       if (file.type.startsWith('image/')) {
-        if (file.size > 5 * 1024 * 1024) {
-          skipped.push(`"${file.name}" is over 5 MB`);
+        if (file.size > 15 * 1024 * 1024) {
+          skipped.push(`"${file.name}" is over 15 MB`);
           continue;
         }
-        next.push({ kind: 'image', name: file.name, dataUrl: await readFileAsDataUrl(file) });
+        try {
+          next.push({ kind: 'image', name: file.name, dataUrl: await compressImageToDataUrl(file) });
+        } catch {
+          skipped.push(`"${file.name}" couldn’t be read`);
+        }
       } else {
         if (file.size > 200 * 1024) {
           skipped.push(`"${file.name}" is over 200 KB`);
