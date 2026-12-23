@@ -5,6 +5,7 @@ import { listSprints } from '@utils/issueboard/sprintService';
 import { listBooks } from '@utils/books/bookRepository';
 import { SHELF_LABELS, canOpenInReader, isEbookRecord, toBookCard } from '@utils/admin/bookCard';
 import { buildLibraryMetrics } from '@utils/admin/libraryMetrics';
+import { buildIssueboardMetrics } from '@utils/admin/issueboardMetrics';
 
 const loadArticlesSummary = async () => {
   const { articles = [] } = await getArticleTaxonomy();
@@ -104,6 +105,7 @@ const buildProjectSummary = async (project) => {
       implemented: featuresImplemented,
       remaining: featuresTotal - featuresImplemented
     },
+    metrics: buildIssueboardMetrics(list),
     issues: openIssues
   };
 };
