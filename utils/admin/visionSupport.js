@@ -9,11 +9,11 @@ const CHECKERS = {
   openai: (m) =>
     /gpt-3\.5|o1-mini|o3-mini/i.test(m)
       ? 'no'
-      : /gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|vision|^o1$/i.test(m)
+      : /gpt-4o|gpt-4\.1|gpt-4-turbo|gpt-5|vision|^o1$|^o3$|^o4-mini/i.test(m)
         ? 'yes'
         : 'unknown',
   gemini: (m) => (/gemini/i.test(m) ? 'yes' : 'unknown'),
-  groq: (m) => (/vision|llama-4|scout|maverick/i.test(m) ? 'yes' : 'no'),
+  groq: (m) => (/vision|llama-4|scout|maverick|qwen.*vl|pixtral/i.test(m) ? 'yes' : 'no'),
   mistral: (m) => (/pixtral/i.test(m) ? 'yes' : 'no'),
   ollama: (m) => (/llava|bakllava|moondream|vision|minicpm-v|vl\b|pixtral/i.test(m) ? 'yes' : 'no'),
   unsloth: (m) => (/llava|vision|pixtral|vl\b/i.test(m) ? 'yes' : 'unknown'),
@@ -30,6 +30,7 @@ const CHECKERS = {
   // has the model open it with its own Read tool -- supported for every
   // model it offers (sonnet/opus/haiku), unlike the other kinds above.
   claudecode: () => 'yes',
+  codexcli: () => 'yes',
   custom: (m) => (/vision|vl\b|pixtral|llava/i.test(m) ? 'yes' : 'unknown')
 };
 
@@ -42,4 +43,4 @@ export const supportsVision = (kind, model) => {
 };
 
 export const VISION_RECOMMENDATION =
-  'GPT-4o (OpenAI), Claude 3.5+ Sonnet (Anthropic), or Gemini 2.0 Flash (Google Gemini)';
+  'Gemini 2.5 Flash (Google Gemini), GPT-4o / GPT-4.1 (OpenAI), or Claude Sonnet 4 / 3.5 (Anthropic)';
