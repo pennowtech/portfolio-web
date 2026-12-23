@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiBookmark,
   FiCalendar,
@@ -399,10 +399,11 @@ const IssueMeta = ({ issue, showPriority = true }) => (
   </div>
 );
 
-const IssueLink = ({ issue, returnTo, children, className = '' }) => (
+const IssueLink = ({ issue, returnTo, children, className = '', rowKey }) => (
   <Link
     href={issueHref(issue.key, returnTo)}
     className={className}
+    data-triage-row={rowKey}
     onClick={() => {
       const container = document.getElementById('issueboard-main');
       const board = document.querySelector('[data-board-scroll]');
@@ -553,7 +554,7 @@ const DatastoreUnavailableNotice = ({ error, onRetry }) => (
     <button
       type='button'
       onClick={onRetry}
-      className='mt-3 rounded-lg border border-current px-3 py-2 text-sm font-semibold'
+      className={`mt-3 min-h-11 rounded-lg border border-current px-3 py-2 text-sm font-semibold ${FOCUS_RING}`}
     >
       Retry
     </button>
@@ -577,198 +578,645 @@ const assigneeMatches = (issue, assignee) =>
     ? !issue.assignee
     : (issue.assignee || '').split(',').some((name) => name.trim() === assignee));
 
-const Overview = ({ returnTo, data }) => {
-  const router = useRouter();
-  const { project, issues, sprints, loadedAt, partialErrors = [] } = data;
-  const now = loadedAt;
-  const openIssues = issues.filter((issue) => !issue.archivedAt && !isDone(issue));
-  const overdue = (issue) => issue.dueAt && new Date(issue.dueAt).getTime() < now;
-  const dueSoon = (issue) => issue.dueAt && !overdue(issue) && new Date(issue.dueAt).getTime() <= now + 3 * 86400000;
-  const blocked = (issue) => issue.workState?.toLowerCase() === 'blocked';
-  const inactive = (issue) => now - Date.parse(issue.updatedAt || issue.createdAt) >= 14 * 86400000;
-  const groups = [
-    {
-      key: 'attention',
-      label: 'Needs attention',
-      items: openIssues.filter(
-        (issue) => blocked(issue) || overdue(issue) || dueSoon(issue) || ['highest', 'high'].includes(issue.priority)
+const DAY = 86400000;
+const STALE_DAYS = 14;
+
+// Queues in hotkey order (1-6). The last two are broad views, shown quieter.
+const QUEUES = [
+  {
+    key: 'attention',
+    label: 'Needs attention',
+    rule: 'Blocked, overdue, due within 3 days, or high priority. Most urgent first.'
+  },
+  { key: 'overdue', label: 'Overdue', rule: 'Past their due date. Most overdue first.' },
+  { key: 'due', label: 'Due in 3 days', rule: 'Due in the next 3 days. Soonest first.' },
+  { key: 'stale', label: 'Stale', rule: `No update in ${STALE_DAYS} days or more. Oldest first.` },
+  { key: 'unassigned', label: 'Unassigned', rule: 'No assignee. Highest priority first.', quiet: true },
+  { key: 'open', label: 'All open', rule: 'Every open issue. Highest priority first.', quiet: true }
+];
+const AUTO_QUEUE_ORDER = ['attention', 'overdue', 'due', 'stale'];
+
+const SOURCE_LABELS = { api: 'via app', slack: 'via Slack', import: 'imported', system: 'system' };
+
+const relativeAge = (timestamp, now) => {
+  const days = Math.floor((now - timestamp) / DAY);
+  if (days < 1) return 'today';
+  if (days < 14) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  if (days < 60) return `${Math.floor(days / 7)} weeks ago`;
+  if (days < 365) return `${Math.floor(days / 30)} months ago`;
+  return `${Math.floor(days / 365)} ${days < 730 ? 'year' : 'years'} ago`;
+};
+
+const isTypingTarget = (target) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+
+// Issues, statuses and sprints for every project, for the "All projects" overview.
+const useAllProjectsOverview = (projects, enabled) => {
+  const [state, setState] = useState({ status: 'idle', issues: [], statusesByProject: {}, sprints: [] });
+  const projectKeys = projects.map((project) => project.key).join(',');
+  const load = useCallback(async () => {
+    if (!enabled || !projectKeys) return;
+    setState((current) => ({ ...current, status: current.status === 'ready' ? 'ready' : 'loading' }));
+    const get = (url) =>
+      fetch(url, { headers: { Accept: 'application/json' } })
+        .then((response) => response.json())
+        .catch(() => null);
+    const keys = projectKeys.split(',');
+    const results = await Promise.all(
+      keys.map(async (key) => {
+        const encoded = encodeURIComponent(key);
+        const [issues, statuses, sprints] = await Promise.all([
+          get(`/api/issueboard/issues?projectKey=${encoded}`),
+          get(`/api/issueboard/projects/${encoded}/statuses`),
+          get(`/api/issueboard/projects/${encoded}/sprints`)
+        ]);
+        return { key, issues, statuses, sprints };
+      })
+    );
+    setState({
+      status: 'ready',
+      failed: results.filter((result) => !result.issues?.ok).map((result) => result.key),
+      loadedAt: Date.now(),
+      issues: results.flatMap((result) =>
+        result.issues?.ok ? result.issues.issues.map((issue) => ({ ...issue, projectKey: result.key })) : []
+      ),
+      statusesByProject: Object.fromEntries(
+        results.map((result) => [result.key, result.statuses?.ok ? result.statuses.statuses : []])
+      ),
+      sprints: results.flatMap((result) =>
+        result.sprints?.ok ? result.sprints.sprints.map((sprint) => ({ ...sprint, projectKey: result.key })) : []
       )
-    },
-    { key: 'overdue', label: 'Overdue', items: openIssues.filter(overdue) },
-    { key: 'due', label: 'Due in 3 days', items: openIssues.filter(dueSoon) },
-    { key: 'stale', label: 'Stale', items: openIssues.filter(inactive) },
-    { key: 'unassigned', label: 'Unassigned', items: openIssues.filter((issue) => !issue.assignee) },
-    { key: 'open', label: 'All open', items: openIssues }
-  ];
-  const selected = groups.find((group) => group.key === router.query.triage) || groups[0];
-  const rank = (issue) =>
-    priorities.indexOf(issue.priority) === -1 ? priorities.length : priorities.indexOf(issue.priority);
-  const rows = [...selected.items].sort(
-    (a, b) =>
-      Number(overdue(b) || false) - Number(overdue(a) || false) ||
-      Number(blocked(b)) - Number(blocked(a)) ||
-      rank(a) - rank(b) ||
-      (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) ||
-      Date.parse(a.createdAt) - Date.parse(b.createdAt)
-  );
-  const activeSprint = sprints.find((sprint) => sprint.state === 'active');
-  const sprintIssues = activeSprint
-    ? issues.filter((issue) => issue.sprintId === activeSprint.id && !issue.archivedAt)
-    : [];
+    });
+  }, [enabled, projectKeys]);
+  useEffect(() => {
+    load();
+  }, [load]);
+  return { ...state, reload: load };
+};
+
+const SprintSummary = ({ sprint, issues, now, projectKey, showProject, onComplete }) => {
+  const sprintIssues = issues.filter((issue) => issue.sprintId === sprint.id && !issue.archivedAt);
   const done = sprintIssues.filter(isDone).length;
+  const percent = sprintIssues.length ? Math.round((done / sprintIssues.length) * 100) : 0;
+  const endedDays = sprint.endsAt ? Math.floor((now - Date.parse(sprint.endsAt)) / DAY) : -1;
+  const ended = endedDays >= 1;
   return (
-    <div className='space-y-6'>
-      <div className='flex flex-wrap items-end justify-between gap-3'>
-        <div>
-          <h2 className='text-2xl font-bold tracking-tight'>{project.name}</h2>
-          <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>Review priorities and plan your next work.</p>
-        </div>
+    <div>
+      <p className='text-lg font-bold break-words'>
+        {showProject && (
+          <span className='mr-2 font-mono text-xs font-bold text-[#635648] dark:text-[#c9bbaa]'>{projectKey}</span>
+        )}
+        {sprint.name}
+      </p>
+      <p className='mt-1 text-sm text-[#635648] dark:text-[#c9bbaa]'>
+        {formatSprintDates(sprint.startsAt, sprint.endsAt)}
+      </p>
+      {ended && (
+        <p className='mt-2 text-sm font-semibold text-rose-700 dark:text-rose-300'>
+          Ended {endedDays} {endedDays === 1 ? 'day' : 'days'} ago and is still open.
+        </p>
+      )}
+      {sprint.goal && <p className='mt-3 text-sm break-words'>{sprint.goal}</p>}
+      <div className='mt-4 flex justify-between text-sm'>
+        <span>Completed</span>
+        <strong className='tabular-nums'>
+          {done} / {sprintIssues.length} ({percent}%)
+        </strong>
+      </div>
+      <div
+        role='progressbar'
+        aria-label={`${sprint.name} completion`}
+        aria-valuemin={0}
+        aria-valuemax={sprintIssues.length || 1}
+        aria-valuenow={done}
+        className='mt-2 h-2 overflow-hidden rounded-full bg-[#ece4d4] dark:bg-[#463f37]'
+      >
+        <div className='h-full rounded-full bg-[#145b43] dark:bg-[#88dbb6]' style={{ width: `${percent}%` }} />
+      </div>
+      <div className='mt-4 flex flex-wrap gap-2'>
+        {ended && onComplete && (
+          <button
+            type='button'
+            onClick={() => onComplete(sprint)}
+            className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#145b43] px-3 text-sm font-semibold text-[#145b43] transition hover:bg-[#145b43]/10 dark:border-[#88dbb6] dark:text-[#9fe6c4] dark:hover:bg-[#88dbb6]/10 ${FOCUS_RING}`}
+          >
+            <FiCheckCircle aria-hidden='true' className='size-4' />
+            Complete sprint
+          </button>
+        )}
         <Link
-          href={workspaceHref('backlog', { project: project.key })}
-          className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-sm font-semibold transition hover:bg-white dark:border-[#463f37] dark:hover:bg-white/5 ${FOCUS_RING}`}
+          href={workspaceHref('board', { project: projectKey, sprintId: sprint.id })}
+          className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#dfd7c8] px-3 text-sm font-semibold transition hover:bg-[#f7f1e3] dark:border-[#463f37] dark:hover:bg-white/5 ${FOCUS_RING}`}
         >
-          Open backlog
+          {ended && !onComplete ? 'Complete on sprint board' : 'Open sprint board'}
           <FiArrowRight aria-hidden='true' className='size-4' />
         </Link>
       </div>
-      <div className='grid gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)] items-start'>
-        <section
-          className='min-w-0 rounded-xl border border-slate-200 bg-white dark:border-[#463f37] dark:bg-[#21221f]'
-          aria-label='Issue triage'
-        >
+    </div>
+  );
+};
+
+const BULK_CONTROL = `min-h-11 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-sm font-semibold dark:border-[#463f37] dark:bg-[#191a18] ${FOCUS_RING}`;
+
+const Overview = ({ returnTo, data, allProjects = false, onCompleteSprint, onNotice }) => {
+  const router = useRouter();
+  const all = useAllProjectsOverview(data.projects || [], allProjects);
+  const project = data.project;
+  const issues = allProjects ? all.issues : data.issues;
+  const sprints = allProjects ? all.sprints : data.sprints;
+  const now = (allProjects ? all.loadedAt : data.loadedAt) || data.loadedAt;
+  const partialErrors = allProjects ? [] : data.partialErrors || [];
+  const tabsRef = useRef(null);
+  const listRef = useRef(null);
+  const [fade, setFade] = useState(false);
+  const [selection, setSelection] = useState(() => new Set());
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState('');
+
+  const openIssues = issues.filter((issue) => !issue.archivedAt && !isDone(issue));
+  const updatedAt = (issue) => Date.parse(issue.updatedAt || issue.createdAt);
+  const overdue = (issue) => Boolean(issue.dueAt) && Date.parse(issue.dueAt) < now;
+  const dueSoon = (issue) => Boolean(issue.dueAt) && !overdue(issue) && Date.parse(issue.dueAt) <= now + 3 * DAY;
+  const blocked = (issue) => issue.workState?.toLowerCase() === 'blocked';
+  const highPriority = (issue) => ['highest', 'high'].includes(issue.priority);
+  const inactive = (issue) => now - updatedAt(issue) >= STALE_DAYS * DAY;
+  const rank = (issue) =>
+    priorities.indexOf(issue.priority) === -1 ? priorities.length : priorities.indexOf(issue.priority);
+  const byPriority = (a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  const byDue = (a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt) || byPriority(a, b);
+  const byUrgency = (a, b) =>
+    Number(overdue(b)) - Number(overdue(a)) ||
+    Number(blocked(b)) - Number(blocked(a)) ||
+    rank(a) - rank(b) ||
+    (a.dueAt ? Date.parse(a.dueAt) : Infinity) - (b.dueAt ? Date.parse(b.dueAt) : Infinity) ||
+    Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  const queueItems = {
+    attention: openIssues.filter((issue) => blocked(issue) || overdue(issue) || dueSoon(issue) || highPriority(issue)),
+    overdue: openIssues.filter(overdue),
+    due: openIssues.filter(dueSoon),
+    stale: openIssues.filter(inactive),
+    unassigned: openIssues.filter((issue) => !issue.assignee),
+    open: openIssues
+  };
+  const sorters = {
+    attention: byUrgency,
+    overdue: byDue,
+    due: byDue,
+    stale: (a, b) => updatedAt(a) - updatedAt(b),
+    unassigned: byPriority,
+    open: byPriority
+  };
+  const requested = QUEUES.find((queue) => queue.key === router.query.triage);
+  // With no queue in the URL, open the first queue that has something in it.
+  const autoQueue = QUEUES.find((queue) => AUTO_QUEUE_ORDER.includes(queue.key) && queueItems[queue.key].length);
+  const selected = requested || autoQueue || QUEUES[0];
+  const autoPicked = !requested && selected.key !== 'attention';
+  const rows = [...queueItems[selected.key]].sort(sorters[selected.key]);
+  const rowKeys = rows.map((issue) => issue.key).join(',');
+
+  // Status is only worth a label when it differs from what most rows say.
+  const statusCounts = rows.reduce((counts, issue) => {
+    const name = issue.status?.name || 'Backlog';
+    counts[name] = (counts[name] || 0) + 1;
+    return counts;
+  }, {});
+  const commonStatus = Object.entries(statusCounts).sort((a, b) => b[1] - a[1])[0]?.[0];
+
+  const queueHref = (key) => workspaceHref('overview', { project: allProjects ? 'all' : project.key, triage: key });
+
+  // Selection only keeps issues that are still in the current queue.
+  useEffect(() => {
+    setSelection((current) => {
+      const visible = new Set(rowKeys.split(','));
+      const next = new Set([...current].filter((key) => visible.has(key)));
+      return next.size === current.size ? current : next;
+    });
+    setConfirmClose(false);
+  }, [rowKeys]);
+
+  // Keep the selected tab in view on narrow screens, and fade the edge while more tabs are off-screen.
+  useEffect(() => {
+    const nav = tabsRef.current;
+    if (!nav) return undefined;
+    const active = nav.querySelector('[aria-current="true"]');
+    if (active && nav.scrollWidth > nav.clientWidth) {
+      const left = active.offsetLeft - nav.offsetLeft;
+      if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) {
+        nav.scrollLeft = Math.max(0, left - 16);
+      }
+    }
+    const update = () => setFade(nav.scrollLeft + nav.clientWidth < nav.scrollWidth - 4);
+    update();
+    nav.addEventListener('scroll', update, { passive: true });
+    window.addEventListener('resize', update);
+    return () => {
+      nav.removeEventListener('scroll', update);
+      window.removeEventListener('resize', update);
+    };
+  }, [selected.key, allProjects]);
+
+  const toggle = (key) =>
+    setSelection((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  // Keyboard: 1-6 switch queue, J/K move between rows, X selects the focused row.
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isTypingTarget(event.target) || document.querySelector('dialog[open], [role="dialog"]')) return;
+      const index = Number(event.key) - 1;
+      if (Number.isInteger(index) && QUEUES[index]) {
+        event.preventDefault();
+        router.replace(queueHref(QUEUES[index].key), undefined, { shallow: true, scroll: false });
+        return;
+      }
+      const key = event.key.toLowerCase();
+      if (!['j', 'k', 'x'].includes(key)) return;
+      const links = [...(listRef.current?.querySelectorAll('[data-triage-row]') || [])];
+      if (!links.length) return;
+      const current = links.indexOf(document.activeElement);
+      event.preventDefault();
+      if (key === 'x') {
+        if (current >= 0) toggle(links[current].dataset.triageRow);
+        return;
+      }
+      const next = key === 'j' ? Math.min(links.length - 1, current + 1) : Math.max(0, current - 1);
+      links[current === -1 ? 0 : next].focus();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  });
+
+  const allSelected = rows.length > 0 && rows.every((issue) => selection.has(issue.key));
+  const selectedIssues = rows.filter((issue) => selection.has(issue.key));
+  const sprintTargets = allProjects
+    ? []
+    : (data.sprints || []).filter((sprint) => ['active', 'planned'].includes(sprint.state));
+
+  const runBulk = async (verb, action) => {
+    setBulkBusy(true);
+    setBulkError('');
+    const failures = [];
+    for (const issue of selectedIssues) {
+      try {
+        await action(issue);
+      } catch (error) {
+        failures.push(`${issue.key}: ${error.message}`);
+      }
+    }
+    const succeeded = selectedIssues.length - failures.length;
+    if (allProjects) await all.reload();
+    setBulkBusy(false);
+    setConfirmClose(false);
+    if (failures.length) {
+      setBulkError(`${succeeded} of ${selectedIssues.length} ${verb}. ${failures.join(' · ')}`);
+    } else {
+      setSelection(new Set());
+      onNotice?.(
+        `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${succeeded} ${succeeded === 1 ? 'issue' : 'issues'}.`
+      );
+    }
+  };
+  const doneStatusFor = (issue) => {
+    const statuses = allProjects ? all.statusesByProject[issue.projectKey] || [] : data.statuses || [];
+    return statuses.find((status) => status.category === 'done');
+  };
+  const canClose = selectedIssues.length > 0 && selectedIssues.every((issue) => doneStatusFor(issue));
+
+  const activeSprints = sprints.filter((sprint) => sprint.state === 'active');
+  const staleCount = queueItems.stale.length;
+  const oldestStaleDays = staleCount ? Math.floor((now - Math.min(...queueItems.stale.map(updatedAt))) / DAY) : 0;
+
+  if (allProjects && all.status !== 'ready') return <WorkspaceLoading />;
+
+  return (
+    <div className='grid items-start gap-5 xl:grid-cols-[minmax(0,1.8fr)_minmax(18rem,1fr)]'>
+      <section
+        className='min-w-0 rounded-xl border border-[#dfd7c8] bg-[#fffcf5] dark:border-[#463f37] dark:bg-[#21221f]'
+        aria-labelledby='triage-heading'
+      >
+        <h2 id='triage-heading' className='sr-only'>
+          Issue triage
+        </h2>
+        <div className='relative border-b border-[#dfd7c8] dark:border-[#463f37]'>
           <nav
-            aria-label='Triage filters'
-            className='flex gap-0.5 overflow-x-auto border-b border-slate-200 p-2 sm:flex-wrap dark:border-[#463f37]'
+            ref={tabsRef}
+            aria-label='Triage queues'
+            className='flex gap-0.5 overflow-x-auto p-2 [scrollbar-width:none] sm:flex-wrap'
           >
-            {groups.map((group) => (
-              <Link
-                key={group.key}
-                href={workspaceHref('overview', { project: project.key, triage: group.key })}
-                shallow
-                scroll={false}
-                aria-current={selected.key === group.key ? 'true' : undefined}
-                className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium ${FOCUS_RING} ${
-                  selected.key === group.key
-                    ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                    : group.items.length === 0
-                      ? 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5'
-                      : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/5'
-                }`}
-              >
-                <span>{group.label}</span>
-                <span className={`tabular-nums ${group.items.length === 0 ? 'font-normal' : 'font-semibold'}`}>
-                  {group.items.length}
-                </span>
-              </Link>
-            ))}
+            {QUEUES.map((queue, index) => {
+              const count = queueItems[queue.key].length;
+              const isSelected = selected.key === queue.key;
+              return (
+                <Fragment key={queue.key}>
+                  {queue.key === 'unassigned' && (
+                    <span aria-hidden='true' className='mx-1 my-2 w-px shrink-0 bg-[#dfd7c8] dark:bg-[#463f37]' />
+                  )}
+                  <Link
+                    href={queueHref(queue.key)}
+                    shallow
+                    scroll={false}
+                    aria-current={isSelected ? 'true' : undefined}
+                    aria-keyshortcuts={String(index + 1)}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm ${FOCUS_RING} ${
+                      isSelected
+                        ? 'bg-[#145b43]/10 font-semibold text-[#145b43] dark:bg-[#88dbb6]/15 dark:text-[#9fe6c4]'
+                        : count === 0 || queue.quiet
+                          ? 'text-[#6b5e50] hover:bg-[#f7f1e3] dark:text-[#b3a593] dark:hover:bg-white/5'
+                          : 'font-medium text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <span>{queue.label}</span>
+                    <span className='tabular-nums'>
+                      {count}
+                      <span className='sr-only'> {count === 1 ? 'issue' : 'issues'}</span>
+                    </span>
+                  </Link>
+                </Fragment>
+              );
+            })}
           </nav>
-          <p className='m-0 px-4 py-2.5 text-xs text-slate-600 dark:text-slate-400' aria-live='polite'>
-            {rows.length} {rows.length === 1 ? 'issue' : 'issues'}
-          </p>
-          {rows.length === 0 && (
-            <p className='border-t border-slate-100 p-6 text-sm text-slate-600 dark:border-[#463f37]/70 dark:text-slate-400'>
-              {selected.key === 'attention'
-                ? 'Nothing needs attention: no open issue is blocked, overdue, due within 3 days or high priority.'
-                : 'No issues match this queue. Select another filter or create an issue.'}
-            </p>
+          {fade && (
+            <span
+              aria-hidden='true'
+              className='pointer-events-none absolute inset-y-0 right-0 w-10 rounded-tr-xl bg-gradient-to-l from-[#fffcf5] sm:hidden dark:from-[#21221f]'
+            />
           )}
+        </div>
+        <p className='m-0 px-4 py-2.5 text-xs text-[#635648] dark:text-[#c9bbaa]' aria-live='polite'>
+          {autoPicked && (
+            <>
+              <span className='font-semibold text-[#302821] dark:text-[#faf3e6]'>Nothing needs attention.</span> Showing{' '}
+              {selected.label.toLowerCase()} issues.{' '}
+            </>
+          )}
+          {selected.rule}
+        </p>
+        {allProjects && all.failed?.length > 0 && (
+          <p
+            role='alert'
+            className='mx-4 mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-200'
+          >
+            Couldn&rsquo;t load {all.failed.join(', ')}.{' '}
+            <button type='button' onClick={all.reload} className='font-semibold underline'>
+              Retry
+            </button>
+          </p>
+        )}
+        {rows.length === 0 && (
+          <div className='border-t border-[#ece4d4] p-6 text-sm text-pretty text-[#635648] dark:border-[#463f37]/70 dark:text-[#c9bbaa]'>
+            {selected.key === 'attention' && staleCount > 0 ? (
+              <p>
+                Nothing urgent. {staleCount} {staleCount === 1 ? 'issue hasn’t' : 'issues haven’t'} moved in{' '}
+                {oldestStaleDays}+ days.{' '}
+                <Link
+                  href={queueHref('stale')}
+                  shallow
+                  scroll={false}
+                  className={`font-semibold text-[#145b43] underline underline-offset-2 dark:text-[#9fe6c4] ${FOCUS_RING}`}
+                >
+                  Show stale issues
+                </Link>
+              </p>
+            ) : selected.key === 'attention' ? (
+              <p>Nothing needs attention: no open issue is blocked, overdue, due within 3 days or high priority.</p>
+            ) : (
+              <p>No open issues in this queue.</p>
+            )}
+          </div>
+        )}
+        {rows.length > 0 && (
+          <div className='flex min-h-11 items-center border-t border-[#ece4d4] dark:border-[#463f37]/70'>
+            <label className='inline-flex min-h-11 cursor-pointer items-center gap-2 pr-3 text-xs font-medium text-[#635648] dark:text-[#c9bbaa]'>
+              <span className='grid w-11 place-items-center'>
+                <input
+                  type='checkbox'
+                  checked={allSelected}
+                  onChange={() => setSelection(allSelected ? new Set() : new Set(rows.map((issue) => issue.key)))}
+                  className='size-4 accent-[#145b43] dark:accent-[#88dbb6] dark:scheme-dark'
+                />
+              </span>
+              {selection.size ? `${selection.size} selected` : 'Select all'}
+            </label>
+          </div>
+        )}
+        <ul ref={listRef} className='m-0 list-none p-0'>
           {rows.map((raw) => {
             const issue = toDisplayIssue(raw);
+            const showPriority = raw.type === 'bug' || highPriority(raw);
+            const reporter = raw.reporter?.includes('@') ? raw.reporter.split('@')[0] : raw.reporter;
+            const source = SOURCE_LABELS[raw.source];
+            const staleDays = Math.floor((now - updatedAt(raw)) / DAY);
             return (
-              <IssueLink
-                key={issue.key}
-                issue={issue}
-                returnTo={returnTo}
-                className='grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-100 px-4 py-3 hover:bg-slate-50 dark:border-[#463f37]/70 dark:hover:bg-white/5'
+              <li
+                key={raw.key}
+                className={`grid grid-cols-[2.75rem_minmax(0,1fr)] border-t border-[#ece4d4] dark:border-[#463f37]/70 ${
+                  selection.has(raw.key) ? 'bg-[#145b43]/[0.06] dark:bg-[#88dbb6]/[0.07]' : ''
+                }`}
               >
-                <div className='min-w-0'>
-                  <div className='flex items-start gap-2'>
-                    <TypeIcon type={issue.type} />
-                    <strong className='break-words text-sm'>{issue.title}</strong>
-                  </div>
-                  <div className='mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 dark:text-slate-400'>
-                    <span>{issue.key}</span>
-                    {issue.assignee && <span>{issue.assignee}</span>}
-                    {['highest', 'high'].includes(String(issue.priority).toLowerCase()) && (
-                      <SeverityCapsule priority={issue.priority} />
-                    )}
-                    {blocked(raw) && <span className='font-semibold text-rose-700 dark:text-rose-300'>Blocked</span>}
-                    {inactive(raw) && (
+                <label className='flex cursor-pointer items-start justify-center pt-3.5'>
+                  <span className='sr-only'>Select {raw.key}</span>
+                  <input
+                    type='checkbox'
+                    checked={selection.has(raw.key)}
+                    onChange={() => toggle(raw.key)}
+                    className='size-4 accent-[#145b43] dark:accent-[#88dbb6] dark:scheme-dark'
+                  />
+                </label>
+                <IssueLink
+                  issue={issue}
+                  returnTo={returnTo}
+                  rowKey={raw.key}
+                  className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-3 pr-4 hover:bg-[#f7f1e3] dark:hover:bg-white/5 ${FOCUS_RING} focus-visible:outline-offset-[-3px]`}
+                >
+                  <div className='min-w-0'>
+                    <div className='flex items-start gap-2'>
+                      <TypeIcon type={issue.type} />
+                      <strong className='text-sm break-words'>{issue.title}</strong>
+                    </div>
+                    <div className='mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                      <span className='font-mono'>{issue.key}</span>
+                      {showPriority && <SeverityCapsule priority={issue.priority} />}
+                      {blocked(raw) && <span className='font-semibold text-rose-700 dark:text-rose-300'>Blocked</span>}
+                      {issue.due && (
+                        <span className={overdue(raw) ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}>
+                          {overdue(raw) ? 'Overdue' : 'Due'} {issue.due}
+                        </span>
+                      )}
                       <span>
-                        No updates in {Math.floor((now - Date.parse(raw.updatedAt || raw.createdAt)) / 86400000)} days
+                        Opened {relativeAge(Date.parse(raw.createdAt), now)}
+                        {(reporter || source) && ` by ${[reporter, source].filter(Boolean).join(' ')}`}
                       </span>
-                    )}
-                    {issue.due && (
-                      <span className={overdue(raw) ? 'font-semibold text-rose-700 dark:text-rose-300' : ''}>
-                        {overdue(raw) ? 'Overdue' : 'Due'} {issue.due}
-                      </span>
-                    )}
+                      {inactive(raw) && <span>No update in {staleDays} days</span>}
+                      {issue.assignee && <span>{issue.assignee}</span>}
+                    </div>
                   </div>
-                </div>
-                <span className='whitespace-nowrap rounded-full border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-600 dark:border-[#463f37] dark:text-slate-300'>
-                  {issue.status}
-                </span>
-              </IssueLink>
+                  {issue.status !== commonStatus && (
+                    <span className='pt-0.5 text-xs whitespace-nowrap text-[#635648] dark:text-[#c9bbaa]'>
+                      {issue.status}
+                    </span>
+                  )}
+                </IssueLink>
+              </li>
             );
           })}
-        </section>
-        <aside className='space-y-4'>
-          <section className='rounded-xl border border-slate-200 bg-white p-5 dark:border-[#463f37] dark:bg-[#21221f]'>
-            <h3 className='font-semibold'>Active sprint</h3>
-            {partialErrors.includes('sprints') ? (
-              <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>Sprint information is unavailable.</p>
-            ) : activeSprint ? (
+        </ul>
+        {selection.size > 0 && (
+          <div
+            role='region'
+            aria-label='Bulk actions'
+            className='sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-[#dfd7c8] bg-[#f7f1e3] px-4 py-3 dark:border-[#463f37] dark:bg-[#191a18]'
+          >
+            <strong className='mr-1 text-sm'>
+              {selection.size} {selection.size === 1 ? 'issue' : 'issues'}
+            </strong>
+            {confirmClose ? (
               <>
-                <h4 className='mt-4 text-lg font-bold break-words'>{activeSprint.name}</h4>
-                <p className='mt-1 text-sm text-slate-600 dark:text-slate-400'>
-                  {formatSprintDates(activeSprint.startsAt, activeSprint.endsAt)}
-                </p>
-                {activeSprint.goal && <p className='mt-3 text-sm break-words'>{activeSprint.goal}</p>}
-                <div className='mt-5 flex justify-between text-sm'>
-                  <span>Completed</span>
-                  <strong className='tabular-nums'>
-                    {done} / {sprintIssues.length} (
-                    {sprintIssues.length ? Math.round((done / sprintIssues.length) * 100) : 0}%)
-                  </strong>
-                </div>
-                <div
-                  role='progressbar'
-                  aria-label='Sprint completion'
-                  aria-valuemin={0}
-                  aria-valuemax={sprintIssues.length || 1}
-                  aria-valuenow={done}
-                  className='mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700'
+                <span className='text-sm'>Close {selection.size === 1 ? 'it' : 'them'} and mark as done?</span>
+                <button
+                  type='button'
+                  disabled={bulkBusy}
+                  onClick={() => runBulk('closed', (issue) => data.moveIssueStatus(issue, doneStatusFor(issue).id))}
+                  className={`min-h-11 rounded-lg bg-[#145b43] px-3 text-sm font-semibold text-white disabled:opacity-50 ${FOCUS_RING}`}
                 >
-                  <div
-                    className='h-full rounded-full bg-emerald-600'
-                    style={{ width: `${sprintIssues.length ? (done / sprintIssues.length) * 100 : 0}%` }}
-                  />
-                </div>
-                <Link
-                  href={workspaceHref('board', { project: project.key, sprintId: activeSprint.id })}
-                  className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-sm font-semibold transition hover:bg-white dark:border-[#463f37] dark:hover:bg-white/5 ${FOCUS_RING}`}
-                >
-                  Open sprint board
-                  <FiArrowRight aria-hidden='true' className='size-4' />
-                </Link>
+                  {bulkBusy ? 'Closing…' : 'Close issues'}
+                </button>
+                <button type='button' onClick={() => setConfirmClose(false)} className={BULK_CONTROL}>
+                  Cancel
+                </button>
               </>
             ) : (
               <>
-                <p className='mt-2 text-sm text-slate-600 dark:text-slate-400'>
-                  No active sprint. Plan or start one from the backlog.
-                </p>
+                <select
+                  aria-label='Set priority for selected issues'
+                  value=''
+                  disabled={bulkBusy}
+                  onChange={(event) =>
+                    event.target.value &&
+                    runBulk('updated', (issue) => data.updateIssue(issue, { priority: event.target.value }))
+                  }
+                  className={BULK_CONTROL}
+                >
+                  <option value=''>Set priority…</option>
+                  {priorities.map((value) => (
+                    <option key={value} value={value}>
+                      {capitalize(value)}
+                    </option>
+                  ))}
+                </select>
+                {sprintTargets.length > 0 && (
+                  <select
+                    aria-label='Move selected issues to a sprint'
+                    value=''
+                    disabled={bulkBusy}
+                    onChange={(event) =>
+                      event.target.value && runBulk('moved', (issue) => data.moveIssueSprint(issue, event.target.value))
+                    }
+                    className={BULK_CONTROL}
+                  >
+                    <option value=''>Move to sprint…</option>
+                    {sprintTargets.map((sprint) => (
+                      <option key={sprint.id} value={sprint.id}>
+                        {sprint.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <button
+                  type='button'
+                  disabled={bulkBusy || !canClose}
+                  onClick={() => setConfirmClose(true)}
+                  title={canClose ? undefined : 'No done status is set up for this project'}
+                  className={`${BULK_CONTROL} disabled:opacity-50`}
+                >
+                  Close…
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setSelection(new Set())}
+                  className={`min-h-11 px-2 text-sm font-semibold text-[#635648] underline underline-offset-2 dark:text-[#c9bbaa] ${FOCUS_RING}`}
+                >
+                  Clear
+                </button>
+              </>
+            )}
+            {allProjects && (
+              <span className='basis-full text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                To move issues into a sprint, open one project.
+              </span>
+            )}
+            {bulkError && (
+              <p role='alert' className='basis-full text-xs text-rose-700 dark:text-rose-300'>
+                {bulkError}
+              </p>
+            )}
+          </div>
+        )}
+        <div className='flex flex-wrap items-center justify-between gap-2 border-t border-[#dfd7c8] px-4 py-1 dark:border-[#463f37]'>
+          <p className='m-0 hidden text-xs text-[#635648] pointer-fine:block dark:text-[#c9bbaa]'>
+            <kbd className='font-sans font-semibold'>1</kbd>–<kbd className='font-sans font-semibold'>6</kbd> queues ·{' '}
+            <kbd className='font-sans font-semibold'>J</kbd>/<kbd className='font-sans font-semibold'>K</kbd> move ·{' '}
+            <kbd className='font-sans font-semibold'>X</kbd> select
+          </p>
+          {!allProjects && (
+            <Link
+              href={workspaceHref('backlog', { project: project.key })}
+              className={`ml-auto inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[#145b43] dark:text-[#9fe6c4] ${FOCUS_RING}`}
+            >
+              Open full backlog
+              <FiArrowRight aria-hidden='true' className='size-4' />
+            </Link>
+          )}
+        </div>
+      </section>
+      <aside className='space-y-4'>
+        <section
+          aria-labelledby='sprint-heading'
+          className='rounded-xl border border-[#dfd7c8] bg-[#fffcf5] p-5 dark:border-[#463f37] dark:bg-[#21221f]'
+        >
+          <h2 id='sprint-heading' className='text-base font-semibold'>
+            {activeSprints.length > 1 ? 'Active sprints' : 'Active sprint'}
+          </h2>
+          {partialErrors.includes('sprints') ? (
+            <p className='mt-2 text-sm text-[#635648] dark:text-[#c9bbaa]'>Sprint information is unavailable.</p>
+          ) : activeSprints.length ? (
+            <div className='mt-4 space-y-6'>
+              {activeSprints.map((sprint) => (
+                <SprintSummary
+                  key={sprint.id}
+                  sprint={sprint}
+                  issues={issues}
+                  now={now}
+                  projectKey={sprint.projectKey || project.key}
+                  showProject={allProjects}
+                  onComplete={allProjects ? null : onCompleteSprint}
+                />
+              ))}
+            </div>
+          ) : (
+            <>
+              <p className='mt-2 text-sm text-[#635648] dark:text-[#c9bbaa]'>
+                No active sprint. Plan or start one from the backlog.
+              </p>
+              {!allProjects && (
                 <Link
                   href={workspaceHref('backlog', { project: project.key })}
-                  className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-emerald-700 dark:text-emerald-300 ${FOCUS_RING}`}
+                  className={`mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-lg text-sm font-semibold text-[#145b43] dark:text-[#9fe6c4] ${FOCUS_RING}`}
                 >
                   Plan a sprint
                   <FiArrowRight aria-hidden='true' className='size-4' />
                 </Link>
-              </>
-            )}
-          </section>
-        </aside>
-      </div>
+              )}
+            </>
+          )}
+        </section>
+      </aside>
     </div>
   );
 };
@@ -4833,7 +5281,9 @@ const IssueboardWorkspace = ({ adminEmail }) => {
   const view = validViews.includes(router.query.view) ? router.query.view : 'overview';
   const returnTo = useMemo(() => router.asPath, [router.asPath]);
   const projectKey = typeof router.query.project === 'string' ? router.query.project.toUpperCase() : undefined;
-  const data = useIssueboardData(projectKey);
+  // project=all shows every project's issues on the overview; other views fall back to the first project.
+  const allProjects = view === 'overview' && projectKey === 'ALL';
+  const data = useIssueboardData(allProjects ? undefined : projectKey);
 
   const handleOpenCreateModal = useCallback((defaults = {}) => {
     setCreateDefaults({
@@ -4950,8 +5400,20 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     if (view === 'board') {
       return currentBoardSprint?.name || 'Sprint Board';
     }
+    if (view === 'overview') {
+      return allProjects ? 'All projects' : data.project?.name || viewTitles.overview;
+    }
     return viewTitles[view];
-  }, [view, currentBoardSprint]);
+  }, [view, currentBoardSprint, allProjects, data.project?.name]);
+
+  // The search palette's "New issue" opens the create form here.
+  useEffect(() => {
+    const open = () => {
+      if (data.status === 'ready' && data.project) handleOpenCreateModal();
+    };
+    window.addEventListener('issueboard:open-create', open);
+    return () => window.removeEventListener('issueboard:open-create', open);
+  }, [data.status, data.project, handleOpenCreateModal]);
 
   const pageSubtitle = useMemo(() => {
     if (view === 'board' && currentBoardSprint) {
@@ -5218,6 +5680,8 @@ const IssueboardWorkspace = ({ adminEmail }) => {
       projects={data.projects}
       onAiChanged={() => data.reload?.()}
       title={pageTitle}
+      breadcrumb={view === 'overview' ? 'Issueboard / Overview' : undefined}
+      allProjects={allProjects}
       subtitle={pageSubtitle}
       headerActions={headerActions}
       onCreate={() => handleOpenCreateModal()}
@@ -5260,7 +5724,13 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         ) : data.status === 'no-projects' ? (
           <NoProjectsNotice />
         ) : (
-          <Overview returnTo={returnTo} data={data} />
+          <Overview
+            returnTo={returnTo}
+            data={data}
+            allProjects={allProjects}
+            onCompleteSprint={setCompleteTarget}
+            onNotice={setNotice}
+          />
         ))}
       {view === 'backlog' && (
         <Backlog

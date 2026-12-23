@@ -1035,35 +1035,45 @@ export const BookAiPanel = ({
                       ? `Ask about "${focusedBook.title}", or ask me to update its shelf, status, tags or notes.`
                       : 'Ask about any book in your library, or ask me to find, add, or edit one.'}
               </p>
-              <div className='mt-3 flex flex-wrap justify-center gap-1.5'>
-                {(isArticle
-                  ? SUGGESTED_PROMPTS.article
-                  : isIssues
-                    ? issue?.key
-                      ? SUGGESTED_PROMPTS.issue(issue.key)
-                      : SUGGESTED_PROMPTS.issues(project?.name || project?.key)
-                    : focusedBook
-                      ? SUGGESTED_PROMPTS.book(focusedBook.title)
-                      : SUGGESTED_PROMPTS.library
-                ).map((s) => (
-                  <button
-                    key={s}
-                    type='button'
-                    onClick={() =>
-                      chat &&
-                      sendMessage(chat.id, {
-                        text: s,
-                        images: [],
-                        textFiles: [],
-                        readingPosition: getReadingPosition?.() || null
-                      })
-                    }
-                    className='rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1 text-left text-[11px] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              {activeModel.builtin ? (
+                <button
+                  type='button'
+                  onClick={() => setSwitcherOpen(true)}
+                  className='mt-3 inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[#145b43] px-3 text-sm font-semibold text-[#145b43] hover:bg-[#145b43]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6] dark:text-[#88dbb6]'
+                >
+                  Choose an AI provider to start
+                </button>
+              ) : (
+                <div className='mt-3 flex flex-wrap justify-center gap-1.5'>
+                  {(isArticle
+                    ? SUGGESTED_PROMPTS.article
+                    : isIssues
+                      ? issue?.key
+                        ? SUGGESTED_PROMPTS.issue(issue.key)
+                        : SUGGESTED_PROMPTS.issues(project?.name || project?.key)
+                      : focusedBook
+                        ? SUGGESTED_PROMPTS.book(focusedBook.title)
+                        : SUGGESTED_PROMPTS.library
+                  ).map((s) => (
+                    <button
+                      key={s}
+                      type='button'
+                      onClick={() =>
+                        chat &&
+                        sendMessage(chat.id, {
+                          text: s,
+                          images: [],
+                          textFiles: [],
+                          readingPosition: getReadingPosition?.() || null
+                        })
+                      }
+                      className='rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1 text-left text-[11px] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           ) : (
             chat.messages
@@ -1162,7 +1172,7 @@ export const BookAiPanel = ({
           onSubmit={handleSend}
           className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 p-2.5 dark:border-[#463f37] dark:bg-[#191a18]/60'
         >
-          {!busy && attachments.length === 0 && !isArticle && (
+          {!busy && attachments.length === 0 && !isArticle && !isIssues && (
             <button
               type='button'
               onClick={handleAddFromPhoto}
@@ -1290,7 +1300,7 @@ export const BookAiPanel = ({
           </div>
           <div className='mt-1.5 flex items-center justify-between px-1 text-[10.5px] text-[#635648] dark:text-[#c9bbaa]'>
             <span className='truncate'>
-              {isArticle ? focus.title : focusedBook ? focusedBook.title : 'Whole library'}
+              {isArticle || isIssues ? focus.title : focusedBook ? focusedBook.title : 'Whole library'}
             </span>
             <span className='hidden items-center gap-1 sm:flex'>
               <FiCornerDownLeft className='size-2.5' /> to send

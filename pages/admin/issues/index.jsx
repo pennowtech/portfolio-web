@@ -14,7 +14,10 @@ const IssueboardPage = ({ adminEmail }) => (
     </Head>
     <IssueboardWorkspace adminEmail={adminEmail} />
     {/* These pages don't use AdminLayout; mount search (Ctrl/⌘ K) directly. */}
-    <AdminSpatialPalette />
+    <AdminSpatialPalette
+      quickAddKinds={['issue']}
+      onOpenQuickAdd={() => window.dispatchEvent(new CustomEvent('issueboard:open-create'))}
+    />
   </>
 );
 
