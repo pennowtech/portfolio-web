@@ -8,7 +8,6 @@ import {
   FiAlertTriangle,
   FiBook,
   FiCheck,
-  FiChevronDown,
   FiChevronRight,
   FiFolder,
   FiInfo,
@@ -21,6 +20,7 @@ import {
 } from 'react-icons/fi';
 import { fetchBooks } from '@utils/books/bookApi';
 import { createCollection, fetchCollections } from '@utils/books/collectionsApi';
+import PickedBookDetailsModal from '@components/admin/books/PickedBookDetailsModal';
 import { loadBookSettings, saveBookSettings } from '@utils/books/bookSettingsStore';
 import { fileTypeLabel } from '@utils/books/bookFormats';
 import { PICKABLE_EXTENSIONS, extensionOfName, readPickedBook } from '@utils/books/library/browserBookMeta';
@@ -101,109 +101,6 @@ const matchBook = (books, edit, fingerprint) => {
   return m ? { reason: m.reason === 'isbn' ? 'same ISBN' : 'same title', book: m.book } : null;
 };
 
-const detailInputClass =
-  'min-h-9 w-full rounded-lg border border-stone-300 bg-white px-2 text-xs text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100';
-
-const DetailField = ({ label, children, className = '' }) => (
-  <label className={`block space-y-1 ${className}`}>
-    <span className='text-[10px] font-bold uppercase tracking-wide text-stone-500 dark:text-stone-400'>{label}</span>
-    {children}
-  </label>
-);
-
-/** Full detail editor for one picked book, opened with "Edit details" -- the same fields
-    available when editing a book already in the library, so nothing needs fixing up later. */
-const ItemDetailEditor = ({ item, setEdit, collections }) => (
-  <div className='grid grid-cols-2 gap-2 rounded-lg border border-stone-200 bg-stone-50 p-3 dark:border-stone-800 dark:bg-stone-950/40'>
-    <DetailField label='Collection' className='col-span-2 sm:col-span-1'>
-      <select
-        className={detailInputClass}
-        value={item.edit.shelfOverride || ''}
-        onChange={(e) => setEdit({ shelfOverride: e.target.value })}
-      >
-        <option value=''>Use batch collection</option>
-        {collections.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.label}
-          </option>
-        ))}
-      </select>
-    </DetailField>
-    <DetailField label='Genre' className='col-span-2 sm:col-span-1'>
-      <input
-        className={detailInputClass}
-        value={item.edit.genre || ''}
-        onChange={(e) => setEdit({ genre: e.target.value })}
-      />
-    </DetailField>
-    <DetailField label='Publisher' className='col-span-2 sm:col-span-1'>
-      <input
-        className={detailInputClass}
-        value={item.edit.publisher || ''}
-        onChange={(e) => setEdit({ publisher: e.target.value })}
-      />
-    </DetailField>
-    <DetailField label='Year'>
-      <input
-        className={detailInputClass}
-        inputMode='numeric'
-        value={item.edit.publishedYear || ''}
-        onChange={(e) => setEdit({ publishedYear: e.target.value.replace(/\D/g, '').slice(0, 4) })}
-      />
-    </DetailField>
-    <DetailField label='Pages'>
-      <input
-        className={detailInputClass}
-        inputMode='numeric'
-        value={item.edit.totalPages || ''}
-        onChange={(e) => setEdit({ totalPages: e.target.value.replace(/\D/g, '').slice(0, 6) })}
-      />
-    </DetailField>
-    <DetailField label='ISBN'>
-      <input
-        className={detailInputClass}
-        value={item.edit.isbn || ''}
-        onChange={(e) => setEdit({ isbn: e.target.value })}
-      />
-    </DetailField>
-    <DetailField label='Language'>
-      <input
-        className={detailInputClass}
-        value={item.edit.language || ''}
-        onChange={(e) => setEdit({ language: e.target.value })}
-      />
-    </DetailField>
-    <DetailField label='Rating (0–5)'>
-      <input
-        className={detailInputClass}
-        inputMode='decimal'
-        value={item.edit.rating ?? ''}
-        onChange={(e) => setEdit({ rating: e.target.value.replace(/[^\d.]/g, '').slice(0, 3) })}
-        onBlur={(e) => {
-          const n = Number(e.target.value);
-          setEdit({ rating: e.target.value === '' || !Number.isFinite(n) ? '' : Math.min(5, Math.max(0, n)) });
-        }}
-      />
-    </DetailField>
-    <DetailField label='Cover image URL'>
-      <input
-        className={detailInputClass}
-        value={item.edit.coverUrl || ''}
-        onChange={(e) => setEdit({ coverUrl: e.target.value })}
-        placeholder='Filled by online lookup, or paste a URL'
-      />
-    </DetailField>
-    <DetailField label='Description' className='col-span-2'>
-      <textarea
-        rows={3}
-        className={`${detailInputClass} min-h-0`}
-        value={item.edit.description || ''}
-        onChange={(e) => setEdit({ description: e.target.value })}
-      />
-    </DetailField>
-  </div>
-);
-
 const DeviceBookPicker = () => {
   const [editingDevice, setEditingDevice] = useState(false);
   const [device, setDevice] = useState({ label: '', kind: 'phone' });
@@ -223,8 +120,8 @@ const DeviceBookPicker = () => {
   const [uploadProgress, setUploadProgress] = useState('');
   const [saveResult, setSaveResult] = useState(null);
   const [message, setMessage] = useState('');
-  // Items whose full detail editor (description, cover, publisher…) is open.
-  const [expanded, setExpanded] = useState(() => new Set());
+  // Item currently open in the full details popup modal (PORT-56).
+  const [detailModalId, setDetailModalId] = useState(null);
   const [folderPicking, setFolderPicking] = useState(false);
   const [appleMobile, setAppleMobile] = useState(false);
   // Which file types to look for; saved so it applies next time too (Settings also reachable here).
@@ -567,10 +464,12 @@ const DeviceBookPicker = () => {
     try {
       for (let i = 0; i < targetsToSave.length; i += SAVE_BATCH) {
         const chunk = targetsToSave.slice(i, i + SAVE_BATCH);
-        // New books without an online cover keep the cover embedded in the file.
+        // New books without an online or custom cover keep the cover embedded in the file.
         const covers = await Promise.all(
           chunk.map((item) =>
-            item.add && !item.match && !item.edit.coverUrl && item.coverBlob ? coverBlobToDataUrl(item.coverBlob) : ''
+            item.add && !item.match && !item.edit.coverImage && !item.edit.coverUrl && item.coverBlob
+              ? coverBlobToDataUrl(item.coverBlob)
+              : ''
           )
         );
         const data = await postJson('/api/admin/books/devices/picked', {
@@ -597,7 +496,11 @@ const DeviceBookPicker = () => {
                           (k) => item.edit[k] !== undefined && item.edit[k] !== '' && item.edit[k] !== null
                         ).map((k) => [k, item.edit[k]])
                       ),
-                      ...(covers[index] ? { coverImage: covers[index] } : {})
+                      ...(item.edit.coverImage
+                        ? { coverImage: item.edit.coverImage }
+                        : covers[index]
+                          ? { coverImage: covers[index] }
+                          : {})
                     }
                   }
                 }
@@ -944,7 +847,7 @@ const DeviceBookPicker = () => {
 
           <ul className='divide-y divide-stone-200 rounded-xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-950/60'>
             {items.map((item) => {
-              const cover = item.preview || item.edit.coverUrl;
+              const cover = item.edit.coverImage || item.edit.coverUrl || item.preview;
               return (
                 <li key={item.id} className='flex gap-3 p-3 sm:p-4'>
                   <div className='h-24 w-16 shrink-0 overflow-hidden rounded-md bg-stone-200 dark:bg-stone-800'>
@@ -1082,30 +985,12 @@ const DeviceBookPicker = () => {
                         </div>
                         <button
                           type='button'
-                          onClick={() =>
-                            setExpanded((current) => {
-                              const next = new Set(current);
-                              next.has(item.id) ? next.delete(item.id) : next.add(item.id);
-                              return next;
-                            })
-                          }
-                          aria-expanded={expanded.has(item.id)}
-                          className='inline-flex min-h-8 items-center gap-1 px-1 text-xs font-semibold text-amber-800 dark:text-amber-300'
+                          onClick={() => setDetailModalId(item.id)}
+                          className='inline-flex min-h-8 items-center gap-1 px-1 text-xs font-semibold text-amber-800 hover:underline dark:text-amber-300'
                         >
-                          {expanded.has(item.id) ? (
-                            <FiChevronDown className='size-3.5' aria-hidden='true' />
-                          ) : (
-                            <FiChevronRight className='size-3.5' aria-hidden='true' />
-                          )}
-                          {expanded.has(item.id) ? 'Hide details' : 'Edit details'}
+                          <FiChevronRight className='size-3.5' aria-hidden='true' />
+                          View &amp; edit details
                         </button>
-                        {expanded.has(item.id) && (
-                          <ItemDetailEditor
-                            item={item}
-                            collections={collections}
-                            setEdit={(patch) => update(item.id, (it) => ({ edit: { ...it.edit, ...patch } }))}
-                          />
-                        )}
                       </>
                     )}
                   </div>
@@ -1122,6 +1007,16 @@ const DeviceBookPicker = () => {
             })}
           </ul>
         </section>
+      )}
+
+      {detailModalId && (
+        <PickedBookDetailsModal
+          item={items.find((it) => it.id === detailModalId) || null}
+          collections={collections}
+          onClose={() => setDetailModalId(null)}
+          onUpdateEdit={(patch) => update(detailModalId, (it) => ({ edit: { ...it.edit, ...patch } }))}
+          onRefreshLookup={(target) => lookupOnline([target])}
+        />
       )}
 
       {saveResult && (
