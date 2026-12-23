@@ -60,6 +60,61 @@ const toCandidateRawUrls = (rawUrl) => {
   return [parsed.toString()];
 };
 
+const parseGitHubRepo = (rawUrl) => {
+  const parsed = new URL(rawUrl);
+  if (parsed.hostname !== 'github.com' && parsed.hostname !== 'www.github.com') return null;
+  const parts = parsed.pathname.replace(/^\/+|\/+$/g, '').split('/');
+  if (parts.length < 2) return null;
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, '');
+  if (parts.length === 2) return { owner, repo, branch: 'HEAD', prefix: '' };
+  if (parts.length >= 4 && parts[2] === 'tree') {
+    return { owner, repo, branch: parts[3], prefix: parts.slice(4).join('/') };
+  }
+  return null;
+};
+
+const discoverSkillPathsViaGitHubApi = async ({ owner, repo, branch = 'HEAD', prefix = '' }) => {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const apiUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
+    const response = await fetch(apiUrl, {
+      signal: controller.signal,
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'portfolio-web-skill-importer'
+      }
+    });
+    if (!response.ok) return [];
+    const data = await response.json().catch(() => null);
+    const tree = Array.isArray(data?.tree) ? data.tree : [];
+    const normalizedPrefix = prefix ? `${prefix.replace(/^\/+|\/+$/g, '')}/` : '';
+    const matches = tree
+      .filter((entry) => entry.type === 'blob' && /(^|\/)SKILL\.md$/i.test(entry.path))
+      .filter((entry) => !normalizedPrefix || entry.path.startsWith(normalizedPrefix))
+      .map((entry) => entry.path);
+
+    // Prefer SKILL.md at shortest depth or matching the repo name.
+    const repoLower = repo.toLowerCase();
+    matches.sort((a, b) => {
+      const aExact = a.toLowerCase().includes(`/${repoLower}/`) || a.toLowerCase() === 'skill.md' ? 0 : 1;
+      const bExact = b.toLowerCase().includes(`/${repoLower}/`) || b.toLowerCase() === 'skill.md' ? 0 : 1;
+      if (aExact !== bExact) return aExact - bExact;
+      return a.split('/').length - b.split('/').length;
+    });
+
+    return matches.map((p) => ({
+      path: p,
+      rawUrl: `https://raw.githubusercontent.com/${owner}/${repo}/${branch}/${p}`
+    }));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 const fetchSkillText = async (url) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 10000);
@@ -111,6 +166,21 @@ export default async function handler(req, res) {
     }
   } catch (err) {
     return res.status(422).json({ ok: false, error: { message: err.message || 'Could not fetch skill.' } });
+  }
+
+  if (!found) {
+    const repoInfo = parseGitHubRepo(parsed.data.url);
+    if (repoInfo) {
+      const discovered = await discoverSkillPathsViaGitHubApi(repoInfo);
+      if (discovered.length === 1) {
+        const result = await fetchSkillText(discovered[0].rawUrl);
+        if (result.ok) found = result;
+      } else if (discovered.length > 1) {
+        // Pick the highest-ranked match (e.g. matching repo name or shallowest SKILL.md)
+        const result = await fetchSkillText(discovered[0].rawUrl);
+        if (result.ok) found = result;
+      }
+    }
   }
 
   if (!found) {
