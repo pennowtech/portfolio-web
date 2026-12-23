@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { useRouter } from 'next/router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiBookmark,
   FiCalendar,
@@ -24,6 +24,7 @@ import {
 } from 'react-icons/fi';
 import { FaBug } from 'react-icons/fa';
 import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
+import IssueDetailModal from './IssueDetailModal';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -402,31 +403,44 @@ const IssueMeta = ({ issue, showPriority = true }) => (
   </div>
 );
 
-const IssueLink = ({ issue, returnTo, children, className = '', rowKey }) => (
-  <Link
-    href={issueHref(issue.key, returnTo)}
-    className={className}
-    data-triage-row={rowKey}
-    onClick={() => {
-      const container = document.getElementById('issueboard-main');
-      const board = document.querySelector('[data-board-scroll]');
-      try {
-        sessionStorage.setItem(
-          `issueboard-scroll:${returnTo}`,
-          JSON.stringify({
-            main: container?.scrollTop || 0,
-            boardTop: board?.scrollTop || 0,
-            boardLeft: board?.scrollLeft || 0
-          })
-        );
-      } catch {
-        /* storage unavailable */
-      }
-    }}
-  >
-    {children}
-  </Link>
-);
+const IssueModalContext = createContext(null);
+
+const isInteractiveTarget = (target) =>
+  Boolean(target?.closest?.('a, button, select, input, textarea, [role="button"], [role="menuitem"], label'));
+
+const IssueLink = ({ issue, returnTo, children, className = '', rowKey }) => {
+  const openModal = useContext(IssueModalContext);
+  return (
+    <Link
+      href={issueHref(issue.key, returnTo)}
+      className={className}
+      data-triage-row={rowKey}
+      onClick={(event) => {
+        if (openModal && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+          event.preventDefault();
+          openModal(issue.key);
+          return;
+        }
+        const container = document.getElementById('issueboard-main');
+        const board = document.querySelector('[data-board-scroll]');
+        try {
+          sessionStorage.setItem(
+            `issueboard-scroll:${returnTo}`,
+            JSON.stringify({
+              main: container?.scrollTop || 0,
+              boardTop: board?.scrollTop || 0,
+              boardLeft: board?.scrollLeft || 0
+            })
+          );
+        } catch {
+          /* storage unavailable */
+        }
+      }}
+    >
+      {children}
+    </Link>
+  );
+};
 
 const issueTypes = ['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research', 'subtask'];
 const priorities = ['highest', 'high', 'medium', 'low', 'lowest'];
@@ -1391,38 +1405,46 @@ const StartSprintForm = ({ onStart, onClose }) => {
   );
 };
 
-const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => (
-  <div className='grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-0 dark:border-slate-800'>
-    <CreatorAvatar creator={issue.creator} />
-    <IssueLink issue={issue} returnTo={returnTo}>
-      <div className='flex items-center gap-2'>
-        <TypeIcon type={issue.type} />
-        <strong className='text-sm'>{issue.title}</strong>
-        <WorkStateBadge workState={issue.workState} />
-      </div>
-      <IssueMeta issue={issue} showPriority />
-    </IssueLink>
-    <CategoryCapsule category={issue.category} className='hidden sm:inline-flex' />
-    <span
-      className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-bold ${badgeClass(issue.status)}`}
+const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => {
+  const openModal = useContext(IssueModalContext);
+  return (
+    <div
+      onClick={(event) => {
+        if (openModal && !isInteractiveTarget(event.target)) openModal(issue.key);
+      }}
+      className='grid cursor-pointer grid-cols-[auto_1fr_auto_auto_auto] items-center gap-3 border-b border-slate-100 px-4 py-2 last:border-0 hover:bg-slate-50/70 dark:border-slate-800 dark:hover:bg-slate-900/40'
     >
-      {issue.status}
-    </span>
-    <select
-      value={issue.sprintId || ''}
-      onChange={(event) => onMoveSprint(event.target.value || null)}
-      aria-label={`Move ${issue.key} to a different sprint`}
-      className='rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-7 py-1 text-xs font-medium min-w-[6.5rem] dark:border-slate-800 dark:bg-slate-900'
-    >
-      <option value=''>Backlog</option>
-      {sprintOptions.map((sprint) => (
-        <option key={sprint.id} value={sprint.id}>
-          {sprint.name}
-        </option>
-      ))}
-    </select>
-  </div>
-);
+      <CreatorAvatar creator={issue.creator} />
+      <IssueLink issue={issue} returnTo={returnTo}>
+        <div className='flex items-center gap-2'>
+          <TypeIcon type={issue.type} />
+          <strong className='text-sm'>{issue.title}</strong>
+          <WorkStateBadge workState={issue.workState} />
+        </div>
+        <IssueMeta issue={issue} showPriority />
+      </IssueLink>
+      <CategoryCapsule category={issue.category} className='hidden sm:inline-flex' />
+      <span
+        className={`inline-flex h-5 items-center whitespace-nowrap rounded-full px-2.5 text-xs font-bold ${badgeClass(issue.status)}`}
+      >
+        {issue.status}
+      </span>
+      <select
+        value={issue.sprintId || ''}
+        onChange={(event) => onMoveSprint(event.target.value || null)}
+        aria-label={`Move ${issue.key} to a different sprint`}
+        className='rounded-lg border border-slate-200 bg-slate-50 pl-2.5 pr-7 py-1 text-xs font-medium min-w-[6.5rem] dark:border-slate-800 dark:bg-slate-900'
+      >
+        <option value=''>Backlog</option>
+        {sprintOptions.map((sprint) => (
+          <option key={sprint.id} value={sprint.id}>
+            {sprint.name}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+};
 
 const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], onSelectSprint }) => {
   const [open, setOpen] = useState(false);
@@ -1984,11 +2006,15 @@ const BacklogIssueRow = ({
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
   const sprintLabel = currentSprint?.name || 'Backlog';
   const hasCategory = Boolean(issue.category?.name);
+  const openModal = useContext(IssueModalContext);
 
   return (
     <div
       key={issue.key}
-      className={`flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
+      onClick={(event) => {
+        if (openModal && !isInteractiveTarget(event.target)) openModal(issue.key);
+      }}
+      className={`flex cursor-pointer flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
         isChild
           ? 'border-[#dfd7c8] bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
           : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40'
@@ -5401,6 +5427,7 @@ const CompleteSprintDialog = ({ sprint, issues, sprints, onComplete, onClose }) 
 const IssueboardWorkspace = ({ adminEmail }) => {
   const router = useRouter();
   const [createOpen, setCreateOpen] = useState(false);
+  const [modalIssueKey, setModalIssueKey] = useState(null);
   const [completeTarget, setCompleteTarget] = useState(null);
   const [notice, setNotice] = useState('');
   const [createDefaults, setCreateDefaults] = useState({ issueType: 'task', parentIssueId: '', targetSprintId: '' });
@@ -5799,149 +5826,161 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     }
   }, [router.asPath, data.status]);
   return (
-    <IssueboardShell
-      adminEmail={adminEmail}
-      currentView={view}
-      currentProject={data.project}
-      projects={data.projects}
-      onAiChanged={() => data.reload?.()}
-      title={pageTitle}
-      breadcrumb={view === 'overview' ? 'Issueboard / Overview' : undefined}
-      allProjects={allProjects}
-      subtitle={pageSubtitle}
-      headerActions={headerActions}
-      onCreate={() => handleOpenCreateModal()}
-      createDisabled={
-        data.status !== 'ready' || !data.project || (view === 'board' && isClosedSprintState(currentBoardSprint?.state))
-      }
-    >
-      {notice && (
-        <div
-          role='status'
-          className='mb-3 shrink-0 flex items-center justify-between rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-        >
-          <span>{notice}</span>
-          <button
-            type='button'
-            aria-label='Dismiss confirmation'
-            onClick={() => setNotice('')}
-            className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+    <IssueModalContext.Provider value={setModalIssueKey}>
+      <IssueboardShell
+        adminEmail={adminEmail}
+        currentView={view}
+        currentProject={data.project}
+        projects={data.projects}
+        onAiChanged={() => data.reload?.()}
+        title={pageTitle}
+        breadcrumb={view === 'overview' ? 'Issueboard / Overview' : undefined}
+        allProjects={allProjects}
+        subtitle={pageSubtitle}
+        headerActions={headerActions}
+        onCreate={() => handleOpenCreateModal()}
+        createDisabled={
+          data.status !== 'ready' ||
+          !data.project ||
+          (view === 'board' && isClosedSprintState(currentBoardSprint?.state))
+        }
+      >
+        {notice && (
+          <div
+            role='status'
+            className='mb-3 shrink-0 flex items-center justify-between rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
           >
-            <FiX />
-          </button>
-        </div>
-      )}
-      {data.status === 'ready' && data.partialErrors?.length > 0 && (
-        <div
-          role='alert'
-          className='mb-3 shrink-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
-        >
-          Could not load {data.partialErrors.join(', ')}. Some information may be incomplete.{' '}
-          <button type='button' onClick={data.reload} className='font-semibold underline'>
-            Retry
-          </button>
-        </div>
-      )}
-      {view === 'overview' &&
-        (data.status === 'loading' ? (
-          <WorkspaceLoading />
-        ) : data.status === 'unavailable' ? (
-          <DatastoreUnavailableNotice error={data.error} onRetry={data.reload} />
-        ) : data.status === 'no-projects' ? (
-          <NoProjectsNotice />
-        ) : (
-          <Overview
+            <span>{notice}</span>
+            <button
+              type='button'
+              aria-label='Dismiss confirmation'
+              onClick={() => setNotice('')}
+              className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+            >
+              <FiX />
+            </button>
+          </div>
+        )}
+        {data.status === 'ready' && data.partialErrors?.length > 0 && (
+          <div
+            role='alert'
+            className='mb-3 shrink-0 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+          >
+            Could not load {data.partialErrors.join(', ')}. Some information may be incomplete.{' '}
+            <button type='button' onClick={data.reload} className='font-semibold underline'>
+              Retry
+            </button>
+          </div>
+        )}
+        {view === 'overview' &&
+          (data.status === 'loading' ? (
+            <WorkspaceLoading />
+          ) : data.status === 'unavailable' ? (
+            <DatastoreUnavailableNotice error={data.error} onRetry={data.reload} />
+          ) : data.status === 'no-projects' ? (
+            <NoProjectsNotice />
+          ) : (
+            <Overview
+              returnTo={returnTo}
+              data={data}
+              allProjects={allProjects}
+              onCompleteSprint={setCompleteTarget}
+              onNotice={setNotice}
+            />
+          ))}
+        {view === 'backlog' && (
+          <Backlog
             returnTo={returnTo}
             data={data}
-            allProjects={allProjects}
-            onCompleteSprint={setCompleteTarget}
-            onNotice={setNotice}
+            backlogLayout={backlogLayout}
+            creatingSprint={creatingSprint}
+            setCreatingSprint={setCreatingSprint}
+            onCreateIssue={() => data.project && handleOpenCreateModal()}
+            onCreateIssueModal={handleOpenCreateModal}
+            onOpenSprintBoard={handleOpenSprintOnBoard}
+            onCompleteSprintRequest={setCompleteTarget}
+            showSprintSidebar={showSprintSidebar}
           />
-        ))}
-      {view === 'backlog' && (
-        <Backlog
-          returnTo={returnTo}
-          data={data}
-          backlogLayout={backlogLayout}
-          creatingSprint={creatingSprint}
-          setCreatingSprint={setCreatingSprint}
-          onCreateIssue={() => data.project && handleOpenCreateModal()}
-          onCreateIssueModal={handleOpenCreateModal}
-          onOpenSprintBoard={handleOpenSprintOnBoard}
-          onCompleteSprintRequest={setCompleteTarget}
-          showSprintSidebar={showSprintSidebar}
-        />
-      )}
-      {view === 'board' && (
-        <Board
-          returnTo={returnTo}
-          data={data}
-          moveIssueStatus={data.moveIssueStatus}
-          setIssueWorkState={data.setIssueWorkState}
-          boardLayout={boardLayout}
-          selectedSprint={currentBoardSprint}
-          onSelectSprint={handleSelectSprint}
-        />
-      )}
-      {view === 'reports' && <ReportsView project={data.project} />}
-      {view === 'projects' && <ProjectsView />}
-      {view === 'integrations' && <IntegrationsHealthView />}
-      {view === 'settings' && data.project && (
-        <ProjectSettingsView
-          project={data.project}
-          onProjectUpdated={data.reload}
-          onCategoriesChanged={data.reload}
-          onProjectArchived={() => {
-            data.reload();
-            router.push('/admin/issues?view=projects');
-          }}
-        />
-      )}
-      {view === 'calendar' && <CalendarView data={data} returnTo={returnTo} />}
-      {completeTarget && (
-        <CompleteSprintDialog
-          sprint={completeTarget}
-          issues={data.issues}
-          sprints={data.sprints}
-          onClose={() => setCompleteTarget(null)}
-          onComplete={async (id, destination) => {
-            await data.completeSprint(id, destination);
-            setNotice(`Sprint ${completeTarget.name} completed.`);
-          }}
-        />
-      )}
-      {createOpen && data.project && (
-        <CreateIssueModal
-          project={data.project}
-          currentView={view}
-          activeSprint={
-            currentBoardSprint?.state === 'active' || currentBoardSprint?.state === 'planned'
-              ? currentBoardSprint
-              : null
-          }
-          sprints={data.sprints || []}
-          issues={data.issues || []}
-          projectUsers={data.projectUsers || []}
-          categories={data.categories || []}
-          moveIssueSprint={async (issue, sprintId) => {
-            const current = data.issues.find((entry) => entry.key === issue.key) || issue;
-            const moved = current.sprintId === sprintId ? current : await data.moveIssueSprint(current, sprintId);
-            if (moved.status?.category === 'backlog') {
-              const todo =
-                data.statuses.find((entry) => entry.category === 'todo') ||
-                data.statuses.find((entry) => entry.category !== 'backlog');
-              if (todo) await data.moveIssueStatus(moved, todo.id);
+        )}
+        {view === 'board' && (
+          <Board
+            returnTo={returnTo}
+            data={data}
+            moveIssueStatus={data.moveIssueStatus}
+            setIssueWorkState={data.setIssueWorkState}
+            boardLayout={boardLayout}
+            selectedSprint={currentBoardSprint}
+            onSelectSprint={handleSelectSprint}
+          />
+        )}
+        {view === 'reports' && <ReportsView project={data.project} />}
+        {view === 'projects' && <ProjectsView />}
+        {view === 'integrations' && <IntegrationsHealthView />}
+        {view === 'settings' && data.project && (
+          <ProjectSettingsView
+            project={data.project}
+            onProjectUpdated={data.reload}
+            onCategoriesChanged={data.reload}
+            onProjectArchived={() => {
+              data.reload();
+              router.push('/admin/issues?view=projects');
+            }}
+          />
+        )}
+        {view === 'calendar' && <CalendarView data={data} returnTo={returnTo} />}
+        {completeTarget && (
+          <CompleteSprintDialog
+            sprint={completeTarget}
+            issues={data.issues}
+            sprints={data.sprints}
+            onClose={() => setCompleteTarget(null)}
+            onComplete={async (id, destination) => {
+              await data.completeSprint(id, destination);
+              setNotice(`Sprint ${completeTarget.name} completed.`);
+            }}
+          />
+        )}
+        {createOpen && data.project && (
+          <CreateIssueModal
+            project={data.project}
+            currentView={view}
+            activeSprint={
+              currentBoardSprint?.state === 'active' || currentBoardSprint?.state === 'planned'
+                ? currentBoardSprint
+                : null
             }
-          }}
-          onCreate={data.createIssue}
-          onCreated={(_, message) => setNotice(message)}
-          onClose={() => setCreateOpen(false)}
-          initialIssueType={createDefaults.issueType}
-          initialParentId={createDefaults.parentIssueId}
-          initialSprintId={createDefaults.targetSprintId}
-        />
-      )}
-    </IssueboardShell>
+            sprints={data.sprints || []}
+            issues={data.issues || []}
+            projectUsers={data.projectUsers || []}
+            categories={data.categories || []}
+            moveIssueSprint={async (issue, sprintId) => {
+              const current = data.issues.find((entry) => entry.key === issue.key) || issue;
+              const moved = current.sprintId === sprintId ? current : await data.moveIssueSprint(current, sprintId);
+              if (moved.status?.category === 'backlog') {
+                const todo =
+                  data.statuses.find((entry) => entry.category === 'todo') ||
+                  data.statuses.find((entry) => entry.category !== 'backlog');
+                if (todo) await data.moveIssueStatus(moved, todo.id);
+              }
+            }}
+            onCreate={data.createIssue}
+            onCreated={(_, message) => setNotice(message)}
+            onClose={() => setCreateOpen(false)}
+            initialIssueType={createDefaults.issueType}
+            initialParentId={createDefaults.parentIssueId}
+            initialSprintId={createDefaults.targetSprintId}
+          />
+        )}
+        {modalIssueKey && (
+          <IssueDetailModal
+            issueKey={modalIssueKey}
+            returnTo={returnTo}
+            onClose={() => setModalIssueKey(null)}
+            onIssueChanged={() => data.reload?.()}
+          />
+        )}
+      </IssueboardShell>
+    </IssueModalContext.Provider>
   );
 };
 
