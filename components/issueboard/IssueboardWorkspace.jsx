@@ -77,21 +77,21 @@ const capitalize = (value) => (value ? value.charAt(0).toUpperCase() + value.sli
 
 const workStateClass = (workState) => {
   if (workState === 'Blocked') {
-    return 'border-rose-300 bg-rose-50 dark:border-rose-800 dark:bg-rose-950/30';
+    return 'border-rose-500';
   }
   if (workState === 'Rejected') {
-    return 'border-stone-300 bg-stone-100 dark:border-stone-700 dark:bg-stone-800';
+    return 'border-stone-500';
   }
   if (workState === 'Approved') {
-    return 'border-emerald-300 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-950/30';
+    return 'border-emerald-600';
   }
   if (workState === 'Active') {
-    return 'border-amber-300 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/30';
+    return 'border-amber-500';
   }
   if (workState === 'Done') {
-    return 'border-emerald-400 bg-emerald-50/80 dark:border-emerald-700 dark:bg-emerald-950/40';
+    return 'border-emerald-700';
   }
-  return 'border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#191a18]';
+  return 'border-[#dfd7c8] dark:border-[#463f37]';
 };
 
 const stateCapsulePresentation = {
@@ -322,6 +322,7 @@ const toDisplayIssue = (issue) => ({
   categoryId: issue.categoryId || issue.category?.id || null,
   category: issue.category || null,
   labels: issue.labels || [],
+  checklistCount: issue.checklistCount || 0,
   checklist: null,
   checklistItems: [],
   attachments: 0,
@@ -329,6 +330,65 @@ const toDisplayIssue = (issue) => ({
   updatedAt: issue.updatedAt,
   due: issue.dueAt ? new Date(issue.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : undefined
 });
+
+const useBoardChecklist = (issueKey, checklistCount = 0) => {
+  const [items, setItems] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const [failedItem, setFailedItem] = useState(null);
+  const load = async () => {
+    if (!checklistCount || loading) return;
+    setLoading(true);
+    setFailedItem(null);
+    setError('');
+    try {
+      const response = await fetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}/checklists`, {
+        headers: { Accept: 'application/json' }
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok || !Array.isArray(payload.checklists)) {
+        throw new Error(payload?.error?.message || 'Checklist could not be loaded.');
+      }
+      setItems(payload.checklists.flatMap((checklist) => checklist.items || []));
+    } catch (loadError) {
+      setError(loadError.message || 'Checklist could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const toggle = async (item) => {
+    if (busy) return;
+    setBusy(true);
+    setFailedItem(null);
+    setError('');
+    const nextComplete = !item.isComplete;
+    setItems((current) =>
+      (current || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: nextComplete } : entry))
+    );
+    try {
+      const response = await fetch(`/api/issueboard/checklist-items/${item.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ isComplete: nextComplete })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
+    } catch (toggleError) {
+      setItems((current) =>
+        (current || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !nextComplete } : entry))
+      );
+      setFailedItem(item);
+      setError(`${item.body}: ${toggleError.message || 'Checklist update failed.'}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { items, loading, busy, error, load, toggle, retry: () => (failedItem ? toggle(failedItem) : load()) };
+};
 
 const LabelPill = ({ label }) => (
   <span
@@ -1502,7 +1562,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
         </span>
 
         {currentSprint?.state === 'active' && currentSprint.endsAt && (
-          <span className='hidden sm:inline-block rounded-md bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 font-mono'>
+          <span className='hidden sm:inline-block rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 font-mono'>
             {daysRemaining(currentSprint.endsAt)}d left
           </span>
         )}
@@ -3247,63 +3307,18 @@ const BoardCard = ({
   readOnly = false,
   statuses = [],
   movePending = false,
-  onMove
+  onMove,
+  selectionMode = false,
+  selected = false,
+  onSelect
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const [checklistItems, setChecklistItems] = useState(null);
-  const [checklistError, setChecklistError] = useState('');
-  const [checklistBusy, setChecklistBusy] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/issueboard/issues/${encodeURIComponent(issue.key)}/checklists`, {
-      headers: { Accept: 'application/json' }
-    })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (cancelled) return;
-        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
-        const items = payload.checklists.flatMap((checklist) => checklist.items);
-        if (items.length > 0) setChecklistItems(items);
-      })
-      .catch(() => {
-        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [issue.key]);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const checklistItems = checklist.items;
 
   const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
   const checklistTotal = checklistItems?.length ?? 0;
   const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
-
-  const toggleChecklistItem = async (event, item) => {
-    event.stopPropagation();
-    if (readOnly || checklistBusy) return;
-    setChecklistBusy(true);
-    setChecklistError('');
-    const newIsComplete = !item.isComplete;
-    setChecklistItems((prev) =>
-      (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
-    );
-    try {
-      const response = await fetch(`/api/issueboard/checklist-items/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ isComplete: newIsComplete })
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
-    } catch (err) {
-      setChecklistItems((prev) =>
-        (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-      );
-      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
-    } finally {
-      setChecklistBusy(false);
-    }
-  };
 
   return (
     <article
@@ -3311,8 +3326,19 @@ const BoardCard = ({
       onDragStart={readOnly || movePending ? undefined : onDragStart}
       className='mb-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-emerald-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-950'
     >
+      {selectionMode && (
+        <label className='mb-2 flex min-h-11 cursor-pointer items-center gap-2 border-b border-slate-100 pb-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300'>
+          <input
+            type='checkbox'
+            checked={selected}
+            onChange={() => onSelect?.(issue.key)}
+            className='size-4 accent-emerald-700'
+          />
+          Select {issue.key}
+        </label>
+      )}
       <IssueLink issue={issue} returnTo={returnTo}>
-        <div className='flex items-center justify-between gap-1 text-[10px] text-slate-500'>
+        <div className='flex items-center justify-between gap-1 text-xs text-slate-600 dark:text-slate-400'>
           <span className='flex items-center gap-1.5'>
             <TypeIcon type={issue.type} />
             <span className='font-mono font-bold text-slate-600 dark:text-slate-400'>{issue.key}</span>
@@ -3324,53 +3350,77 @@ const BoardCard = ({
         </h3>
       </IssueLink>
 
-      {checklistError && (
-        <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
-          {checklistError}
-        </p>
-      )}
-      {checklistTotal > 0 && (
+      {issue.checklistCount > 0 && (
         <div className='my-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80'>
           <button
             type='button'
-            onClick={() => setChecklistOpen((open) => !open)}
-            className='w-full flex items-center justify-between text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition'
+            aria-expanded={checklistOpen}
+            aria-controls={`board-checklist-${issue.key}`}
+            onClick={() => {
+              const nextOpen = !checklistOpen;
+              setChecklistOpen(nextOpen);
+              if (nextOpen && checklistItems === null) checklist.load();
+            }}
+            className='flex min-h-11 w-full items-center justify-between rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d38b30] dark:text-slate-300 dark:hover:text-white transition'
           >
-            <span className='flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-mono'>
+            <span className='flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300'>
               <FiCheckSquare className='size-3 shrink-0' />
-              <span>
-                {checklistDone}/{checklistTotal}
-              </span>
+              <span>Checklist</span>
+              {checklistItems !== null && (
+                <span className='font-mono'>
+                  {checklistDone}/{checklistTotal}
+                </span>
+              )}
             </span>
             <FiChevronDown className={`size-3 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
           </button>
           {checklistOpen && (
-            <div className='mt-1.5 space-y-1'>
-              <div className='w-full h-1 rounded-full bg-slate-100 overflow-hidden dark:bg-slate-800'>
-                <div className='h-full bg-emerald-500 rounded-full' style={{ width: `${checklistPct}%` }} />
-              </div>
-              <ul className='space-y-0.5 pt-0.5 text-[10px] text-slate-600 dark:text-slate-300'>
-                {checklistItems.map((item) => (
-                  <li
-                    key={item.id}
-                    onClick={(e) => toggleChecklistItem(e, item)}
-                    className='flex items-center gap-1.5 leading-tight cursor-pointer rounded px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition'
-                  >
-                    <input
-                      type='checkbox'
-                      checked={Boolean(item.isComplete)}
-                      disabled={readOnly || checklistBusy}
-                      aria-label={item.body}
-                      onChange={(e) => toggleChecklistItem(e, item)}
-                      onClick={(e) => e.stopPropagation()}
-                      className='size-3 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer'
-                    />
-                    <span className={item.isComplete ? 'line-through text-slate-400 dark:text-slate-500' : ''}>
-                      {item.body}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            <div id={`board-checklist-${issue.key}`} aria-busy={checklist.loading} className='mt-1.5 space-y-2'>
+              {checklist.loading && (
+                <p role='status' className='text-xs text-slate-600'>
+                  Loading checklist…
+                </p>
+              )}
+              {checklist.error && (
+                <div
+                  role='alert'
+                  className='flex flex-wrap items-center gap-2 text-xs text-rose-800 dark:text-rose-300'
+                >
+                  <span>{checklist.error}</span>
+                  <button type='button' onClick={checklist.retry} className='font-bold underline underline-offset-2'>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
+                <p className='text-xs text-slate-600 dark:text-slate-400'>No checklist items yet.</p>
+              )}
+              {checklistTotal > 0 && (
+                <>
+                  <div className='h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800'>
+                    <div className='h-full rounded-full bg-emerald-600' style={{ width: `${checklistPct}%` }} />
+                  </div>
+                  <ul className='flex flex-col gap-1 text-xs text-slate-700 dark:text-slate-300'>
+                    {checklistItems.map((item) => (
+                      <li key={item.id} className='rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition'>
+                        <label className='flex min-h-11 cursor-pointer items-center gap-2.5 px-3 py-2'>
+                          <input
+                            type='checkbox'
+                            checked={Boolean(item.isComplete)}
+                            disabled={readOnly || checklist.busy}
+                            onChange={(event) => {
+                              event.stopPropagation();
+                              if (!readOnly) checklist.toggle(item);
+                            }}
+                            className='size-4 shrink-0 rounded border-slate-400 text-emerald-700 focus:ring-emerald-600'
+                          />
+                          <span className={item.isComplete ? 'line-through text-slate-500' : ''}>{item.body}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
         </div>
@@ -3424,9 +3474,8 @@ const ParentIssueCard = ({
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [stateMenuOpen, setStateMenuOpen] = useState(false);
   const [stateBusy, setStateBusy] = useState(false);
-  const [checklistItems, setChecklistItems] = useState(null);
-  const [checklistError, setChecklistError] = useState('');
-  const [checklistBusy, setChecklistBusy] = useState(false);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const checklistItems = checklist.items;
   const stateMenuRef = useRef(null);
   const isStatusDone = issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done';
   const workState = isStatusDone ? 'Done' : issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
@@ -3449,76 +3498,31 @@ const ParentIssueCard = ({
     };
   }, [stateMenuOpen]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/issueboard/issues/${encodeURIComponent(issue.key)}/checklists`, {
-      headers: { Accept: 'application/json' }
-    })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (cancelled) return;
-        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
-        setChecklistItems(payload.checklists.flatMap((checklist) => checklist.items));
-      })
-      .catch(() => {
-        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [issue.key]);
-
   const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
   const checklistTotal = checklistItems?.length ?? 0;
   const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
 
-  const toggleChecklistItem = async (event, item) => {
-    event.stopPropagation();
-    if (readOnly || checklistBusy) return;
-    setChecklistBusy(true);
-    setChecklistError('');
-    const newIsComplete = !item.isComplete;
-    setChecklistItems((prev) =>
-      (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
-    );
-    try {
-      const response = await fetch(`/api/issueboard/checklist-items/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ isComplete: newIsComplete })
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
-    } catch (err) {
-      setChecklistItems((prev) =>
-        (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-      );
-      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
-    } finally {
-      setChecklistBusy(false);
-    }
-  };
-
   return (
     <article
-      className={`relative rounded-xl border p-3.5 shadow-sm transition-all duration-150 ${
+      className={`relative border-l-2 p-2 transition-colors duration-150 ${
         stateMenuOpen ? 'z-50' : ''
       } ${workStateClass(workState)}`}
     >
       <div className='flex items-start justify-between gap-2'>
         <IssueLink issue={issue} returnTo={returnTo} className='min-w-0 flex-1'>
-          <div className='flex items-center gap-1.5 text-[10px] text-slate-500'>
+          <div className='flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400'>
             <TypeIcon type={issue.type} />
             <span className='font-mono font-bold'>{issue.key}</span>
           </div>
-          <h3 className='mt-1.5 text-sm font-semibold leading-snug hover:text-emerald-600 dark:hover:text-emerald-400 transition cursor-pointer'>
+          <h2 className='mt-1.5 text-sm font-semibold leading-snug hover:text-emerald-600 dark:hover:text-emerald-400 transition cursor-pointer'>
             {issue.title}
-          </h3>
+          </h2>
         </IssueLink>
         <SeverityCapsule priority={issue.priority} />
       </div>
 
-      <div ref={stateMenuRef} className='relative mt-2.5 inline-block'>
+      <div ref={stateMenuRef} className='relative mt-1 inline-flex flex-wrap items-center gap-1'>
+        <span className='text-xs font-semibold text-slate-600 dark:text-slate-400'>Parent work state</span>
         <button
           type='button'
           onClick={() => setStateMenuOpen((open) => !open)}
@@ -3526,7 +3530,7 @@ const ParentIssueCard = ({
           aria-label={`State for ${issue.key}`}
           aria-haspopup='listbox'
           aria-expanded={stateMenuOpen}
-          className={`inline-flex h-5 items-center gap-1 rounded-full border px-2 text-[10px] font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60 ${
+          className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-xs font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60 ${
             stateCapsulePresentation[workState] || stateCapsulePresentation.Active
           }`}
         >
@@ -3576,62 +3580,83 @@ const ParentIssueCard = ({
         )}
       </div>
 
-      {checklistError && (
-        <p role='alert' className='mt-2 text-xs text-rose-700 dark:text-rose-300'>
-          {checklistError}
-        </p>
-      )}
-      {checklistTotal > 0 && (
+      {issue.checklistCount > 0 && (
         <div className='mt-2.5 pt-2 border-t border-slate-200/60 dark:border-slate-800/60'>
           <button
             type='button'
-            onClick={() => setChecklistOpen((open) => !open)}
-            className='w-full flex items-center justify-between text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition'
+            aria-expanded={checklistOpen}
+            aria-controls={`board-checklist-${issue.key}`}
+            onClick={() => {
+              const nextOpen = !checklistOpen;
+              setChecklistOpen(nextOpen);
+              if (nextOpen && checklistItems === null) checklist.load();
+            }}
+            className='flex min-h-11 w-full items-center justify-between rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d38b30] dark:text-slate-300 dark:hover:text-white transition'
           >
-            <span className='flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-mono'>
+            <span className='flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300'>
               <FiCheckSquare className='size-3.5 shrink-0' />
-              <span>
-                {checklistDone}/{checklistTotal}
-              </span>
+              <span>Checklist</span>
+              {checklistItems !== null && (
+                <span className='font-mono'>
+                  {checklistDone}/{checklistTotal}
+                </span>
+              )}
             </span>
             <FiChevronDown className={`size-3 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
           </button>
           {checklistOpen && (
-            <div className='mt-2 space-y-1.5'>
-              <div className='w-full h-1 rounded-full bg-slate-200 overflow-hidden dark:bg-slate-800'>
+            <div id={`board-checklist-${issue.key}`} aria-busy={checklist.loading} className='mt-2 space-y-2'>
+              {checklist.loading && (
+                <p role='status' className='text-xs text-slate-600'>
+                  Loading checklist…
+                </p>
+              )}
+              {checklist.error && (
                 <div
-                  className='h-full bg-emerald-500 rounded-full transition-all duration-300'
-                  style={{ width: `${checklistPct}%` }}
-                />
-              </div>
-              <ul className='space-y-1 pt-0.5 text-[11px] text-slate-600 dark:text-slate-300'>
-                {checklistItems.map((item) => (
-                  <li
-                    key={item.id}
-                    onClick={(e) => toggleChecklistItem(e, item)}
-                    className='flex items-center gap-2 leading-tight cursor-pointer rounded px-1 py-0.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition'
-                  >
-                    <input
-                      type='checkbox'
-                      checked={Boolean(item.isComplete)}
-                      disabled={readOnly || checklistBusy}
-                      aria-label={item.body}
-                      onChange={(e) => toggleChecklistItem(e, item)}
-                      onClick={(e) => e.stopPropagation()}
-                      className='size-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer'
-                    />
-                    <span className={item.isComplete ? 'line-through text-slate-400 dark:text-slate-500' : ''}>
-                      {item.body}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+                  role='alert'
+                  className='flex flex-wrap items-center gap-2 text-xs text-rose-800 dark:text-rose-300'
+                >
+                  <span>{checklist.error}</span>
+                  <button type='button' onClick={checklist.retry} className='font-bold underline underline-offset-2'>
+                    Retry
+                  </button>
+                </div>
+              )}
+              {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
+                <p className='text-xs text-slate-600 dark:text-slate-400'>No checklist items yet.</p>
+              )}
+              {checklistTotal > 0 && (
+                <>
+                  <div className='h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800'>
+                    <div className='h-full rounded-full bg-emerald-600' style={{ width: `${checklistPct}%` }} />
+                  </div>
+                  <ul className='flex flex-col gap-1 text-xs text-slate-700 dark:text-slate-300'>
+                    {checklistItems.map((item) => (
+                      <li key={item.id} className='rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition'>
+                        <label className='flex min-h-11 cursor-pointer items-center gap-2.5 px-3 py-2'>
+                          <input
+                            type='checkbox'
+                            checked={Boolean(item.isComplete)}
+                            disabled={readOnly || checklist.busy}
+                            onChange={(event) => {
+                              event.stopPropagation();
+                              if (!readOnly) checklist.toggle(item);
+                            }}
+                            className='size-4 shrink-0 rounded border-slate-400 text-emerald-700 focus:ring-emerald-600'
+                          />
+                          <span className={item.isComplete ? 'line-through text-slate-500' : ''}>{item.body}</span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
         </div>
       )}
 
-      <div className='mt-3 flex items-center justify-between text-[10px] text-slate-500 pt-2 border-t border-slate-200/60 dark:border-slate-800/60'>
+      <div className='mt-1 flex items-center justify-between text-xs text-slate-600 pt-1 border-t border-slate-200/60 dark:border-slate-800/60'>
         <AssigneeDropdown
           currentAssignee={issue.assignee}
           readOnly={readOnly}
@@ -3663,8 +3688,6 @@ const StoryPod = ({
   onToggleCollapse,
   parentSubtasks = [],
   sprintStatuses = [],
-  filtersActive,
-  matchesFilters,
   dragIssueKey,
   setDragIssueKey,
   onMoveSubtask,
@@ -3679,12 +3702,15 @@ const StoryPod = ({
   onStateChange,
   readOnly = false,
   availableStatuses = sprintStatuses,
-  pendingMoves = new Set()
+  pendingMoves = new Set(),
+  selectionMode = false,
+  selectedIssueKeys = new Set(),
+  onSelectIssue = () => {}
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const [checklistItems, setChecklistItems] = useState(null);
-  const [checklistError, setChecklistError] = useState('');
-  const [checklistBusy, setChecklistBusy] = useState(false);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const checklistItems = checklist.items;
+  const checklistError = checklist.error;
   const [stateMenuOpen, setStateMenuOpen] = useState(false);
   const stateMenuRef = useRef(null);
 
@@ -3710,54 +3736,12 @@ const StoryPod = ({
     };
   }, [stateMenuOpen]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetch(`/api/issueboard/issues/${encodeURIComponent(issue.key)}/checklists`, {
-      headers: { Accept: 'application/json' }
-    })
-      .then((response) => response.json())
-      .then((payload) => {
-        if (cancelled) return;
-        if (!payload?.ok) throw new Error('Checklist could not be loaded.');
-        const items = payload.checklists.flatMap((checklist) => checklist.items);
-        setChecklistItems(items);
-      })
-      .catch(() => {
-        if (!cancelled) setChecklistError('Checklist is unavailable. Open the issue to retry.');
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [issue.key]);
-
   const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
   const checklistTotal = checklistItems?.length ?? 0;
 
-  const toggleChecklistItem = async (event, item) => {
+  const toggleChecklistItem = (event, item) => {
     event.stopPropagation();
-    if (readOnly || checklistBusy) return;
-    setChecklistBusy(true);
-    setChecklistError('');
-    const newIsComplete = !item.isComplete;
-    setChecklistItems((prev) =>
-      (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: newIsComplete } : entry))
-    );
-    try {
-      const response = await fetch(`/api/issueboard/checklist-items/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify({ isComplete: newIsComplete })
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
-    } catch (err) {
-      setChecklistItems((prev) =>
-        (prev || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !newIsComplete } : entry))
-      );
-      setChecklistError(`${err.message || 'Checklist update failed.'} Try again.`);
-    } finally {
-      setChecklistBusy(false);
-    }
+    if (!readOnly) checklist.toggle(item);
   };
 
   return (
@@ -3800,36 +3784,44 @@ const StoryPod = ({
               >
                 {issue.key}
               </IssueLink>
-              <h3 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] truncate'>{issue.title}</h3>
+              <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] break-words'>{issue.title}</h2>
             </div>
             <div className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa] mt-1 flex-wrap'>
-              <span className='text-[11px] font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
-              <AssigneeDropdown
-                currentAssignee={issue.assignee}
-                readOnly={readOnly}
-                options={assigneeOptions}
-                onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
-                compact
-                dropUp={false}
-              />
-              {typeof issue.storyPoints === 'number' && (
-                <span className='font-mono font-medium'>· {issue.storyPoints} pts</span>
-              )}
+              <details>
+                <summary className='cursor-pointer py-2'>Details</summary>
+                <div className='flex items-center gap-2'>
+                  {' '}
+                  <span className='text-[11px] font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
+                  <AssigneeDropdown
+                    currentAssignee={issue.assignee}
+                    readOnly={readOnly}
+                    options={assigneeOptions}
+                    onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
+                    compact
+                    dropUp={false}
+                  />
+                  {typeof issue.estimate === 'number' && (
+                    <span className='font-mono font-medium'>· {issue.estimate} pts</span>
+                  )}
+                </div>
+              </details>{' '}
               <span className='font-medium'>
                 · {parentSubtasks.length} {parentSubtasks.length === 1 ? 'subtask' : 'subtasks'}
               </span>
-              {checklistTotal > 0 && (
+              {issue.checklistCount > 0 && (
                 <button
                   type='button'
-                  onClick={() => setChecklistOpen((open) => !open)}
+                  onClick={() => {
+                    const nextOpen = !checklistOpen;
+                    setChecklistOpen(nextOpen);
+                    if (nextOpen && checklistItems === null) checklist.load();
+                  }}
                   aria-expanded={checklistOpen}
                   className='inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-100/90 dark:bg-emerald-950/80 dark:text-emerald-300 px-2.5 sm:px-2 py-0.5 rounded-md hover:bg-emerald-200/90 dark:hover:bg-emerald-900/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition shadow-xs'
                   title={checklistOpen ? 'Hide checklist' : 'Show checklist'}
                 >
                   <FiCheckSquare className='size-3 shrink-0' />
-                  <span>
-                    {checklistDone}/{checklistTotal}
-                  </span>
+                  <span>{checklistItems ? `Checklist ${checklistDone}/${checklistTotal}` : 'Checklist'}</span>
                   <FiChevronDown className={`size-2.5 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
                 </button>
               )}
@@ -3841,7 +3833,8 @@ const StoryPod = ({
         {/* State and Priority Capsules: Vertically Centered on exact same center line */}
         <div className='flex items-center self-center gap-2 shrink-0'>
           {/* Parent State Dropdown with click outside handler */}
-          <div ref={stateMenuRef} className='relative inline-flex items-center'>
+          <div ref={stateMenuRef} className='relative inline-flex items-center gap-1.5'>
+            <span className='text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Parent work state</span>
             <button
               type='button'
               onClick={() => setStateMenuOpen((open) => !open)}
@@ -3895,50 +3888,105 @@ const StoryPod = ({
       </header>
 
       {/* Expandable Parent Task Checklist with interactive check/uncheck */}
-      {checklistError && (
-        <p role='alert' className='p-2 text-xs text-rose-700 dark:text-rose-300'>
-          {checklistError}
-        </p>
-      )}
-      {checklistOpen && checklistItems && checklistItems.length > 0 && (
+      {checklistOpen && (
         <div className='border-b border-[#dfd7c8] bg-[#f7f1e3]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 px-4 py-2.5'>
           <div className='flex items-center justify-between mb-1.5'>
             <span className='text-[10px] font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
-              Parent Task Checklist ({checklistDone}/{checklistTotal})
+              Parent checklist {checklistItems ? `(${checklistDone}/${checklistTotal})` : ''}
             </span>
           </div>
+          {checklist.loading && (
+            <p role='status' className='py-2 text-sm text-[#635648] dark:text-[#c9bbaa]'>
+              Loading checklist…
+            </p>
+          )}
+          {checklistError && (
+            <div role='alert' className='flex items-center gap-3 py-2 text-sm text-rose-800 dark:text-rose-300'>
+              <span>{checklistError}</span>
+              <button type='button' onClick={checklist.retry} className='font-bold underline'>
+                Retry
+              </button>
+            </div>
+          )}
+          {checklistItems?.length === 0 && !checklist.loading && !checklistError && (
+            <p className='py-2 text-sm text-[#635648] dark:text-[#c9bbaa]'>No checklist items yet.</p>
+          )}
           <ul className='flex flex-col gap-1 text-xs'>
-            {checklistItems.map((item, idx) => (
-              <li
-                key={item.id}
-                onClick={(e) => toggleChecklistItem(e, item)}
-                className='flex items-center gap-2.5 rounded-lg bg-[#fcf8ef] dark:bg-[#21221f] border border-[#dfd7c8] dark:border-[#463f37] px-3 py-1.5 cursor-pointer hover:border-[#145b43] dark:hover:border-[#88dbb6] transition shadow-2xs'
-              >
-                <input
-                  type='checkbox'
-                  checked={Boolean(item.isComplete)}
-                  disabled={readOnly || checklistBusy}
-                  aria-label={item.body}
-                  onChange={(e) => toggleChecklistItem(e, item)}
-                  onClick={(e) => e.stopPropagation()}
-                  className='size-3.5 rounded border-slate-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0'
-                />
-                <span className='font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0 select-none'>
-                  {idx + 1}.
-                </span>
-                <span
-                  className={`text-xs ${item.isComplete ? 'line-through text-slate-400 dark:text-slate-500' : 'text-slate-800 dark:text-slate-200 font-medium'}`}
-                >
-                  {item.body}
-                </span>
+            {(checklistItems || []).map((item, idx) => (
+              <li key={item.id}>
+                <label className='flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 hover:bg-[#fcf8ef] dark:hover:bg-[#21221f]'>
+                  <input
+                    type='checkbox'
+                    checked={Boolean(item.isComplete)}
+                    disabled={readOnly || checklist.busy}
+                    aria-label={item.body}
+                    onChange={(e) => toggleChecklistItem(e, item)}
+                    onClick={(e) => e.stopPropagation()}
+                    className='size-4 rounded border-slate-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0'
+                  />
+                  <span className='font-mono text-xs text-slate-500 dark:text-slate-400 shrink-0 select-none'>
+                    {idx + 1}.
+                  </span>
+                  <span
+                    className={`text-sm ${item.isComplete ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-200 font-medium'}`}
+                  >
+                    {item.body}
+                  </span>
+                </label>
               </li>
             ))}
           </ul>
         </div>
       )}
 
+      <div className='px-3 pb-2'>
+        {!readOnly &&
+          (quickCreateParent === issue.key ? (
+            <form
+              className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
+              onSubmit={(event) => onCreateSubtask(event, issue)}
+            >
+              <span className='text-xs'>New subtask in {availableStatuses[0]?.name}</span>
+              <input
+                autoFocus
+                value={quickTitle}
+                onChange={(event) => setQuickTitle(event.target.value)}
+                className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+                aria-label='Subtask title'
+                placeholder='Subtask title'
+              />
+              <div className='mt-2 flex justify-end gap-1.5'>
+                <button
+                  type='button'
+                  className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
+                  onClick={() => setQuickCreateParent(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type='submit'
+                  disabled={quickCreateBusy || !quickTitle.trim()}
+                  className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+                >
+                  {quickCreateBusy ? 'Adding…' : 'Add'}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <button
+              type='button'
+              onClick={() => {
+                setQuickTitle('');
+                setQuickCreateParent(issue.key);
+              }}
+              className='mt-1 min-h-11 w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-center text-xs font-semibold text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-500'
+            >
+              + Add subtask
+            </button>
+          ))}
+      </div>
       {/* Pod Body: Active Columns */}
-      {!isCollapsed && (
+      {!isCollapsed && parentSubtasks.length > 0 && (
         <div onScroll={handleBoardScroll} className='sprint-board-scroll p-4 bg-slate-50/40 dark:bg-slate-950/40'>
           <div
             className='grid gap-4'
@@ -3948,13 +3996,11 @@ const StoryPod = ({
             }}
           >
             {sprintStatuses.map((columnStatus) => {
-              const cellSubtasks = parentSubtasks.filter(
-                (subtask) => subtask.status?.id === columnStatus.id && (!filtersActive || matchesFilters(subtask))
-              );
+              const cellSubtasks = parentSubtasks.filter((subtask) => subtask.status?.id === columnStatus.id);
               return (
                 <div
                   key={columnStatus.id}
-                  className='rounded-xl border border-slate-200/80 bg-white/80 p-3 dark:border-slate-800/80 dark:bg-slate-900/50 min-h-36'
+                  className='min-h-11 border-b border-slate-200 py-3 last:border-b-0 dark:border-slate-800'
                   onDragOver={(event) => {
                     if (!readOnly) event.preventDefault();
                   }}
@@ -3965,9 +4011,9 @@ const StoryPod = ({
                     setDragIssueKey(null);
                   }}
                 >
-                  <div className='flex items-center justify-between mb-2 text-xs font-bold uppercase tracking-wider text-slate-400 pb-1.5 border-b border-slate-100 dark:border-slate-800'>
+                  <div className='flex items-center justify-between mb-2 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 pb-1.5 border-b border-slate-100 dark:border-slate-800'>
                     <span>{columnStatus.name}</span>
-                    <span className='font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 rounded-full'>
+                    <span className='font-mono text-xs bg-slate-200 dark:bg-slate-800 px-1.5 py-0.5 rounded-full'>
                       {cellSubtasks.length}
                     </span>
                   </div>
@@ -3984,52 +4030,11 @@ const StoryPod = ({
                       onMove={(statusId) => onMoveSubtask(subtask, statusId)}
                       assigneeOptions={assigneeOptions}
                       onAssigneeChange={onAssigneeChange}
+                      selectionMode={selectionMode}
+                      selected={selectedIssueKeys.has(subtask.key)}
+                      onSelect={onSelectIssue}
                     />
                   ))}
-
-                  {!readOnly &&
-                    columnStatus.id === availableStatuses[0]?.id &&
-                    (quickCreateParent === issue.key ? (
-                      <form
-                        className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
-                        onSubmit={(event) => onCreateSubtask(event, issue)}
-                      >
-                        <input
-                          autoFocus
-                          value={quickTitle}
-                          onChange={(event) => setQuickTitle(event.target.value)}
-                          className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
-                          placeholder='Subtask title'
-                        />
-                        <div className='mt-2 flex justify-end gap-1.5'>
-                          <button
-                            type='button'
-                            className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
-                            onClick={() => setQuickCreateParent(null)}
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type='submit'
-                            disabled={quickCreateBusy}
-                            className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
-                          >
-                            {quickCreateBusy ? 'Adding…' : 'Add'}
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        type='button'
-                        onClick={() => {
-                          setQuickTitle('');
-                          setQuickCreateParent(issue.key);
-                        }}
-                        className='mt-2 w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-center text-xs font-semibold text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-500'
-                      >
-                        ＋ Add subtask
-                      </button>
-                    ))}
                 </div>
               );
             })}
@@ -4052,12 +4057,16 @@ const Board = ({
   const { status, issues, statuses, sprints, error, project, createIssue, moveIssueSprint } = data;
   const [moveError, setMoveError] = useState(null);
   const [moveNotice, setMoveNotice] = useState('');
+  const [undoMove, setUndoMove] = useState(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIssueKeys, setSelectedIssueKeys] = useState(new Set());
   const [pendingMoves, setPendingMoves] = useState(new Set());
   const movingKeys = useRef(new Set());
   const [dragIssueKey, setDragIssueKey] = useState(null);
   const [quickCreateParent, setQuickCreateParent] = useState(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickCreateBusy, setQuickCreateBusy] = useState(false);
+  const [sprintAssignmentRetry, setSprintAssignmentRetry] = useState(null);
   const [
     search,
     setSearch,
@@ -4156,13 +4165,15 @@ const Board = ({
     ? issues.filter((issue) => !issue.archivedAt && issue.sprintId === targetSprint.id)
     : [];
   const activeIds = new Set(activeIssues.map((issue) => issue.id));
-  const allParentIssues = activeIssues.filter((issue) => !issue.parentIssueId || !activeIds.has(issue.parentIssueId));
+  const allParentIssues = [];
   const subtasksByParent = {};
-  activeIssues
-    .filter((issue) => issue.parentIssueId && activeIds.has(issue.parentIssueId))
-    .forEach((subtask) => {
-      (subtasksByParent[subtask.parentIssueId] ||= []).push(subtask);
-    });
+  for (const issue of activeIssues) {
+    if ((issue.issueType || issue.type) === 'subtask' && activeIds.has(issue.parentIssueId)) {
+      (subtasksByParent[issue.parentIssueId] ||= []).push(issue);
+    } else {
+      allParentIssues.push(issue);
+    }
+  }
   const clearBoardFilters = () => {
     setSearch('');
     setTypeFilter('');
@@ -4175,6 +4186,18 @@ const Board = ({
       )
     : allParentIssues;
 
+  // A matching parent title provides context for its children. Other filters still apply.
+  const visibleChildren = Object.fromEntries(
+    parentIssues.map((parent) => [
+      parent.id,
+      (subtasksByParent[parent.id] || []).filter(
+        (child) =>
+          matchesFilters(child) ||
+          (normalizedSearch && matchesFilters(parent) && !typeFilter && !priorityFilter && !assigneeFilter)
+      )
+    ])
+  );
+  const hasSubtasks = Object.values(visibleChildren).some((children) => children.length);
   const updateWorkState = async (issue, workState) => {
     if (isClosedSprint) return;
     setMoveError(null);
@@ -4194,16 +4217,70 @@ const Board = ({
     setPendingMoves(new Set(movingKeys.current));
     setMoveError(null);
     setMoveNotice('');
+    setUndoMove(null);
+    const previousStatusId = issue.status?.id;
     try {
-      await moveIssueStatus(issue, statusId);
+      const movedIssue = await moveIssueStatus(issue, statusId);
       setMoveNotice(
         `${issue.key} moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
       );
+      setUndoMove({ issue: movedIssue, statusId: previousStatusId });
     } catch (moveErr) {
       setMoveError(`${issue.key}: ${moveErr.message || 'Status update failed.'}`);
     } finally {
       movingKeys.current.delete(issue.key);
       setPendingMoves(new Set(movingKeys.current));
+    }
+  };
+
+  const undoLastMove = async () => {
+    if (!undoMove?.statusId) return;
+    const previousMove = undoMove;
+    setUndoMove(null);
+    setMoveError(null);
+    try {
+      await moveIssueStatus(previousMove.issue, previousMove.statusId);
+      setMoveNotice(`${previousMove.issue.key} move undone.`);
+    } catch (undoError) {
+      setMoveError(`Could not undo move: ${undoError.message || 'Status update failed.'}`);
+      setUndoMove(previousMove);
+    }
+  };
+
+  const toggleBoardSelection = (issueKey) => {
+    if (movingKeys.current.size) return;
+    setSelectedIssueKeys((current) => {
+      const next = new Set(current);
+      if (next.has(issueKey)) next.delete(issueKey);
+      else next.add(issueKey);
+      return next;
+    });
+  };
+
+  const moveSelectedIssues = async (statusId) => {
+    const selected = activeIssues.filter((issue) => selectedIssueKeys.has(issue.key) && issue.parentIssueId);
+    if (!selected.length || movingKeys.current.size || isClosedSprint) return;
+    selected.forEach((issue) => movingKeys.current.add(issue.key));
+    setPendingMoves(new Set(movingKeys.current));
+    setMoveError(null);
+    setUndoMove(null);
+    setMoveNotice('Moving selected subtasks…');
+    const results = await Promise.allSettled(selected.map((issue) => moveIssueStatus(issue, statusId)));
+    selected.forEach((issue) => movingKeys.current.delete(issue.key));
+    setPendingMoves(new Set(movingKeys.current));
+    const failedKeys = selected.filter((_, index) => results[index].status === 'rejected').map((issue) => issue.key);
+    if (failedKeys.length) {
+      setSelectedIssueKeys(new Set(failedKeys));
+      setMoveNotice('');
+      setMoveError(
+        `Could not move ${failedKeys.join(', ')}. Only these subtasks remain selected. Choose a status to retry.`
+      );
+    } else {
+      setMoveNotice(
+        `${selected.length} subtasks moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
+      );
+      setSelectedIssueKeys(new Set());
+      setSelectionMode(false);
     }
   };
 
@@ -4231,10 +4308,10 @@ const Board = ({
       if (targetSprint && !isClosedSprint) {
         try {
           await moveIssueSprint(subtask, targetSprint.id);
+          setSprintAssignmentRetry(null);
         } catch (err) {
-          setMoveError(
-            `${subtask.key} was created, but sprint assignment failed: ${err.message}. Open the issue to finish assigning it.`
-          );
+          setSprintAssignmentRetry({ issue: subtask, sprintId: targetSprint.id });
+          setMoveError(`${subtask.key} was created, but sprint assignment failed: ${err.message || 'Unknown error.'}`);
         }
       }
     } catch (createErr) {
@@ -4261,8 +4338,16 @@ const Board = ({
         />
 
         {moveNotice && (
-          <p role='status' className='mb-2 text-sm text-emerald-700 dark:text-emerald-300'>
-            {moveNotice}
+          <p
+            role='status'
+            className='mb-2 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300'
+          >
+            <span>{moveNotice}</span>
+            {undoMove && (
+              <button type='button' onClick={undoLastMove} className='font-semibold underline underline-offset-2'>
+                Undo
+              </button>
+            )}
           </p>
         )}
         {moveError && (
@@ -4270,7 +4355,27 @@ const Board = ({
             role='alert'
             className='my-2 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
           >
-            {moveError}
+            <span>{moveError}</span>
+            {sprintAssignmentRetry && (
+              <button
+                type='button'
+                onClick={async () => {
+                  try {
+                    await moveIssueSprint(sprintAssignmentRetry.issue, sprintAssignmentRetry.sprintId);
+                    setMoveError(null);
+                    setSprintAssignmentRetry(null);
+                    setMoveNotice(`${sprintAssignmentRetry.issue.key} added to ${targetSprint?.name || 'the sprint'}.`);
+                  } catch (retryError) {
+                    setMoveError(
+                      `${sprintAssignmentRetry.issue.key} still could not be assigned: ${retryError.message || 'Unknown error.'}`
+                    );
+                  }
+                }}
+                className='font-bold underline underline-offset-2'
+              >
+                Retry sprint assignment
+              </button>
+            )}
           </p>
         )}
 
@@ -4328,18 +4433,66 @@ const Board = ({
         )}
       </div>
 
-      {!isClosedSprint && (
+      {!isClosedSprint && hasSubtasks && (
         <p className='mb-2 shrink-0 text-xs text-slate-600 dark:text-slate-400'>
           {narrow
-            ? 'Use Move to on each card to change its status.'
-            : 'Drag issues or use Move to on each card to change status.'}
+            ? 'Use Move to on a subtask to change its status.'
+            : 'Drag a subtask or choose its next status under Move to.'}
         </p>
       )}
+      {!isClosedSprint && hasSubtasks && (
+        <div className='mb-3 flex flex-wrap items-center gap-2'>
+          <button
+            type='button'
+            disabled={pendingMoves.size > 0}
+            aria-pressed={selectionMode}
+            onClick={() => {
+              setSelectionMode((enabled) => !enabled);
+              setSelectedIssueKeys(new Set());
+            }}
+            className='min-h-11 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#faf3e6] dark:hover:bg-[#21221f]'
+          >
+            {selectionMode ? 'Cancel selection' : 'Select subtasks'}
+          </button>
+          {selectionMode && (
+            <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>{selectedIssueKeys.size} selected</span>
+          )}
+          {selectionMode && selectedIssueKeys.size > 0 && (
+            <label className='flex min-h-11 items-center gap-2 text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
+              Move selected to
+              <select
+                aria-label='Move selected subtasks to status'
+                disabled={pendingMoves.size > 0}
+                value=''
+                onChange={(event) => {
+                  if (event.target.value) moveSelectedIssues(event.target.value);
+                }}
+                className='min-h-11 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2 text-sm focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f]'
+              >
+                <option value='' disabled>
+                  Choose status…
+                </option>
+                {sprintStatuses.map((status) => (
+                  <option key={status.id} value={status.id}>
+                    {status.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
       {narrow && (
-        <div role='group' aria-label='Filter board status' className='mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1'>
+        <div
+          role='group'
+          aria-label='Filter board status'
+          className="relative mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1 pr-8 after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-[#fcf8ef] after:to-transparent after:content-[''] dark:after:from-[#191a18]"
+        >
           {sprintStatuses.map((status) => {
             const active = visibleStatuses[0]?.id === status.id;
-            const count = filteredIssues.filter((i) => i.status?.id === status.id).length;
+            const count = parentIssues
+              .flatMap((parent) => visibleChildren[parent.id] || [])
+              .filter((subtask) => subtask.status?.id === status.id).length;
             return (
               <button
                 key={status.id}
@@ -4353,11 +4506,16 @@ const Board = ({
                 }`}
               >
                 <span>{status.name}</span>
-                <span className='font-mono text-[11px] opacity-80'>({count})</span>
+                <span className='font-mono text-xs opacity-90'>({count})</span>
               </button>
             );
           })}
         </div>
+      )}
+      {narrow && (
+        <p role='status' aria-live='polite' className='mb-3 shrink-0 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+          Showing {visibleStatuses[0]?.name || 'selected'} subtasks. Parent issues stay visible for context.
+        </p>
       )}
       {/* ========================================================================= */}
       {/* LAYOUT 1: TREE-RAIL SWIMLANE MATRIX                                      */}
@@ -4368,12 +4526,12 @@ const Board = ({
           data-board-scroll
           className='flex-1 min-h-0 sprint-board-scroll rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm'
         >
-          <div style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
+          <div className='px-3' style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
             <div
-              className='sticky top-0 z-20 grid bg-slate-100 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xs'
+              className='sticky top-0 z-20 grid border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900'
               style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
             >
-              <header className='sticky left-0 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
+              <header className='sticky left-3 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
                 <strong className='text-sm font-semibold'>Parent issue</strong>
                 <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
                   {parentIssues.length}
@@ -4388,11 +4546,8 @@ const Board = ({
                   <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
                     {
                       parentIssues
-                        .flatMap((parent) => subtasksByParent[parent.id] || [])
-                        .filter(
-                          (subtask) =>
-                            subtask.status?.id === columnStatus.id && (!filtersActive || matchesFilters(subtask))
-                        ).length
+                        .flatMap((parent) => visibleChildren[parent.id] || [])
+                        .filter((subtask) => subtask.status?.id === columnStatus.id).length
                     }
                   </span>
                 </header>
@@ -4437,7 +4592,7 @@ const Board = ({
                     className='grid border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950'
                     style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
                   >
-                    <div className='sticky left-0 z-10 border-r border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900'>
+                    <div className='sticky left-3 z-10 border-r border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900'>
                       <ParentIssueCard
                         issue={toDisplayIssue(issue)}
                         returnTo={returnTo}
@@ -4450,22 +4605,22 @@ const Board = ({
                       />
                     </div>
                     {sprintStatuses.map((columnStatus) => {
-                      const cellSubtasks = (subtasksByParent[issue.id] || []).filter(
-                        (subtask) =>
-                          subtask.status?.id === columnStatus.id && (!filtersActive || matchesFilters(subtask))
+                      const cellSubtasks = (visibleChildren[issue.id] || []).filter(
+                        (subtask) => subtask.status?.id === columnStatus.id
                       );
                       return (
                         <div
                           key={columnStatus.id}
-                          className='min-h-44 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800'
+                          className='min-h-12 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800'
                           onDragOver={(event) => {
                             if (!isClosedSprint) event.preventDefault();
                           }}
                           onDrop={() => {
                             if (isClosedSprint) return;
-                            const subtask = (subtasksByParent[issue.id] || []).find(
+                            const subtask = (visibleChildren[issue.id] || []).find(
                               (entry) => entry.key === dragIssueKey
                             );
+                            // eslint-disable-next-line react-hooks/refs -- invoked only inside the onDrop event handler
                             if (subtask) move(subtask, columnStatus.id);
                             setDragIssueKey(null);
                           }}
@@ -4484,6 +4639,9 @@ const Board = ({
                               onAssigneeChange={(issueToUpdate, newAssignee) =>
                                 data.updateIssueAssignee(issueToUpdate, newAssignee)
                               }
+                              selectionMode={selectionMode}
+                              selected={selectedIssueKeys.has(subtask.key)}
+                              onSelect={toggleBoardSelection}
                             />
                           ))}
                           {!isClosedSprint &&
@@ -4510,7 +4668,7 @@ const Board = ({
                                   </button>
                                   <button
                                     type='submit'
-                                    disabled={quickCreateBusy}
+                                    disabled={quickCreateBusy || !quickTitle.trim()}
                                     className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
                                   >
                                     Create
@@ -4526,9 +4684,9 @@ const Board = ({
                                 }}
                                 title={`Add subtask to ${issue.key}`}
                                 aria-label={`Add subtask to ${issue.key}`}
-                                className='mt-2 inline-flex size-7 items-center justify-center rounded-lg border border-dashed border-slate-300 text-base leading-none text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
+                                className='mt-2 inline-flex min-h-8 px-2 text-xs items-center justify-center rounded-lg border border-dashed border-slate-300 text-base leading-none text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
                               >
-                                +
+                                + Add subtask
                               </button>
                             ))}
                         </div>
@@ -4586,13 +4744,11 @@ const Board = ({
                 returnTo={returnTo}
                 isCollapsed={Boolean(collapsedPods[issue.key])}
                 onToggleCollapse={() => togglePod(issue.key)}
-                parentSubtasks={subtasksByParent[issue.id] || []}
+                parentSubtasks={visibleChildren[issue.id] || []}
                 sprintStatuses={visibleStatuses}
                 availableStatuses={sprintStatuses}
                 readOnly={isClosedSprint}
                 pendingMoves={pendingMoves}
-                filtersActive={filtersActive}
-                matchesFilters={matchesFilters}
                 dragIssueKey={dragIssueKey}
                 setDragIssueKey={setDragIssueKey}
                 onMoveSubtask={move}
@@ -4605,6 +4761,9 @@ const Board = ({
                 assigneeOptions={assigneeOptions}
                 onAssigneeChange={(issueToUpdate, newAssignee) => data.updateIssueAssignee(issueToUpdate, newAssignee)}
                 onStateChange={(issueToUpdate, workState) => updateWorkState(issueToUpdate, workState)}
+                selectionMode={selectionMode}
+                selectedIssueKeys={selectedIssueKeys}
+                onSelectIssue={toggleBoardSelection}
               />
             ))
           )}
@@ -5587,14 +5746,6 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     if (view === 'board') {
       return (
         <div className='flex flex-wrap items-center gap-2'>
-          {/* Sprint Switcher Dropdown (Option 1) */}
-          <SprintSwitcherDropdown
-            sprints={data.sprints || []}
-            currentSprintId={currentBoardSprint?.id}
-            issues={data.issues || []}
-            onSelectSprint={handleSelectSprint}
-          />
-
           {/* Board layout selection */}
           <div className='hidden md:flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
             <button
@@ -5603,8 +5754,8 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               disabled={data.status !== 'ready'}
               className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 boardLayout === 'swimlane'
-                  ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  ? 'bg-white text-[#145b43] shadow-xs dark:bg-slate-700 dark:text-[#88dbb6]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
               }`}
               title='Swimlanes'
               aria-label='Swimlanes'
@@ -5618,8 +5769,8 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               disabled={data.status !== 'ready'}
               className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
                 boardLayout === 'accordion'
-                  ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                  : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                  ? 'bg-white text-[#145b43] shadow-xs dark:bg-slate-700 dark:text-[#88dbb6]'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
               }`}
               title='Grouped board'
               aria-label='Grouped board'
@@ -5800,7 +5951,6 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     data,
     handleSwitchLayout,
     handleSwitchBacklogLayout,
-    handleSelectSprint,
     toggleSprintSidebar,
     layoutError
   ]);
@@ -5834,9 +5984,19 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         projects={data.projects}
         onAiChanged={() => data.reload?.()}
         title={pageTitle}
+        titleControl={
+          view === 'board' && data.status === 'ready' ? (
+            <SprintSwitcherDropdown
+              sprints={data.sprints || []}
+              currentSprintId={currentBoardSprint?.id}
+              issues={data.issues || []}
+              onSelectSprint={handleSelectSprint}
+            />
+          ) : null
+        }
         breadcrumb={view === 'overview' ? 'Issueboard / Overview' : undefined}
         allProjects={allProjects}
-        subtitle={pageSubtitle}
+        subtitle={view === 'board' && currentBoardSprint?.state === 'active' ? null : pageSubtitle}
         headerActions={headerActions}
         onCreate={() => handleOpenCreateModal()}
         createDisabled={
@@ -5906,6 +6066,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
           <Board
             returnTo={returnTo}
             data={data}
+            key={currentBoardSprint?.id || data.project?.key}
             moveIssueStatus={data.moveIssueStatus}
             setIssueWorkState={data.setIssueWorkState}
             boardLayout={boardLayout}

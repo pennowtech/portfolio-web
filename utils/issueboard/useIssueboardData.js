@@ -80,7 +80,7 @@ export const useIssueboardData = (projectKey) => {
       }
 
       const [issuesResult, statusesResult, sprintsResult, usersResult, categoriesResult] = await Promise.all([
-        jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}`),
+        jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}&includeChecklistCounts=true`),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false })),
@@ -175,7 +175,7 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not move the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? payload.issue : entry))
+      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
     }));
     return payload.issue;
   }, []);
@@ -189,7 +189,7 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not move the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? payload.issue : entry))
+      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
     }));
     return payload.issue;
   }, []);
@@ -203,7 +203,7 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not update the issue state.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? payload.issue : entry))
+      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
     }));
     return payload.issue;
   }, []);
@@ -322,7 +322,7 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not update assignee.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? payload.issue : entry))
+      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
     }));
     return payload.issue;
   }, []);
@@ -344,7 +344,7 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not update the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? payload.issue : entry))
+      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
     }));
     return payload.issue;
   }, []);

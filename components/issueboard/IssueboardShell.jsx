@@ -242,6 +242,7 @@ const IssueboardShell = ({
   breadcrumb,
   allProjects = false,
   subtitle,
+  titleControl,
   headerActions,
   currentIssue = null,
   onAiChanged = null,
@@ -307,7 +308,7 @@ const IssueboardShell = ({
       <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
         <a
           href='#issueboard-main'
-          className='sr-only z-[80] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:outline focus:outline-3 focus:outline-[#d38b30]'
+          className='fixed left-3 top-3 z-[80] -translate-y-[200%] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:translate-y-0 focus:outline focus:outline-3 focus:outline-[#d38b30]'
         >
           Skip to content
         </a>
@@ -360,9 +361,16 @@ const IssueboardShell = ({
               </span>
               <div className='flex items-center gap-2'>
                 {/* Pages whose content carries the real heading (e.g. an issue's title) render this as a label. */}
-                <TitleTag className='truncate text-xl font-semibold tracking-tight text-[#302821] dark:text-[#faf3e6]'>
+                <TitleTag
+                  className={
+                    titleControl
+                      ? 'sr-only'
+                      : 'truncate text-xl font-semibold tracking-tight text-[#302821] dark:text-[#faf3e6]'
+                  }
+                >
                   {title}
                 </TitleTag>
+                {titleControl}
                 {subtitle && (
                   <span className='hidden items-center rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-2 py-0.5 text-xs font-medium text-[#635648] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa] md:inline-flex'>
                     {subtitle}

@@ -52,7 +52,7 @@ const toIssue = (projectKey) => (row) => ({
   }))
 });
 
-export const listIssues = async ({ projectKey, includeArchived = false }) => {
+export const listIssues = async ({ projectKey, includeArchived = false, includeChecklistCounts = false }) => {
   const project = await getProjectByKey(projectKey);
   if (!project) return null;
 
@@ -74,7 +74,26 @@ export const listIssues = async ({ projectKey, includeArchived = false }) => {
     ({ data, error } = await fallbackQuery.order('rank'));
   }
   if (error) throw error;
-  return data.map(toIssue(project.key));
+  if (!includeChecklistCounts || data.length === 0) return data.map(toIssue(project.key));
+
+  const { data: checklists, error: checklistError } = await getIssueboardSupabaseAdmin()
+    .from('issueboard_checklists')
+    .select('issue_id')
+    .in(
+      'issue_id',
+      data.map((issue) => issue.id)
+    );
+  if (checklistError) throw checklistError;
+
+  const checklistCounts = new Map();
+  checklists.forEach(({ issue_id: issueId }) => {
+    checklistCounts.set(issueId, (checklistCounts.get(issueId) || 0) + 1);
+  });
+
+  return data.map((row) => ({
+    ...toIssue(project.key)(row),
+    checklistCount: checklistCounts.get(row.id) || 0
+  }));
 };
 
 export const getIssueByKey = async (projectKey, issueNumber) => {
