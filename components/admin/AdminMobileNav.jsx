@@ -19,13 +19,14 @@ import {
   FiX
 } from 'react-icons/fi';
 import SettingsModal from './SettingsModal';
+import { openAdminSearch } from '@utils/admin/adminSearchData';
 import s from './books/MobileBookshelf.module.css';
 
 const dismiss = (event) => event.currentTarget.closest('dialog')?.close();
 const FOCUS_RING =
   'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#d38b30] focus-visible:outline-offset-2';
 
-export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
+export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch = openAdminSearch }) {
   const { resolvedTheme, setTheme } = useTheme();
   // The theme is only known on the client; render a neutral label until mounted to avoid a hydration mismatch.
   const [mounted, setMounted] = useState(false);
@@ -103,11 +104,16 @@ export default function AdminMobileNav({ onOpenQuickAdd, onOpenSearch }) {
             className={FOCUS_RING}
             onClick={(e) => {
               dismiss(e);
-              onOpenSearch?.();
+              (onOpenSearch || openAdminSearch)();
             }}
           >
             <FiSearch />
-            Search workspace
+            <span>
+              Search all
+              <small className='block text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                Issues, articles, books &amp; dashboard
+              </small>
+            </span>
           </button>
           <Link href='/admin/articles/new' onClick={dismiss} className={FOCUS_RING}>
             <FiEdit3 />
