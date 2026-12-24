@@ -392,10 +392,10 @@ const IssueboardShell = ({
               onClick={openAdminSearch}
               aria-label='Search all workspace content'
               aria-keyshortcuts='Control+K Meta+K'
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-sm font-semibold text-[#302821] md:flex-row md:gap-2 md:px-3 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${currentView === 'backlog' ? 'flex-col gap-0.5' : 'gap-2'} ${FOCUS_RING}`}
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-sm font-semibold text-[#302821] md:flex-row md:gap-2 md:px-3 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${currentView === 'backlog' ? 'flex-col gap-0.5 px-1' : 'gap-2'} ${FOCUS_RING}`}
             >
               <FiSearch aria-hidden='true' />
-              {currentView === 'backlog' && <span className='text-[9px] leading-none md:hidden'>All</span>}
+              {currentView === 'backlog' && <span className='text-[11px] leading-none md:hidden'>All</span>}
               <span className='hidden md:inline'>Search</span>
               <kbd
                 aria-hidden='true'

@@ -359,7 +359,16 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not update the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
+      issues: current.issues.map((entry) => {
+        if (entry.id !== payload.issue.id) return entry;
+        const nextCategory =
+          payload.issue.category !== undefined
+            ? payload.issue.category
+            : payload.issue.categoryId
+              ? entry.category
+              : null;
+        return { ...entry, ...payload.issue, category: nextCategory };
+      })
     }));
     return payload.issue;
   }, []);
