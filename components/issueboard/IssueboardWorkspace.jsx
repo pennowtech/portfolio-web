@@ -3640,6 +3640,8 @@ const BoardCard = ({
   const checklistTotal = checklistItems?.length ?? issue.checklistItemCount;
   const hasProgress = Number.isFinite(checklistTotal) && Number.isFinite(checklistDone);
   const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
+  const currentStatusIndex = statuses.findIndex((status) => status.id === issue.statusId);
+  const nextStatus = currentStatusIndex >= 0 ? statuses[currentStatusIndex + 1] : null;
 
   return (
     <article
@@ -3764,20 +3766,21 @@ const BoardCard = ({
       <div className='mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-1 border-t border-slate-200 pt-1.5 dark:border-slate-800'>
         {!readOnly && statuses.length > 0 ? (
           <label
-            className={`relative flex min-h-11 min-w-0 flex-1 items-center text-xs ${issue.status.length > 12 ? 'basis-full' : ''}`}
+            className={`relative flex min-h-11 min-w-0 flex-1 items-center gap-1 text-xs ${issue.status.length > 12 ? 'basis-full' : ''}`}
           >
+            <span
+              aria-hidden='true'
+              className='shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400'
+            >
+              Status
+            </span>
             <span className='sr-only'>{movePending ? 'Moving…' : 'Move to workflow status'}</span>
-            {issue.status.length > 20 && (
-              <span className='mb-1 block basis-full break-words text-xs text-slate-600 dark:text-slate-300'>
-                {issue.status}
-              </span>
-            )}
-            <span className='relative inline-flex min-h-11 min-w-0 items-center rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#d38b30]'>
+            <span className='relative inline-flex min-h-11 min-w-0 flex-1 items-center rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#d38b30]'>
               <span
                 aria-hidden='true'
-                className='pointer-events-none inline-flex h-7 max-w-full items-center rounded-full border border-slate-400 bg-slate-100 py-0.5 pl-3 pr-7 text-xs font-semibold text-slate-800 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100'
+                className={`pointer-events-none inline-flex h-7 max-w-full items-center rounded-full border border-slate-400 bg-slate-100 py-0.5 pl-3 pr-7 text-xs font-semibold text-slate-800 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100 ${cardBusy ? 'opacity-60' : ''}`}
               >
-                <span className='truncate'>{issue.status.length > 20 ? 'Change status' : issue.status}</span>
+                <span className='truncate'>{issue.status}</span>
                 <FiChevronDown className='absolute right-2 size-3.5 text-slate-600 dark:text-slate-300' />
               </span>
               <select
@@ -3800,6 +3803,18 @@ const BoardCard = ({
         ) : (
           <span className='text-xs font-semibold text-slate-700 dark:text-slate-300'>{issue.status}</span>
         )}
+        {!readOnly && nextStatus && (
+          <button
+            type='button'
+            disabled={cardBusy}
+            onClick={() => onMove(nextStatus.id)}
+            title={`Advance to ${nextStatus.name}`}
+            aria-label={`Advance ${issue.key} to ${nextStatus.name}`}
+            className='flex size-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-slate-600 hover:border-[#145b43] hover:text-[#145b43] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
+          >
+            <FiArrowRight className='size-3.5' aria-hidden='true' />
+          </button>
+        )}
         <div className='min-w-0 max-w-[55%] has-[[data-assignment-error]]:w-full has-[[data-assignment-error]]:max-w-full'>
           <AssigneeDropdown
             currentAssignee={issue.assignee}
@@ -3821,12 +3836,12 @@ const BoardCard = ({
         {moveFailure && (
           <div role='alert' className='w-full text-xs text-rose-800 dark:text-rose-300'>
             <p>Could not move to {moveFailure.statusName}. Retry or refresh the issue.</p>
-            <div className='flex flex-wrap gap-2'>
+            <div className='flex flex-wrap gap-3'>
               <button
                 type='button'
                 disabled={cardBusy}
                 onClick={() => onMove(moveFailure.statusId)}
-                className='min-h-11 font-semibold underline'
+                className='min-h-11 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800 dark:bg-slate-950 dark:text-rose-300'
               >
                 Retry move
               </button>
@@ -3844,7 +3859,7 @@ const BoardCard = ({
                       setRefreshing(false);
                     }
                   }}
-                  className='min-h-11 underline'
+                  className='min-h-11 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800 dark:bg-slate-950 dark:text-rose-300'
                 >
                   {refreshing ? 'Refreshing…' : 'Refresh issue'}
                 </button>
@@ -3880,10 +3895,7 @@ const BoardCard = ({
           {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
             <p className='text-xs text-slate-600 dark:text-slate-300'>No checklist items yet.</p>
           )}
-          <ul
-            aria-busy={checklist.loading || checklist.busy}
-            className='max-h-60 overflow-y-auto text-xs text-slate-700 dark:text-slate-200'
-          >
+          <ul aria-busy={checklist.loading || checklist.busy} className='text-xs text-slate-700 dark:text-slate-200'>
             {checklistItems?.slice(0, visibleItemCount).map((item) => (
               <li key={item.id} className='border-b border-slate-100 last:border-b-0 dark:border-slate-800'>
                 <label className='flex min-h-11 cursor-pointer items-center gap-2 py-2'>
