@@ -1,0 +1,3 @@
+/ui-ux-pro-max review only my admin/issues?view=backlog&project=PORT page and its styles. Do not create new pages, refactor unrelated components, or rewrite marketing copy unless flagged as a clarity/contrast bug. First give me a ranked audit (layout, typography, contrast, CTA hierarchy, anti-patterns). Wait for my approval before applying diffs.
+
+commit, push,pr,merge, tag and make sure that vercel build goes fine,, update respective issue status along with pr link/reference , mark done
