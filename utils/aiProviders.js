@@ -15,6 +15,7 @@
 import { exchangeCopilotToken, listCopilotModels, copilotRequestHeaders, GithubCopilotError } from './githubCopilot';
 import { claudeCliTurn, ClaudeCliError } from './claudeCli';
 import { codexCliTurn, CodexCliError } from './codexCli';
+import { makeOptionalParamsNullable } from './ai/toolSchema';
 
 const DEFAULT_BASE_URLS = {
   groq: 'https://api.groq.com/openai/v1',
@@ -477,10 +478,14 @@ const toAnthropicMessages = (messages, imageDataUrls) => {
   return out;
 };
 
-const toolsToOpenAiFunctions = (tools) =>
+const toolsToOpenAiFunctions = (tools, { nullableOptionals = false } = {}) =>
   (tools || []).map((t) => ({
     type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.parameters }
+    function: {
+      name: t.name,
+      description: t.description,
+      parameters: nullableOptionals ? makeOptionalParamsNullable(t.parameters) : t.parameters
+    }
   }));
 
 const toolsToAnthropic = (tools) =>
@@ -543,7 +548,9 @@ export const chatCompleteWithTools = async (
         temperature,
         max_tokens: maxTokens,
         messages: [{ role: 'system', content: systemPrompt }, ...toOpenAiMessages(messages, imageDataUrls)],
-        ...(tools?.length ? { tools: toolsToOpenAiFunctions(tools), tool_choice: 'auto' } : {})
+        ...(tools?.length
+          ? { tools: toolsToOpenAiFunctions(tools, { nullableOptionals: provider === 'groq' }), tool_choice: 'auto' }
+          : {})
       })
     });
     if (!response.ok) throw await buildFailedResponseError(response, new URL(resolvedBaseUrl).host);

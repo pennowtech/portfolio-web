@@ -80,7 +80,9 @@ export const useIssueboardData = (projectKey) => {
       }
 
       const [issuesResult, statusesResult, sprintsResult, usersResult, categoriesResult] = await Promise.all([
-        jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}&includeChecklistCounts=true`),
+        jsonFetch(
+          `/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}&includeChecklistCounts=true&includeArchived=true`
+        ),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false })),
@@ -175,7 +177,20 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not move the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
+      issues: current.issues.map((entry) => {
+        if (entry.id === payload.issue.id) return { ...entry, ...payload.issue };
+        if (issue.status?.id === payload.issue.status?.id) return entry;
+        const linked = entry.checklistLinkedItems?.find((item) => item.linkedSubtaskId === payload.issue.id);
+        const isComplete = payload.issue.status?.category === 'done';
+        if (!linked || linked.isComplete === isComplete) return entry;
+        return {
+          ...entry,
+          checklistCompletedCount: entry.checklistCompletedCount + (isComplete ? 1 : -1),
+          checklistLinkedItems: entry.checklistLinkedItems.map((item) =>
+            item.id === linked.id ? { ...item, isComplete } : item
+          )
+        };
+      })
     }));
     return payload.issue;
   }, []);
@@ -344,7 +359,48 @@ export const useIssueboardData = (projectKey) => {
     if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not update the issue.');
     setState((current) => ({
       ...current,
-      issues: current.issues.map((entry) => (entry.id === payload.issue.id ? { ...entry, ...payload.issue } : entry))
+      issues: current.issues.map((entry) => {
+        if (entry.id !== payload.issue.id) return entry;
+        const nextCategory =
+          payload.issue.category !== undefined
+            ? payload.issue.category
+            : payload.issue.categoryId
+              ? entry.category
+              : null;
+        return { ...entry, ...payload.issue, category: nextCategory };
+      })
+    }));
+    return payload.issue;
+  }, []);
+
+  const updateChecklistProgress = useCallback((issueKey, items) => {
+    setState((current) => ({
+      ...current,
+      issues: current.issues.map((issue) =>
+        issue.key === issueKey
+          ? {
+              ...issue,
+              checklistItemCount: items.length,
+              checklistCompletedCount: items.filter((item) => item.isComplete).length,
+              checklistLinkedItems: items
+                .filter((item) => item.linkedSubtaskId)
+                .map(({ id, linkedSubtaskId, isComplete }) => ({ id, linkedSubtaskId, isComplete }))
+            }
+          : issue
+      )
+    }));
+  }, []);
+
+  const refreshIssue = useCallback(async (issueKey) => {
+    const { ok, payload } = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}`);
+    if (!ok || !payload?.ok) throwFromResponse(payload, 'Could not refresh issue.');
+    setState((current) => ({
+      ...current,
+      issues: current.issues.map((issue) =>
+        issue.id === payload.issue.id && Date.parse(issue.updatedAt) <= Date.parse(payload.issue.updatedAt)
+          ? { ...issue, ...payload.issue }
+          : issue
+      )
     }));
     return payload.issue;
   }, []);
@@ -352,6 +408,8 @@ export const useIssueboardData = (projectKey) => {
   return {
     ...state,
     reload: load,
+    updateChecklistProgress,
+    refreshIssue,
     createIssue,
     updateIssue,
     moveIssueStatus,

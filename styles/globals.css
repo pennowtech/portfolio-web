@@ -158,7 +158,7 @@ body {
 .issueboard-checkbox:disabled,
 .issueboard-markdown-preview input[type='checkbox']:disabled {
   cursor: default;
-  opacity: 1;
+  opacity: 0.5;
 }
 
 .issueboard-markdown-preview .contains-task-list {
@@ -798,4 +798,12 @@ li > .code-block {
    page background so phone overscroll doesn't flash the site's grey body. */
 html.dark body:has(.reading-surface) {
   background-color: #0b100e;
+}
+
+/* Keep the board scroll extent discoverable, including before keyboard focus. */
+.sprint-board-scroll[data-board-scroll] {
+  scrollbar-color: #64748b transparent;
+}
+.dark .sprint-board-scroll[data-board-scroll] {
+  scrollbar-color: #94a3b8 transparent;
 }

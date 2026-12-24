@@ -58,6 +58,6 @@ test('Sprint Board StoryPod, Backlog Epic, and Backlog row titles are clickable 
   );
   assert.match(
     src,
-    /<IssueLink[\s\S]{0,300}issue=\{issue\}[\s\S]{0,300}<span title=\{issue\.title\}>\{issue\.title\}<\/span>/
+    /<IssueLink[\s\S]{0,300}issue=\{issue\}[\s\S]{0,300}<span title=\{issue\.title\}[^>]*>\s*\{issue\.title\}\s*<\/span>/
   );
 });

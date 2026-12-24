@@ -45,7 +45,8 @@ export default async function handler(req, res) {
 
     try {
       const includeChecklistCounts = String(req.query.includeChecklistCounts || '').toLowerCase() === 'true';
-      const issues = await listIssues({ projectKey, includeChecklistCounts });
+      const includeArchived = String(req.query.includeArchived || '').toLowerCase() === 'true';
+      const issues = await listIssues({ projectKey, includeArchived, includeChecklistCounts });
       if (issues === null)
         return res
           .status(404)

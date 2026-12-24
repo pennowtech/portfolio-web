@@ -1268,7 +1268,17 @@ const IssueDetail = ({
       setSubtaskError(payload?.error?.message || 'Could not create the subtask.');
       return;
     }
-    setSubtasks((items) => [...items, payload.issue]);
+    let createdSubtask = payload.issue;
+    if (issue.sprintId) {
+      const sprintResult = await jsonFetch(`/api/issueboard/issues/${createdSubtask.key}/sprint`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sprintId: issue.sprintId })
+      });
+      if (sprintResult.ok && sprintResult.payload?.ok) createdSubtask = sprintResult.payload.issue;
+      else setSubtaskError(`${createdSubtask.key} was created, but could not be added to the parent's sprint.`);
+    }
+    setSubtasks((items) => [...items, createdSubtask]);
     setMenuFor(null);
     setNewSubtaskTitle('');
     setTimeout(() => {
