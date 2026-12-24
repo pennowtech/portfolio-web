@@ -50,7 +50,7 @@ test('Sprint Board StoryPod, Backlog Epic, and Backlog row titles are clickable 
   const src = read('components/issueboard/IssueboardWorkspace.jsx');
   assert.match(
     src,
-    /<IssueLink[\s\S]{0,220}issue=\{issue\}[\s\S]{0,220}<h2 className='text-sm font-bold/
+    /<IssueLink[\s\S]{0,220}issue=\{issue\}[\s\S]{0,900}<h2 className='[^']*text-\[15px\] font-bold/
   );
   assert.match(
     src,

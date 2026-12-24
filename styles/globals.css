@@ -182,11 +182,6 @@ body {
   background-color: rgb(5 150 105);
 }
 
-.issueboard-swimlane-title {
-  font-family:
-    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-}
-
 @font-face {
   font-family: 'JetBrains Mono';
   src: url('/fonts/jetbrains-mono-400.ttf') format('truetype');
