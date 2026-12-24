@@ -80,7 +80,9 @@ export const useIssueboardData = (projectKey) => {
       }
 
       const [issuesResult, statusesResult, sprintsResult, usersResult, categoriesResult] = await Promise.all([
-        jsonFetch(`/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}&includeChecklistCounts=true`),
+        jsonFetch(
+          `/api/issueboard/issues?projectKey=${encodeURIComponent(project.key)}&includeChecklistCounts=true&includeArchived=true`
+        ),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/statuses`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/sprints`).catch(() => ({ ok: false })),
         jsonFetch(`/api/issueboard/projects/${encodeURIComponent(project.key)}/users`).catch(() => ({ ok: false })),

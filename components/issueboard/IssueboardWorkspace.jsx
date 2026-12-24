@@ -2,12 +2,18 @@ import Link from 'next/link';
 import { useRouter } from 'next/router';
 import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FiArrowDown,
+  FiArrowRight,
+  FiArrowUp,
+  FiArrowUpRight,
   FiBookmark,
   FiCalendar,
+  FiCheck,
   FiCheckCircle,
   FiCheckSquare,
   FiChevronDown,
   FiChevronRight,
+  FiChevronUp,
   FiColumns,
   FiEdit2,
   FiExternalLink,
@@ -18,12 +24,10 @@ import {
   FiList,
   FiMoreHorizontal,
   FiMove,
-  FiArrowUpRight,
   FiSearch,
   FiSidebar,
   FiZap,
-  FiX,
-  FiArrowRight
+  FiX
 } from 'react-icons/fi';
 import { FaBug } from 'react-icons/fa';
 import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
@@ -42,6 +46,14 @@ import {
   loadExpandedParents,
   saveExpandedParents
 } from '@utils/issueboard/hierarchy';
+import {
+  compileBacklogFilter,
+  FILTER_EXAMPLES,
+  FILTER_FIELDS,
+  isClauseActive,
+  toggleFilterClause
+} from '@utils/issueboard/backlogFilter';
+import { BACKLOG_SORT_OPTIONS, sortBacklogIssues } from '@utils/issueboard/backlogSort';
 
 const validViews = ['overview', 'backlog', 'board', 'calendar', 'reports', 'projects', 'integrations', 'settings'];
 const viewTitles = {
@@ -120,6 +132,15 @@ const stateCapsulePresentation = {
     'bg-stone-500/15 text-stone-800 border-stone-400/30 dark:bg-stone-500/25 dark:text-stone-200 dark:border-stone-400/40'
 };
 
+const stateTextPresentation = {
+  Approved: 'text-[#145b43] dark:text-[#88dbb6]',
+  Active: 'text-[#8d422b] dark:text-[#f5c5a3]',
+  Blocked: 'text-[#9f1239] dark:text-[#fda4af]',
+  Done: 'text-[#145b43] dark:text-[#88dbb6]',
+  Rejected: 'text-[#635648] dark:text-[#c9bbaa]',
+  Normal: 'text-[#635648] dark:text-[#c9bbaa]'
+};
+
 const stateDotClass = {
   Approved: 'bg-emerald-600',
   Active: 'bg-amber-600',
@@ -135,24 +156,24 @@ const WorkStateBadge = ({ workState }) => {
   if (!label || label === 'Normal' || label === 'Active') return null;
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-bold leading-none ${
-        stateCapsulePresentation[label] || stateCapsulePresentation.Normal
+      className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-bold leading-none ${
+        stateTextPresentation[label] || stateTextPresentation.Normal
       }`}
       title={`Work state: ${label}`}
     >
-      <span className={`size-1.5 rounded-full ${stateDotClass[label] || 'bg-slate-400'}`} aria-hidden='true' />
+      <span className={`size-1.5 rounded-full ${stateDotClass[label] || 'bg-stone-400'}`} aria-hidden='true' />
       {label}
     </span>
   );
 };
+const cannotPlanIssue = (issue) => ['rejected', 'done'].includes(String(issue.workState || '').toLowerCase());
 
 const severityCapsulePresentation = {
   Highest: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
   High: 'bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:border-orange-700',
   Medium: 'bg-stone-100 text-stone-700 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600',
-  Low: 'bg-slate-500/15 text-slate-700 border-slate-400/30 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
-  Lowest:
-    'bg-slate-500/10 text-slate-600 border-slate-400/30 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
+  Low: 'bg-[#f7f1e3] text-[#635648] border-[#dfd7c8] dark:bg-[#2a2926] dark:text-[#c9bbaa] dark:border-[#463f37]',
+  Lowest: 'bg-[#fcf8ef] text-[#635648] border-[#dfd7c8] dark:bg-[#1e1f1c] dark:text-[#b4a694] dark:border-[#463f37]'
 };
 
 const SeverityCapsule = ({ priority }) => {
@@ -161,8 +182,10 @@ const SeverityCapsule = ({ priority }) => {
   const style = severityCapsulePresentation[norm] || severityCapsulePresentation.Medium;
   return (
     <span
+      title={`Priority: ${label}`}
       className={`inline-flex h-5 items-center justify-center rounded-full border px-2 text-xs font-bold leading-none shrink-0 ${style}`}
     >
+      <span className='sr-only'>Priority: </span>
       {label}
     </span>
   );
@@ -179,6 +202,7 @@ const AssigneeDropdown = ({
   options = [],
   onChange,
   compact = false,
+  fullWidth = false,
   dropUp = true,
   align = 'right',
   readOnly = false,
@@ -188,16 +212,25 @@ const AssigneeDropdown = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentInfo, setAssignmentInfo] = useState('');
   const [assignmentNotice, setAssignmentNotice] = useState('');
   const [search, setSearch] = useState('');
   const [customName, setCustomName] = useState(null);
   const [failedAssignment, setFailedAssignment] = useState(null);
   const inFlight = useRef(false);
   const filteredOptions = options.filter((name) => name.toLowerCase().includes(search.trim().toLowerCase()));
+  const describeError = (err, fallback) => {
+    const raw = String(err?.message || '').trim();
+    if (/conflict|changed|stale|updated/i.test(raw)) return 'Issue changed since load. Refresh and retry.';
+    if (/network|fetch|offline/i.test(raw)) return 'Network error. Check your connection and retry.';
+    if (/forbidden|unauthorized|permission/i.test(raw)) return 'You do not have permission to reassign this issue.';
+    return fallback;
+  };
   const assign = async (value, close) => {
     if (inFlight.current || readOnly || locked) return;
     if (value === currentAssignee || (!value && !currentAssignee)) {
       setAssignmentError('');
+      setAssignmentInfo('');
       setFailedAssignment(null);
       close();
       return;
@@ -207,6 +240,7 @@ const AssigneeDropdown = ({
     onBusyChange?.(true);
     setFailedAssignment(null);
     setAssignmentError('');
+    setAssignmentInfo('');
     setAssignmentNotice('Saving assignee…');
     let succeeded = false;
     try {
@@ -216,7 +250,7 @@ const AssigneeDropdown = ({
     } catch (err) {
       setAssignmentNotice('');
       setFailedAssignment({ value });
-      setAssignmentError('Could not save assignee. Retry or refresh the issue if it changed.');
+      setAssignmentError(describeError(err, 'Could not save assignee. Retry or refresh the issue.'));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -231,19 +265,19 @@ const AssigneeDropdown = ({
   };
   if (readOnly)
     return (
-      <span className='break-words text-xs text-slate-600 dark:text-slate-400'>{currentAssignee || 'Unassigned'}</span>
+      <span className='break-words text-xs text-[#635648] dark:text-[#c9bbaa]'>{currentAssignee || 'Unassigned'}</span>
     );
 
   return (
     <div
       data-assignment-error={assignmentError ? '' : undefined}
-      className={assignmentError ? 'w-full min-w-0' : 'min-w-0'}
+      className={fullWidth || assignmentError || assignmentInfo ? 'w-full min-w-0' : 'min-w-0'}
     >
       <span className='sr-only' role='status' aria-live='polite'>
         {assignmentNotice}
       </span>
       <Popover
-        className='relative inline-block text-left'
+        className={`relative text-left ${fullWidth ? 'block w-full min-w-0' : 'inline-block max-w-full'}`}
         onClick={(event) => event.stopPropagation()}
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -254,31 +288,44 @@ const AssigneeDropdown = ({
               type='button'
               aria-label={busy ? 'Saving assignee' : `Change assignee (currently ${currentAssignee || 'Unassigned'})`}
               title={currentAssignee || 'Unassigned'}
-              className={`inline-flex max-w-full min-h-11 sm:min-h-8 items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-xs' : 'px-1.5 py-1 text-xs'}`}
+              className={`flex max-w-full min-h-11 sm:min-h-8 items-center gap-1.5 rounded-lg border border-transparent hover:bg-[#f7f1e3] disabled:cursor-not-allowed disabled:opacity-60 dark:hover:bg-[#2f302b] ${FOCUS_RING} ${fullWidth ? 'w-full min-w-0' : 'inline-flex'} ${compact ? 'px-1 py-1 text-xs' : 'px-1.5 py-1 text-xs'}`}
             >
               <span
                 aria-hidden='true'
-                className={`grid size-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold ${currentAssignee ? 'bg-slate-800 text-white dark:bg-emerald-700' : 'border border-dashed border-slate-400 text-slate-500'}`}
+                className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold leading-none ${currentAssignee ? 'bg-[#302821] text-[#faf3e6] dark:bg-[#145b43] dark:text-[#faf3e6]' : 'border border-dashed border-[#635648]/60 text-[#635648] dark:border-[#c9bbaa]/60 dark:text-[#c9bbaa]'}`}
               >
                 {currentAssignee ? initialsFromName(currentAssignee) : '×'}
               </span>
-              <span className='max-w-28 truncate font-medium text-slate-700 dark:text-slate-300'>
+              <span
+                className={`truncate font-medium text-[#302821] dark:text-[#faf3e6] ${fullWidth ? 'min-w-0 flex-1 text-left' : 'max-w-28'}`}
+              >
                 {busy ? 'Saving…' : currentAssignee || 'Unassigned'}
               </span>
-              <FiChevronDown aria-hidden='true' className={`size-3 text-slate-500 ${open ? 'rotate-180' : ''}`} />
+              <FiChevronDown
+                aria-hidden='true'
+                className={`size-3 shrink-0 text-[#635648] dark:text-[#c9bbaa] ${open ? 'rotate-180' : ''}`}
+              />
             </PopoverButton>
             <PopoverPanel
               anchor={`${dropUp ? 'top' : 'bottom'} ${align === 'right' ? 'end' : 'start'}`}
               focus
               portal
-              className='z-[60] max-h-64 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-slate-700 dark:bg-slate-900'
+              className='z-[60] max-h-64 w-56 overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fffcf5] p-2 text-sm text-[#302821] shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
             >
               {assignmentError && (
                 <p
                   role='alert'
-                  className='mb-2 rounded bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                  className='mb-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/70 dark:text-rose-200'
                 >
                   {assignmentError}
+                </p>
+              )}
+              {assignmentInfo && !assignmentError && (
+                <p
+                  role='status'
+                  className='mb-2 rounded-lg border border-[#145b43]/30 bg-[#145b43]/10 p-2 text-xs text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/10 dark:text-[#88dbb6]'
+                >
+                  {assignmentInfo}
                 </p>
               )}
               <input
@@ -290,7 +337,7 @@ const AssigneeDropdown = ({
                 }}
                 aria-label='Search assignees'
                 placeholder='Find an assignee…'
-                className='mb-2 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-slate-700 dark:bg-slate-950'
+                className={`mb-2 w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2 py-2 text-sm text-[#302821] placeholder:text-[#635648]/75 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75 ${FOCUS_RING}`}
               />
               <button
                 type='button'
@@ -298,7 +345,7 @@ const AssigneeDropdown = ({
                 aria-pressed={!currentAssignee}
                 disabled={busy || locked}
                 onClick={() => assign(null, close)}
-                className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+                className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-[#f7f1e3] disabled:opacity-60 dark:hover:bg-[#2f302b] aria-pressed:bg-[#f7f1e3] dark:aria-pressed:bg-[#2f302b] ${FOCUS_RING}`}
               >
                 Unassigned
               </button>
@@ -310,11 +357,11 @@ const AssigneeDropdown = ({
                   aria-pressed={currentAssignee === name}
                   disabled={busy || locked}
                   onClick={() => assign(name, close)}
-                  className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+                  className={`flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-[#f7f1e3] disabled:opacity-60 dark:hover:bg-[#2f302b] aria-pressed:bg-[#f7f1e3] dark:aria-pressed:bg-[#2f302b] ${FOCUS_RING}`}
                 >
                   <span
                     aria-hidden='true'
-                    className='grid size-6 shrink-0 place-items-center rounded-full bg-slate-800 text-[10px] font-semibold text-white dark:bg-emerald-700'
+                    className='grid size-6 shrink-0 place-items-center rounded-full bg-[#302821] text-[11px] font-semibold text-[#faf3e6] dark:bg-[#145b43]'
                   >
                     {initialsFromName(name)}
                   </span>
@@ -322,18 +369,20 @@ const AssigneeDropdown = ({
                 </button>
               ))}
               {filteredOptions.length === 0 && (
-                <p className='px-2 py-1 text-xs text-slate-600 dark:text-slate-400'>No matching users</p>
+                <p className='px-2 py-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                  {search.trim() ? 'No matching users' : 'No project members yet — type a name to assign.'}
+                </p>
               )}
               {search.trim() &&
                 !options.some((name) => name.toLowerCase() === search.trim().toLowerCase()) &&
                 (customName ? (
-                  <div className='mt-2 border-t border-slate-200 pt-2 dark:border-slate-700'>
+                  <div className='mt-2 border-t border-[#dfd7c8] pt-2 dark:border-[#463f37]'>
                     <p className='break-words text-xs'>Assign outside the member list to “{customName}”?</p>
                     <button
                       type='button'
                       disabled={busy || locked}
                       onClick={() => assign(customName, close)}
-                      className='min-h-11 w-full text-sm font-semibold text-emerald-800 dark:text-emerald-300'
+                      className={`min-h-11 w-full rounded-lg text-sm font-semibold text-[#145b43] disabled:opacity-60 dark:text-[#88dbb6] ${FOCUS_RING}`}
                     >
                       Confirm custom assignee
                     </button>
@@ -341,7 +390,7 @@ const AssigneeDropdown = ({
                       type='button'
                       disabled={busy || locked}
                       onClick={() => setCustomName(null)}
-                      className='min-h-11 w-full text-sm'
+                      className={`min-h-11 w-full rounded-lg text-sm disabled:opacity-60 ${FOCUS_RING}`}
                     >
                       Cancel
                     </button>
@@ -351,65 +400,75 @@ const AssigneeDropdown = ({
                     type='button'
                     disabled={busy || locked}
                     onClick={() => setCustomName(search.trim())}
-                    className='mt-1 min-h-11 w-full rounded-lg px-2 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                    className={`mt-1 min-h-11 w-full rounded-lg px-2 text-left text-sm font-semibold text-[#145b43] hover:bg-[#145b43]/10 disabled:opacity-60 dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 ${FOCUS_RING}`}
                   >
                     Use a custom assignee…
                   </button>
                 ))}
             </PopoverPanel>
+            {!open && (assignmentError || assignmentInfo) && (
+              <div
+                role={assignmentError ? 'alert' : 'status'}
+                className={`mt-1.5 rounded-lg border p-2 text-xs ${
+                  assignmentError
+                    ? 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+                    : 'border-[#145b43]/30 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/10 dark:text-[#88dbb6]'
+                }`}
+              >
+                <p>{assignmentError || assignmentInfo}</p>
+                <div className='mt-1 flex flex-wrap gap-2'>
+                  {failedAssignment && (
+                    <button
+                      type='button'
+                      disabled={busy || locked}
+                      onClick={() => assign(failedAssignment.value, close)}
+                      className={`min-h-11 sm:min-h-7 rounded border border-current/25 px-2 font-semibold disabled:opacity-60 ${FOCUS_RING}`}
+                    >
+                      Retry
+                    </button>
+                  )}
+                  {onRefresh && (
+                    <button
+                      type='button'
+                      disabled={busy || locked}
+                      onClick={async () => {
+                        setBusy(true);
+                        onBusyChange?.(true);
+                        try {
+                          await onRefresh();
+                          setAssignmentError('');
+                          setAssignmentInfo('Issue refreshed. Retry the assignee change.');
+                        } catch {
+                          setAssignmentInfo('');
+                          setAssignmentError('Refresh failed. Try refreshing the issue again.');
+                        } finally {
+                          setBusy(false);
+                          onBusyChange?.(false);
+                        }
+                      }}
+                      className={`min-h-11 sm:min-h-7 rounded border border-current/25 px-2 font-semibold disabled:opacity-60 ${FOCUS_RING}`}
+                    >
+                      Refresh issue
+                    </button>
+                  )}
+                  <button
+                    type='button'
+                    disabled={busy || locked}
+                    onClick={() => {
+                      setAssignmentError('');
+                      setAssignmentInfo('');
+                      setFailedAssignment(null);
+                    }}
+                    className={`min-h-11 sm:min-h-7 rounded px-2 font-medium underline disabled:opacity-60 ${FOCUS_RING}`}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </Popover>
-      {assignmentError && (
-        <div role='alert' className='mt-1 text-xs text-rose-800 dark:text-rose-300'>
-          <p>{assignmentError}</p>
-          <div className='flex flex-wrap gap-2'>
-            {failedAssignment && (
-              <button
-                type='button'
-                disabled={busy || locked}
-                onClick={() => assign(failedAssignment.value, () => {})}
-                className='min-h-11 font-semibold underline'
-              >
-                Retry
-              </button>
-            )}
-            {onRefresh && (
-              <button
-                type='button'
-                disabled={busy || locked}
-                onClick={async () => {
-                  setBusy(true);
-                  onBusyChange?.(true);
-                  try {
-                    await onRefresh();
-                    setAssignmentError('Issue refreshed. Retry the assignee change.');
-                  } catch {
-                    setAssignmentError('Refresh failed. Try refreshing the issue again.');
-                  } finally {
-                    setBusy(false);
-                    onBusyChange?.(false);
-                  }
-                }}
-                className='min-h-11 font-semibold underline'
-              >
-                Refresh issue
-              </button>
-            )}
-            <button
-              type='button'
-              disabled={busy || locked}
-              onClick={() => {
-                setAssignmentError('');
-                setFailedAssignment(null);
-              }}
-              className='min-h-11 underline'
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
@@ -445,7 +504,11 @@ const toDisplayIssue = (issue) => ({
   checklistItems: [],
   attachments: 0,
   creator: { name: issue.reporter, initials: initialsFromName(issue.reporter) },
-  updatedAt: issue.updatedAt,
+  issueNumber: issue.issueNumber,
+  createdAt: issue.createdAt || null,
+  updatedAt: issue.updatedAt || null,
+  dueAt: issue.dueAt || null,
+  archivedAt: issue.archivedAt || null,
   due: issue.dueAt ? new Date(issue.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : undefined
 });
 
@@ -456,6 +519,7 @@ const useBoardChecklist = (issueKey, checklistCount = 0, linkedItems) => {
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
 
   const [failedItem, setFailedItem] = useState(null);
   const inFlight = useRef(false);
@@ -469,6 +533,7 @@ const useBoardChecklist = (issueKey, checklistCount = 0, linkedItems) => {
     setLoading(true);
     setFailedItem(null);
     setError('');
+    setNotice('');
     try {
       const response = await fetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}/checklists`, {
         headers: { Accept: 'application/json' }
@@ -493,6 +558,7 @@ const useBoardChecklist = (issueKey, checklistCount = 0, linkedItems) => {
     setBusy(true);
     setFailedItem(null);
     setError('');
+    setNotice('');
     const nextComplete = !item.isComplete;
     const nextItems = (items || []).map((entry) =>
       entry.id === item.id ? { ...entry, isComplete: nextComplete } : entry
@@ -507,20 +573,36 @@ const useBoardChecklist = (issueKey, checklistCount = 0, linkedItems) => {
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
       board?.updateChecklistProgress(issueKey, nextItems);
+      setNotice(`${item.body} marked ${nextComplete ? 'complete' : 'incomplete'}.`);
       if (item.linkedSubtask?.key) board?.refreshIssue(item.linkedSubtask.key).catch(() => {});
     } catch (toggleError) {
       setItems((current) =>
         (current || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !nextComplete } : entry))
       );
       setFailedItem(item);
-      setError(`${item.body}: ${toggleError.message || 'Checklist update failed.'}`);
+      const raw = String(toggleError?.message || '');
+      const reason = /network|fetch|offline/i.test(raw)
+        ? 'Check your connection and retry.'
+        : /forbidden|unauthorized|permission/i.test(raw)
+          ? 'You do not have permission to update this checklist.'
+          : 'Try again.';
+      setError(`Could not update “${item.body}”. ${reason}`);
     } finally {
       inFlight.current = false;
       setBusy(false);
     }
   };
 
-  return { items, loading, busy, error, load, toggle, retry: () => (failedItem ? toggle(failedItem) : load()) };
+  return {
+    items,
+    loading,
+    busy,
+    error,
+    notice,
+    load,
+    toggle,
+    retry: () => (failedItem ? toggle(failedItem) : load())
+  };
 };
 
 const LabelPill = ({ label }) => (
@@ -542,12 +624,55 @@ const CreatorAvatar = ({ creator }) => (
   </span>
 );
 
+// Distinct, WCAG AA-accessible colors per issue hierarchy/type in both light and
+// dark themes (warm terracotta/amber, forest green, espresso/sand, crimson, plum;
+// no blue per docs/BRAND.md).
 const typePresentation = {
-  Bug: { Icon: FaBug, className: 'text-rose-600 dark:text-rose-300' },
-  Story: { Icon: FiBookmark, className: 'text-emerald-700 dark:text-emerald-300' },
-  Task: { Icon: FiCheckSquare, className: 'text-stone-700 dark:text-stone-300' },
-  Epic: { Icon: FiZap, className: 'text-amber-700 dark:text-amber-300' },
-  Subtask: { Icon: FiLayers, className: 'text-emerald-600 dark:text-emerald-400' }
+  Bug: { Icon: FaBug, className: 'text-[#be123c] dark:text-[#fda4af]' },
+  Story: { Icon: FiBookmark, className: 'text-[#145b43] dark:text-[#88dbb6]' },
+  Task: { Icon: FiCheckSquare, className: 'text-[#4e4235] dark:text-[#ded3c3]' },
+  Epic: { Icon: FiZap, className: 'text-[#8d422b] dark:text-[#f5c5a3]' },
+  Subtask: { Icon: FiLayers, className: 'text-[#6b3e52] dark:text-[#e2b7ca]' }
+};
+
+const normalizeTypeKey = (type, isChild = false) => {
+  const raw = String(type || '').toLowerCase();
+  if (raw === 'epic') return 'Epic';
+  if (raw === 'bug') return 'Bug';
+  if (raw === 'story') return 'Story';
+  if (raw === 'subtask' || isChild) return 'Subtask';
+  return 'Task';
+};
+
+const issueKeyColorClass = (type, isChild = false) => {
+  const key = normalizeTypeKey(type, isChild);
+  if (key === 'Epic') return 'text-[#8d422b] dark:text-[#f5c5a3]';
+  if (key === 'Bug') return 'text-[#9f1239] dark:text-[#fda4af]';
+  if (key === 'Story') return 'text-[#145b43] dark:text-[#88dbb6]';
+  if (key === 'Subtask') return 'text-[#6b3e52] dark:text-[#e2b7ca]';
+  return 'text-[#4e4235] dark:text-[#ded3c3]';
+};
+
+const issueTitleColorClass = (type, isChild = false) => {
+  const key = normalizeTypeKey(type, isChild);
+  if (key === 'Epic') return 'text-[#7a3722] dark:text-[#f9d6bc]';
+  if (key === 'Bug') return 'text-[#7f1d2f] dark:text-[#fecdd3]';
+  if (key === 'Story') return 'text-[#114b37] dark:text-[#bff0da]';
+  if (key === 'Subtask') return 'text-[#4a2d3a] dark:text-[#edd0dd]';
+  return 'text-[#211b15] dark:text-[#faf3e6]';
+};
+
+const issueRowSurfaceClass = (type, isChild = false) => {
+  const key = normalizeTypeKey(type, isChild);
+  if (key === 'Subtask')
+    return 'border-[#d7c6ce] bg-[#f6f1f3] hover:border-[#8c5a70]/70 dark:border-[#4e3f46] dark:bg-[#272225] dark:hover:border-[#e2b7ca]/60';
+  if (key === 'Epic')
+    return 'border-[#d38b30]/45 bg-[#fdf7eb] hover:border-[#8d422b]/50 dark:border-[#d38b30]/35 dark:bg-[#28241d] dark:hover:border-[#f5c5a3]/50';
+  if (key === 'Bug')
+    return 'border-[#e6ccd2] bg-[#fdf6f7] hover:border-[#9f1239]/45 dark:border-[#52373d] dark:bg-[#261f21] dark:hover:border-[#fda4af]/50';
+  if (key === 'Story')
+    return 'border-[#c4d8cf] bg-[#f4f9f6] hover:border-[#145b43]/50 dark:border-[#32463e] dark:bg-[#1e2623] dark:hover:border-[#88dbb6]/50';
+  return 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40';
 };
 
 const TypeIcon = ({ type }) => {
@@ -640,6 +765,31 @@ const IssueLink = ({ issue, returnTo, children, className = '', rowKey, title, k
 const issueTypes = ['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research', 'subtask'];
 const priorities = ['highest', 'high', 'medium', 'low', 'lowest'];
 
+const mixHex = (hexA, hexB, weightA) => {
+  if (!/^#[0-9a-f]{6}$/i.test(hexA || '') || !/^#[0-9a-f]{6}$/i.test(hexB || '')) return null;
+  const parse = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const a = parse(hexA);
+  const b = parse(hexB);
+  return (
+    '#' +
+    [0, 1, 2]
+      .map((i) =>
+        Math.round(a[i] * weightA + b[i] * (1 - weightA))
+          .toString(16)
+          .padStart(2, '0')
+      )
+      .join('')
+  );
+};
+
+// Returns light/dark CSS custom properties so category text keeps WCAG AA+ contrast on both themes without capsules.
+const readableCategoryTextStyle = (category) => {
+  const fg = category?.textColor;
+  if (!fg) return undefined;
+  const darkFg = mixHex(fg, '#faf3e6', 0.35) || '#faf3e6';
+  return { '--cat-light': fg, '--cat-dark': darkFg };
+};
+
 const BacklogPicker = ({
   label,
   value,
@@ -647,11 +797,16 @@ const BacklogPicker = ({
   onChange,
   disabled = false,
   capsule = false,
+  variant = 'bordered',
+  textClassName = '',
+  displayLabel,
   dropUp = false,
+  prefix,
   className = '',
   selectedStyle
 }) => {
   const selected = options.find((option) => String(option.value) === String(value));
+  const resolvedLabel = selected?.label || displayLabel || label;
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [failedOption, setFailedOption] = useState(null);
@@ -670,6 +825,7 @@ const BacklogPicker = ({
       setBusy(false);
     }
   };
+  const isText = variant === 'text';
   return (
     <Popover className={`relative min-w-0 ${className}`} onClick={(event) => event.stopPropagation()}>
       {({ open, close }) => (
@@ -678,22 +834,34 @@ const BacklogPicker = ({
             type='button'
             disabled={disabled || busy}
             aria-busy={busy}
-            aria-label={`${label}: ${selected?.label || label}`}
-            className='flex min-h-11 max-w-full items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] disabled:opacity-60'
+            aria-label={`${label}: ${resolvedLabel}`}
+            className={`flex max-w-full items-center rounded-lg outline-none focus:outline-none focus-visible:outline-none disabled:opacity-60 ${
+              isText ? 'min-h-9 sm:min-h-6' : 'min-h-11'
+            }`}
           >
             <span
               style={selectedStyle}
-              className={`inline-flex h-7 max-w-full items-center gap-1 border px-2 text-xs font-semibold ${selectedStyle ? '' : 'text-[#302821] dark:text-[#faf3e6] bg-[#fcf8ef] dark:bg-[#191a18]'} ${capsule ? 'rounded-full' : 'rounded-lg'} border-[#dfd7c8] dark:border-[#463f37]`}
+              className={
+                isText
+                  ? `inline-flex h-6 max-w-full items-center gap-1 rounded-md px-1 text-xs font-semibold leading-none transition hover:bg-[#302821]/6 dark:hover:bg-[#faf3e6]/10 ${
+                      open ? 'bg-[#302821]/6 dark:bg-[#faf3e6]/10' : ''
+                    } ${textClassName || 'text-[#302821] dark:text-[#faf3e6]'}`
+                  : `inline-flex h-7 max-w-full items-center gap-1 border px-2 text-xs font-semibold transition ${
+                      selectedStyle ? '' : 'text-[#302821] dark:text-[#faf3e6] bg-[#fcf8ef] dark:bg-[#191a18]'
+                    } ${capsule ? 'rounded-full' : 'rounded-lg'} ${
+                      open ? 'border-[#bfb3a0] dark:border-[#635648]' : 'border-[#dfd7c8] dark:border-[#463f37]'
+                    }`
+              }
             >
-              <span className='truncate'>{selected?.label || label}</span>
-              <FiChevronDown aria-hidden='true' className={`size-3 shrink-0 ${open ? 'rotate-180' : ''}`} />
+              {prefix && <span className='shrink-0 font-medium opacity-70'>{prefix}</span>}
+              <span className='truncate'>{resolvedLabel}</span>
+              <FiChevronDown aria-hidden='true' className={`size-3 shrink-0 opacity-75 ${open ? 'rotate-180' : ''}`} />
             </span>
           </PopoverButton>
           <PopoverPanel
             anchor={`${dropUp ? 'top' : 'bottom'} start`}
             portal
-            focus
-            className='z-[80] max-h-[min(18rem,60vh)] w-52 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs text-[#302821] shadow-lg [--anchor-gap:4px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+            className='z-[80] max-h-[min(18rem,60vh)] w-52 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs text-[#302821] shadow-lg outline-none [--anchor-gap:4px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
           >
             {saveError && (
               <div
@@ -718,7 +886,7 @@ const BacklogPicker = ({
                 aria-current={String(option.value) === String(value) ? 'true' : undefined}
                 disabled={busy}
                 onClick={() => choose(option, close)}
-                className='flex min-h-11 w-full items-center rounded-lg px-2.5 text-left text-xs hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] aria-current:bg-[#e1eee7] dark:hover:bg-[#2f302b] dark:aria-current:bg-[#145b43]/40'
+                className='flex min-h-11 w-full items-center rounded-lg px-2.5 text-left text-xs outline-none hover:bg-[#f7f1e3] focus:outline-none focus-visible:bg-[#f7f1e3] aria-current:bg-[#e1eee7] dark:hover:bg-[#2f302b] dark:focus-visible:bg-[#2f302b] dark:aria-current:bg-[#145b43]/40'
               >
                 <span className='break-words'>{option.label}</span>
               </button>
@@ -730,6 +898,15 @@ const BacklogPicker = ({
   );
 };
 
+const BACKLOG_QUICK_FILTERS = [
+  { label: 'Hide archived', clause: '!archived' },
+  { label: 'Hide done', clause: '!done' },
+  { label: 'Backlog only', clause: '!sprint && !archived' },
+  { label: 'In sprint', clause: 'sprint' },
+  { label: 'Done', clause: 'done' },
+  { label: 'Archived', clause: 'archived' }
+];
+
 const Filters = ({
   search = '',
   onSearchChange,
@@ -740,78 +917,264 @@ const Filters = ({
   assignee = '',
   onAssigneeChange,
   availableAssignees = [],
-  types = issueTypes
+  types = issueTypes,
+  showPriorityFilter = true,
+  showAssigneeFilter = true,
+  expressionHelp = false,
+  filterError = '',
+  filterMode = 'empty',
+  sortBy = 'rank',
+  onSortChange,
+  sortOptions = null
 }) => {
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const count = [type, priority, assignee].filter(Boolean).length;
+  const activeQuickFilters = expressionHelp
+    ? BACKLOG_QUICK_FILTERS.filter((chip) => isClauseActive(search, chip.clause))
+    : [];
+  const count = [
+    type,
+    showPriorityFilter ? priority : '',
+    showAssigneeFilter ? assignee : '',
+    activeQuickFilters.length > 0 ? 'quick' : '',
+    sortOptions && sortBy !== 'rank' ? sortBy : ''
+  ].filter(Boolean).length;
   return (
-    <div className='mb-3 flex flex-wrap gap-2 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-3 dark:border-[#463f37] dark:bg-[#21221f]'>
-      <label className='relative min-w-0 basis-0 flex-1 sm:basis-60'>
-        <FiSearch className='absolute left-3 top-3.5 text-[#635648] dark:text-[#c9bbaa]' />
-        <span className='sr-only'>Search issues</span>
-        <input
-          type='search'
-          value={search}
-          onChange={(event) => onSearchChange?.(event.target.value)}
-          className='min-h-[44px] w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-9 pr-3 text-base outline-none focus:border-[#145b43] focus:ring-2 focus:ring-[#d38b30] sm:min-h-[38px] sm:text-sm dark:border-[#463f37] dark:bg-[#191a18]'
-          aria-label='Search issues by key, title, or description'
-          placeholder='Search issues…'
-        />
-      </label>
-      <button
-        type='button'
-        aria-expanded={filtersOpen}
-        aria-controls='issue-filter-options'
-        onClick={() => setFiltersOpen((open) => !open)}
-        className='flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-sm font-semibold sm:hidden dark:border-[#463f37] dark:bg-[#191a18]'
-      >
-        Filters{count > 0 ? ` (${count})` : ''}
-        <FiChevronDown className={filtersOpen ? 'rotate-180' : ''} />
-      </button>
-      <div
-        id='issue-filter-options'
-        className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap gap-2 sm:contents`}
-      >
-        <BacklogPicker
-          label='Filter by type'
-          value={type}
-          onChange={onTypeChange}
-          options={[{ value: '', label: 'All types' }, ...types.map((value) => ({ value, label: capitalize(value) }))]}
-        />
-        <BacklogPicker
-          label='Filter by priority'
-          value={priority}
-          onChange={onPriorityChange}
-          options={[
-            { value: '', label: 'All priorities' },
-            ...priorities.map((value) => ({ value, label: capitalize(value) }))
-          ]}
-        />
-        <BacklogPicker
-          label='Filter by assignee'
-          value={assignee}
-          onChange={onAssigneeChange}
-          options={[
-            { value: '', label: 'All assignees' },
-            { value: '__unassigned__', label: 'Unassigned' },
-            ...availableAssignees.map((value) => ({ value, label: value }))
-          ]}
-        />
-        {(search || type || priority || assignee) && (
-          <button
-            type='button'
-            className='min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold text-[#145b43] hover:bg-[#145b43]/10 sm:min-h-[38px] dark:text-[#88dbb6]'
-            onClick={() => {
-              onSearchChange('');
-              onTypeChange('');
-              onPriorityChange('');
-              onAssigneeChange('');
-            }}
-          >
-            Clear filters
-          </button>
-        )}
+    <div className='mb-3 space-y-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3]/70 p-2.5 dark:border-[#463f37] dark:bg-[#21221f]'>
+      <div className='flex flex-wrap gap-2'>
+        <div className='flex min-w-0 basis-0 flex-1 items-center gap-1.5 sm:basis-60'>
+          <label className='relative min-w-0 flex-1'>
+            <FiSearch className='absolute left-3 top-3.5 text-[#635648] dark:text-[#c9bbaa]' aria-hidden='true' />
+            <span className='sr-only'>Search or filter issues</span>
+            <input
+              type='search'
+              value={search}
+              aria-invalid={filterError ? 'true' : undefined}
+              onChange={(event) => onSearchChange?.(event.target.value)}
+              className={`min-h-[44px] w-full rounded-lg border bg-[#fcf8ef] py-2 pl-9 pr-3 text-base outline-none focus:ring-2 focus:ring-[#d38b30] sm:min-h-[38px] sm:text-sm dark:bg-[#191a18] ${
+                filterError
+                  ? 'border-rose-500 focus:border-rose-500 dark:border-rose-400'
+                  : 'border-[#dfd7c8] focus:border-[#145b43] dark:border-[#463f37]'
+              }`}
+              aria-label='Search issues or enter a filter expression'
+              placeholder={expressionHelp ? 'Search or filter (e.g. !archived && !done)…' : 'Search issues…'}
+            />
+          </label>
+          {expressionHelp && (
+            <Popover className='relative shrink-0'>
+              {({ close }) => (
+                <>
+                  <PopoverButton
+                    type='button'
+                    aria-label='Filter syntax help'
+                    title='Filter syntax help'
+                    className='grid size-[38px] place-items-center rounded-lg bg-transparent text-[#635648] outline-none transition hover:bg-[#302821]/6 hover:text-[#145b43] focus:outline-none focus-visible:outline-none dark:text-[#c9bbaa] dark:hover:bg-[#faf3e6]/10 dark:hover:text-[#88dbb6]'
+                  >
+                    <FiInfo className='size-4' aria-hidden='true' />
+                  </PopoverButton>
+                  <PopoverPanel
+                    anchor='bottom end'
+                    portal
+                    className='z-[85] w-[22rem] max-w-[calc(100vw-2rem)] rounded-2xl border border-[#dfd7c8] bg-[#fffcf5] p-3.5 text-xs text-[#302821] shadow-xl [--anchor-gap:6px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    <div className='mb-2 flex items-center justify-between gap-2 border-b border-[#dfd7c8] pb-2 dark:border-[#463f37]'>
+                      <strong className='text-xs font-bold'>Filter language</strong>
+                      <span className='rounded-full bg-[#f7f1e3] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#635648] dark:bg-[#191a18] dark:text-[#c9bbaa]'>
+                        Wireshark-style
+                      </span>
+                    </div>
+                    <p className='mb-2 leading-relaxed text-[#635648] dark:text-[#c9bbaa]'>
+                      Type plain text to search key/title/description, or combine fields with{' '}
+                      <code className='rounded bg-[#f7f1e3] px-1 font-mono text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+                        == != ~ contains &amp;&amp; || ! ( ) &gt;= &lt;=
+                      </code>
+                      . Bare flags:{' '}
+                      <code className='rounded bg-[#f7f1e3] px-1 font-mono text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+                        archived sprint done backlog unassigned bug story task epic
+                      </code>
+                      .
+                    </p>
+                    <div className='mb-2.5 max-h-40 overflow-y-auto rounded-lg border border-[#dfd7c8]/80 bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18]'>
+                      <dl className='space-y-1'>
+                        {FILTER_FIELDS.map((field) => (
+                          <div key={field.name} className='flex gap-2 leading-snug'>
+                            <dt className='w-20 shrink-0 font-mono font-bold text-[#145b43] dark:text-[#88dbb6]'>
+                              {field.name}
+                            </dt>
+                            <dd className='min-w-0 text-[#635648] dark:text-[#c9bbaa]'>{field.values}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                    <div>
+                      <p className='mb-1.5 font-semibold text-[#302821] dark:text-[#faf3e6]'>Try an example</p>
+                      <div className='flex flex-wrap gap-1.5'>
+                        {FILTER_EXAMPLES.map((example) => (
+                          <button
+                            key={example.expr}
+                            type='button'
+                            onClick={() => {
+                              onSearchChange?.(example.expr);
+                              close();
+                            }}
+                            title={example.expr}
+                            className={`rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-2.5 py-1 text-[11px] font-semibold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
+                          >
+                            {example.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </PopoverPanel>
+                </>
+              )}
+            </Popover>
+          )}
+        </div>
+        <button
+          type='button'
+          aria-expanded={filtersOpen}
+          aria-controls='issue-filter-options'
+          onClick={() => setFiltersOpen((open) => !open)}
+          className='flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-sm font-semibold sm:hidden dark:border-[#463f37] dark:bg-[#191a18]'
+        >
+          Filters{count > 0 ? ` (${count})` : ''}
+          <FiChevronDown className={filtersOpen ? 'rotate-180' : ''} />
+        </button>
+        <div
+          id='issue-filter-options'
+          className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap gap-2 sm:contents`}
+        >
+          <BacklogPicker
+            label='Filter by type'
+            value={type}
+            onChange={onTypeChange}
+            options={[
+              { value: '', label: 'All types' },
+              ...types.map((value) => ({ value, label: capitalize(value) }))
+            ]}
+          />
+          {showPriorityFilter && (
+            <BacklogPicker
+              label='Filter by priority'
+              value={priority}
+              onChange={onPriorityChange}
+              options={[
+                { value: '', label: 'All priorities' },
+                ...priorities.map((value) => ({ value, label: capitalize(value) }))
+              ]}
+            />
+          )}
+          {showAssigneeFilter && (
+            <BacklogPicker
+              label='Filter by assignee'
+              value={assignee}
+              onChange={onAssigneeChange}
+              options={[
+                { value: '', label: 'All assignees' },
+                { value: '__unassigned__', label: 'Unassigned' },
+                ...availableAssignees.map((value) => ({ value, label: value }))
+              ]}
+            />
+          )}
+          {expressionHelp && (
+            <Popover className='relative min-w-0'>
+              {({ open }) => (
+                <>
+                  <PopoverButton
+                    type='button'
+                    aria-label={
+                      activeQuickFilters.length > 0
+                        ? `Quick filters (${activeQuickFilters.length} active)`
+                        : 'Quick filters'
+                    }
+                    className='flex min-h-11 max-w-full items-center rounded-lg outline-none focus:outline-none focus-visible:outline-none'
+                  >
+                    <span
+                      className={`inline-flex h-7 max-w-full items-center gap-1 rounded-lg border px-2 text-xs font-semibold transition ${
+                        activeQuickFilters.length > 0
+                          ? 'border-[#145b43] bg-[#145b43]/12 text-[#145b43] dark:border-[#88dbb6] dark:bg-[#88dbb6]/15 dark:text-[#88dbb6]'
+                          : open
+                            ? 'border-[#bfb3a0] bg-[#fcf8ef] text-[#302821] dark:border-[#635648] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                            : 'border-[#dfd7c8] bg-[#fcf8ef] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                      }`}
+                    >
+                      <span className='truncate'>
+                        Quick filters{activeQuickFilters.length > 0 ? ` (${activeQuickFilters.length})` : ''}
+                      </span>
+                      <FiChevronDown
+                        aria-hidden='true'
+                        className={`size-3 shrink-0 opacity-75 ${open ? 'rotate-180' : ''}`}
+                      />
+                    </span>
+                  </PopoverButton>
+                  <PopoverPanel
+                    anchor='bottom start'
+                    portal
+                    className='z-[85] w-52 max-w-[calc(100vw-1.5rem)] rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs text-[#302821] shadow-lg outline-none [--anchor-gap:4px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    {BACKLOG_QUICK_FILTERS.map((chip) => {
+                      const active = isClauseActive(search, chip.clause);
+                      return (
+                        <button
+                          key={chip.clause}
+                          type='button'
+                          aria-pressed={active}
+                          title={chip.clause}
+                          onClick={() => onSearchChange?.(toggleFilterClause(search, chip.clause))}
+                          className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-xs font-semibold outline-none transition hover:bg-[#f7f1e3] focus:outline-none focus-visible:bg-[#f7f1e3] dark:hover:bg-[#2f302b] dark:focus-visible:bg-[#2f302b] ${
+                            active ? 'text-[#145b43] dark:text-[#88dbb6]' : 'text-[#302821] dark:text-[#faf3e6]'
+                          }`}
+                        >
+                          <span>{chip.label}</span>
+                          {active && <FiCheck className='size-3.5 shrink-0' aria-hidden='true' />}
+                        </button>
+                      );
+                    })}
+                  </PopoverPanel>
+                </>
+              )}
+            </Popover>
+          )}
+          {sortOptions && onSortChange && (
+            <BacklogPicker
+              label='Sort issues'
+              prefix='Sort'
+              value={sortBy}
+              onChange={onSortChange}
+              options={sortOptions}
+            />
+          )}
+          {(search ||
+            type ||
+            (showPriorityFilter && priority) ||
+            (showAssigneeFilter && assignee) ||
+            (onSortChange && sortBy !== 'rank')) && (
+            <button
+              type='button'
+              className={`min-h-[44px] rounded-lg px-3 py-2 text-sm font-semibold text-[#145b43] hover:bg-[#145b43]/10 sm:min-h-[38px] dark:text-[#88dbb6] ${FOCUS_RING}`}
+              onClick={() => {
+                onSearchChange('');
+                onTypeChange('');
+                onPriorityChange('');
+                onAssigneeChange('');
+                onSortChange?.('rank');
+              }}
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
+      {expressionHelp && filterMode === 'expression' && !filterError && (
+        <p className='font-mono text-[11px] font-semibold text-[#145b43] dark:text-[#88dbb6]'>
+          Expression filter active
+        </p>
+      )}
+      {filterError && (
+        <p role='alert' className='text-xs font-semibold text-rose-700 dark:text-rose-300'>
+          Filter syntax error: {filterError}
+        </p>
+      )}
     </div>
   );
 };
@@ -1545,14 +1908,18 @@ const NewSprintForm = ({ onCreate, onClose }) => {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (submitting || !name.trim()) return;
+    if (submitting) return;
+    if (!name.trim()) {
+      setError('Enter a sprint name.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await onCreate({ name, goal });
+      await onCreate({ name: name.trim(), goal: goal.trim() });
       onClose();
     } catch (submitError) {
-      setError(submitError.message);
+      setError(submitError.message || 'Could not create sprint. Please try again.');
       setSubmitting(false);
     }
   };
@@ -1560,38 +1927,49 @@ const NewSprintForm = ({ onCreate, onClose }) => {
   return (
     <form
       onSubmit={submit}
-      className='mb-4 flex flex-wrap items-end gap-2 rounded-2xl border border-dashed border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-900'
+      className='mb-4 flex flex-wrap items-end gap-2 rounded-2xl border border-dashed border-[#dfd7c8] bg-[#fffcf5] p-3 dark:border-[#463f37] dark:bg-[#21221f]'
     >
-      <label className='grid gap-1 text-xs font-bold'>
+      <label className='grid w-full gap-1 text-xs font-bold sm:w-auto'>
         Sprint name
         <input
           autoFocus
+          required
           value={name}
-          onChange={(event) => setName(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-transparent p-1.5 text-sm font-normal dark:border-slate-700'
+          onChange={(event) => {
+            setName(event.target.value);
+            setError(null);
+          }}
+          className='min-h-11 rounded-lg border border-[#dfd7c8] bg-transparent px-3 text-sm font-normal dark:border-[#463f37]'
           placeholder='Sprint 1'
         />
       </label>
-      <label className='grid gap-1 text-xs font-bold'>
+      <p className='w-full text-xs text-[#635648] dark:text-[#c9bbaa]'>
+        Give this sprint a short name; add a goal if useful.
+      </p>
+      <label className='grid w-full gap-1 text-xs font-bold sm:w-auto'>
         Goal (optional)
         <input
           value={goal}
           onChange={(event) => setGoal(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-transparent p-1.5 text-sm font-normal dark:border-slate-700'
+          className='min-h-11 rounded-lg border border-[#dfd7c8] bg-transparent px-3 text-sm font-normal dark:border-[#463f37]'
           placeholder='What are we trying to ship?'
         />
       </label>
-      <button type='submit' disabled={submitting} className='button text-xs disabled:opacity-60'>
+      <button type='submit' disabled={submitting} className='button min-h-11 text-xs disabled:opacity-60'>
         {submitting ? 'Creating…' : 'Create sprint'}
       </button>
       <button
         type='button'
         onClick={onClose}
-        className='rounded-lg px-3 py-2 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+        className='min-h-11 rounded-lg px-3 py-2 text-xs font-bold hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
       >
         Cancel
       </button>
-      {error && <p className='w-full text-xs font-semibold text-rose-600 dark:text-rose-300'>{error}</p>}
+      {error && (
+        <p role='alert' className='w-full text-xs font-semibold text-rose-700 dark:text-rose-300'>
+          {error}
+        </p>
+      )}
     </form>
   );
 };
@@ -1611,10 +1989,20 @@ const StartSprintForm = ({ onStart, onClose }) => {
   const submit = async (event, force = false) => {
     event?.preventDefault();
     if (submitting) return;
+    const startTime = Date.parse(`${startsAt}T00:00:00.000Z`);
+    const endTime = Date.parse(`${endsAt}T00:00:00.000Z`);
+    if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) {
+      setError('Choose a start and end date.');
+      return;
+    }
+    if (endTime < startTime) {
+      setError('End date must be on or after the start date.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      await onStart({ startsAt: new Date(startsAt).toISOString(), endsAt: new Date(endsAt).toISOString(), force });
+      await onStart({ startsAt: new Date(startTime).toISOString(), endsAt: new Date(endTime).toISOString(), force });
       onClose();
     } catch (submitError) {
       if (submitError.code === 'EMPTY_SPRINT') {
@@ -1622,7 +2010,7 @@ const StartSprintForm = ({ onStart, onClose }) => {
         setSubmitting(false);
         return;
       }
-      setError(submitError.message);
+      setError(submitError.message || 'Could not start sprint. Please try again.');
       setSubmitting(false);
     }
   };
@@ -1630,48 +2018,66 @@ const StartSprintForm = ({ onStart, onClose }) => {
   return (
     <form
       onSubmit={submit}
-      className='mt-3 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-3 dark:border-slate-800'
+      className='mt-3 flex flex-wrap items-end gap-2 border-t border-[#dfd7c8] pt-3 dark:border-[#463f37]'
     >
-      <label className='grid gap-1 text-xs font-bold'>
+      <label className='grid w-full gap-1 text-xs font-bold sm:w-auto'>
         Starts
         <input
           type='date'
+          required
           value={startsAt}
-          onChange={(event) => setStartsAt(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-transparent p-1.5 text-sm font-normal dark:border-slate-700'
+          onChange={(event) => {
+            setStartsAt(event.target.value);
+            setEmptyConfirm(false);
+            setError(null);
+          }}
+          className='min-h-11 rounded-lg border border-[#dfd7c8] bg-transparent px-3 text-sm font-normal dark:border-[#463f37]'
         />
       </label>
-      <label className='grid gap-1 text-xs font-bold'>
+      <label className='grid w-full gap-1 text-xs font-bold sm:w-auto'>
         Ends
         <input
           type='date'
+          required
+          min={startsAt || undefined}
           value={endsAt}
-          onChange={(event) => setEndsAt(event.target.value)}
-          className='rounded-lg border border-slate-300 bg-transparent p-1.5 text-sm font-normal dark:border-slate-700'
+          onChange={(event) => {
+            setEndsAt(event.target.value);
+            setEmptyConfirm(false);
+            setError(null);
+          }}
+          className='min-h-11 rounded-lg border border-[#dfd7c8] bg-transparent px-3 text-sm font-normal dark:border-[#463f37]'
         />
       </label>
+      <p className='w-full text-xs text-[#635648] dark:text-[#c9bbaa]'>
+        Choose the sprint window. End date cannot precede start date.
+      </p>
       {emptyConfirm ? (
         <button
           type='button'
           onClick={(event) => submit(event, true)}
           disabled={submitting}
-          className='rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60'
+          className='min-h-11 rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60'
         >
           No issues planned -- start anyway?
         </button>
       ) : (
-        <button type='submit' disabled={submitting} className='button text-xs disabled:opacity-60'>
+        <button type='submit' disabled={submitting} className='button min-h-11 text-xs disabled:opacity-60'>
           {submitting ? 'Starting…' : 'Start sprint'}
         </button>
       )}
       <button
         type='button'
         onClick={onClose}
-        className='rounded-lg px-3 py-2 text-xs font-bold hover:bg-slate-100 dark:hover:bg-slate-800'
+        className='min-h-11 rounded-lg px-3 py-2 text-xs font-bold hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
       >
         Cancel
       </button>
-      {error && <p className='w-full text-xs font-semibold text-rose-600 dark:text-rose-300'>{error}</p>}
+      {error && (
+        <p role='alert' className='w-full text-xs font-semibold text-rose-700 dark:text-rose-300'>
+          {error}
+        </p>
+      )}
     </form>
   );
 };
@@ -2143,13 +2549,13 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
             {confirmingComplete ? 'Cancel' : 'Complete sprint'}
           </button>
         )}
-        {isPlanned && onStart && (
+        {isPlanned && onStart && !starting && (
           <button
             type='button'
-            onClick={() => setStarting((prev) => !prev)}
+            onClick={() => setStarting(true)}
             className='min-h-[44px] sm:min-h-0 rounded-lg bg-[#145b43] px-3 py-1 text-xs sm:text-[10px] font-bold text-white shadow-xs hover:bg-[#104a36] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:bg-[#88dbb6] dark:text-[#191a18] transition'
           >
-            {starting ? 'Cancel' : 'Start Sprint'}
+            Start Sprint
           </button>
         )}
       </div>
@@ -2203,17 +2609,17 @@ const BacklogSprintSidebar = ({
   return (
     <aside className='w-full lg:w-80 shrink-0 space-y-3.5'>
       {/* Sidebar Header */}
-      <div className='flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-800'>
+      <div className='flex items-center justify-between pb-1.5 border-b border-[#dfd7c8] dark:border-[#463f37]'>
         <div className='flex items-center gap-2'>
-          <span className='size-2 rounded-full bg-emerald-500' />
-          <h3 className='text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider'>
+          <span className='size-2 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' aria-hidden='true' />
+          <h2 className='text-xs font-bold uppercase tracking-wider text-[#302821] dark:text-[#faf3e6]'>
             Sprints Overview
-          </h3>
+          </h2>
         </div>
         <button
           type='button'
           onClick={onCreateSprint}
-          className='min-h-11 text-xs font-bold text-[#145b43] hover:underline dark:text-[#88dbb6]'
+          className={`min-h-11 sm:min-h-8 rounded-md px-1.5 text-xs font-bold text-[#145b43] hover:underline dark:text-[#88dbb6] ${FOCUS_RING}`}
         >
           + New Sprint
         </button>
@@ -2242,12 +2648,12 @@ const BacklogSprintSidebar = ({
         ))}
 
         {activeSprints.length === 0 && plannedSprints.length === 0 && (
-          <div className='rounded-2xl border border-dashed border-slate-300 p-4 text-center dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50'>
-            <p className='text-xs text-slate-500 dark:text-slate-400 mb-2 font-medium'>No active or planned sprints.</p>
+          <div className='rounded-2xl border border-dashed border-[#bfb3a0] bg-[#fcf8ef] p-4 text-center dark:border-[#463f37] dark:bg-[#21221f]'>
+            <p className='mb-2 text-xs font-medium text-[#635648] dark:text-[#c9bbaa]'>No active or planned sprints.</p>
             <button
               type='button'
               onClick={onCreateSprint}
-              className='button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white py-1 px-3'
+              className={`button bg-[#145b43] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#104a36] ${FOCUS_RING}`}
             >
               + Create Sprint
             </button>
@@ -2257,34 +2663,38 @@ const BacklogSprintSidebar = ({
 
       {/* Past Sprints Section */}
       {closedSprints.length > 0 && (
-        <div className='pt-2 border-t border-slate-200/80 dark:border-slate-800/80'>
+        <div className='border-t border-[#dfd7c8] pt-2 dark:border-[#463f37]'>
           <button
             type='button'
             onClick={() => setShowPast((prev) => !prev)}
-            className='flex w-full items-center justify-between text-[11px] font-bold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 py-1'
+            aria-expanded={showPast}
+            className={`flex min-h-11 sm:min-h-8 w-full items-center justify-between rounded-md px-1 text-xs font-bold text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6] ${FOCUS_RING}`}
           >
             <span>Past Sprints ({closedSprints.length})</span>
-            <span className='text-[10px]'>{showPast ? '▲' : '▼'}</span>
+            {showPast ? (
+              <FiChevronUp className='size-3.5' aria-hidden='true' />
+            ) : (
+              <FiChevronDown className='size-3.5' aria-hidden='true' />
+            )}
           </button>
           {showPast && (
             <div className='space-y-2 pt-1'>
               {closedSprints.map((sprint) => (
-                <div
+                <button
+                  type='button'
                   key={sprint.id}
                   onClick={() => onOpenBoard(sprint.id)}
-                  className='rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-slate-700 cursor-pointer transition'
+                  className={`w-full rounded-xl border border-[#dfd7c8] bg-[#fffcf5] p-2.5 text-left text-xs transition hover:border-[#bfb3a0] dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#635648] ${FOCUS_RING}`}
                 >
-                  <div className='flex items-center justify-between'>
-                    <span className='font-bold text-slate-700 dark:text-slate-300'>{sprint.name}</span>
-                    <span className='text-[10px] text-amber-600 dark:text-amber-400 font-semibold'>Archived</span>
+                  <div className='flex items-center justify-between gap-2'>
+                    <span className='font-bold text-[#302821] dark:text-[#faf3e6]'>{sprint.name}</span>
+                    <span className='text-[11px] font-semibold text-[#8d422b] dark:text-[#f2b799]'>Archived</span>
                   </div>
-                  <div className='flex items-center justify-between text-[10px] text-slate-400 pt-1'>
+                  <div className='flex items-center justify-between gap-2 pt-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
                     <span>{formatSprintDates(sprint.startsAt, sprint.endsAt)}</span>
-                    <span className='text-emerald-600 hover:underline dark:text-emerald-400 font-semibold'>
-                      View on Board →
-                    </span>
+                    <span className='font-semibold text-[#145b43] dark:text-[#88dbb6]'>View on Board →</span>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -2296,13 +2706,13 @@ const BacklogSprintSidebar = ({
 
 export const CategoryCapsule = ({ category, className = '' }) => {
   const hasCategory = Boolean(category?.name);
-  const style = hasCategory ? { backgroundColor: category.backgroundColor, color: category.textColor } : undefined;
+  const style = hasCategory ? readableCategoryTextStyle(category) : undefined;
   return (
     <span
       title={hasCategory ? `Category: ${category.name}` : 'No category assigned'}
       style={style}
-      className={`inline-flex max-w-[8rem] shrink-0 items-center justify-center truncate rounded-full px-2.5 py-1 text-[10px] font-bold leading-none ${
-        hasCategory ? 'ring-1 ring-black/5' : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
+      className={`inline-flex max-w-[9rem] shrink-0 items-center truncate text-xs font-semibold leading-none ${
+        hasCategory ? 'text-[var(--cat-light)] dark:text-[var(--cat-dark)]' : 'text-[#635648] dark:text-[#c9bbaa]'
       } ${className}`.trim()}
     >
       {hasCategory ? category.name : 'Uncategorized'}
@@ -2313,6 +2723,7 @@ export const CategoryCapsule = ({ category, className = '' }) => {
 const BacklogIssueRow = ({
   issue,
   sprints,
+  sprintMap,
   categories = [],
   returnTo,
   onMoveSprint,
@@ -2325,9 +2736,10 @@ const BacklogIssueRow = ({
   parentLabel
 }) => {
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
-  const sprintLabel = currentSprint?.name || 'Backlog';
-  const points = issue.estimate ?? issue.storyPoints ?? 0;
+  const sprintLabel =
+    currentSprint?.name || (issue.sprintId ? sprintMap?.get(issue.sprintId)?.name || 'Past sprint' : 'Backlog');
   const openModal = useContext(IssueModalContext);
+  const showDoneText = isDone(issue) && String(issue.workState || '').toLowerCase() !== 'done';
 
   return (
     <div
@@ -2337,14 +2749,12 @@ const BacklogIssueRow = ({
       onClick={(event) => {
         if (openModal && !isInteractiveTarget(event.target)) openModal(issue.key);
       }}
-      className={`flex cursor-pointer flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
-        isChild
-          ? 'ml-2 border-[#dfd7c8] bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 sm:ml-8 dark:border-[#463f37] dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
-          : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40'
-      }`}
+      className={`flex cursor-pointer flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-x-2 gap-y-0.5 border-b border-[#dfd7c8]/55 bg-transparent px-1.5 py-1 sm:py-0.5 text-xs transition last:border-b-0 hover:bg-[#302821]/[0.035] dark:border-[#463f37]/55 dark:hover:bg-[#faf3e6]/[0.045] ${
+        issue.archivedAt ? 'opacity-75' : ''
+      } ${isChild ? 'ml-2 sm:ml-6' : ''}`}
     >
-      <div className='flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5 min-w-0 flex-1'>
-        <div className='flex items-center gap-2 min-w-0'>
+      <div className='flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2 min-w-0 flex-1'>
+        <div className='flex items-center gap-1.5 min-w-0 sm:shrink-0'>
           {childCount > 0 && onToggleExpand && (
             <button
               type='button'
@@ -2356,7 +2766,7 @@ const BacklogIssueRow = ({
               aria-label={`${expanded ? 'Collapse' : 'Expand'} ${childCount} ${childCount === 1 ? 'subtask' : 'subtasks'} for ${issue.key}`}
               title={`${expanded ? 'Hide' : 'Show'} ${childCount} ${childCount === 1 ? 'subtask' : 'subtasks'}`}
               data-testid={`toggle-children-${issue.key}`}
-              className='inline-flex min-h-11 min-w-11 sm:min-h-6 sm:min-w-0 items-center justify-center gap-1 rounded-md border border-[#dfd7c8] bg-[#f7f1e3] px-1.5 font-mono text-xs font-bold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] shrink-0'
+              className='inline-flex min-h-8 min-w-8 sm:min-h-5 sm:min-w-0 items-center justify-center gap-0.5 rounded-md px-1 font-mono text-xs font-bold text-[#635648] hover:bg-[#302821]/6 hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#faf3e6]/10 dark:hover:text-[#88dbb6] shrink-0'
             >
               {expanded ? (
                 <FiChevronDown className='size-3.5 shrink-0' aria-hidden='true' />
@@ -2370,38 +2780,56 @@ const BacklogIssueRow = ({
           <IssueLink
             issue={issue}
             returnTo={returnTo}
-            className='w-20 shrink-0 font-mono font-bold text-[#635648] hover:text-[#145b43] hover:underline dark:text-[#c9bbaa] dark:hover:text-[#88dbb6]'
+            className={`inline-flex min-h-7 sm:min-h-0 w-[4.75rem] shrink-0 items-center whitespace-nowrap font-mono font-bold hover:underline ${issueKeyColorClass(issue.type, isChild)} ${FOCUS_RING}`}
           >
             {issue.key}
           </IssueLink>
-          <span className='ml-auto sm:hidden'>
+          <span className={`ml-auto text-xs font-bold sm:hidden ${priorityClass(issue.priority)}`}>
+            {issue.priority}
+          </span>
+          <span className='inline-flex items-center gap-1.5 sm:hidden'>
+            {issue.archivedAt && (
+              <span className='text-[11px] font-bold leading-none text-[#635648] dark:text-[#c9bbaa]'>Archived</span>
+            )}
+            {showDoneText && (
+              <span className='text-[11px] font-bold leading-none text-[#145b43] dark:text-[#88dbb6]'>Done</span>
+            )}
             <WorkStateBadge workState={issue.workState} />
           </span>
         </div>
         <IssueLink
           issue={issue}
           returnTo={returnTo}
-          className='line-clamp-2 text-sm sm:text-xs sm:line-clamp-1 sm:truncate font-medium text-[#302821] hover:text-[#145b43] hover:underline dark:text-[#faf3e6] dark:hover:text-[#88dbb6]'
+          className={`flex min-h-7 min-w-0 flex-1 items-center sm:min-h-0 text-sm sm:text-xs font-semibold hover:underline ${issueTitleColorClass(issue.type, isChild)} ${FOCUS_RING}`}
         >
-          <span title={issue.title}>{issue.title}</span>
+          <span title={issue.title} className='line-clamp-2 min-w-0 sm:line-clamp-1 sm:truncate'>
+            {issue.title}
+          </span>
         </IssueLink>
         {parentLabel && <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>Under {parentLabel}</span>}
-        <span className='hidden sm:inline-flex shrink-0'>
+        <span className='hidden sm:inline-flex shrink-0 items-center gap-1.5'>
+          {issue.archivedAt && (
+            <span className='text-[11px] font-bold leading-none text-[#635648] dark:text-[#c9bbaa]'>Archived</span>
+          )}
+          {showDoneText && (
+            <span className='text-[11px] font-bold leading-none text-[#145b43] dark:text-[#88dbb6]'>Done</span>
+          )}
           <WorkStateBadge workState={issue.workState} />
         </span>
       </div>
-      <div className='flex flex-wrap items-center gap-2 sm:shrink-0'>
+      <div className='flex flex-wrap items-center gap-x-2.5 gap-y-0 sm:shrink-0'>
         {onUpdateCategory ? (
           <BacklogPicker
             label={`Category for ${issue.key}`}
             value={issue.categoryId || issue.category?.id || ''}
             onChange={(value) => onUpdateCategory(issue, value || null)}
-            capsule
-            className='max-w-[9rem]'
-            selectedStyle={
+            variant='text'
+            className='max-w-[11rem]'
+            selectedStyle={issue.category?.name ? readableCategoryTextStyle(issue.category) : undefined}
+            textClassName={
               issue.category?.name
-                ? { backgroundColor: issue.category.backgroundColor, color: issue.category.textColor }
-                : undefined
+                ? 'text-[var(--cat-light)] dark:text-[var(--cat-dark)]'
+                : 'text-[#635648] dark:text-[#c9bbaa]'
             }
             options={[
               { value: '', label: 'Uncategorized' },
@@ -2412,26 +2840,31 @@ const BacklogIssueRow = ({
           <CategoryCapsule category={issue.category} />
         )}
         {movePending && (
-          <span className='inline-flex items-center rounded-full bg-[#f7f1e3] px-2 py-0.5 text-[10px] font-semibold text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'>
-            Moving…
-          </span>
+          <span className='text-[11px] font-semibold italic text-[#635648] dark:text-[#c9bbaa]'>Moving…</span>
         )}
         <BacklogPicker
-          disabled={movePending}
+          disabled={movePending || cannotPlanIssue(issue)}
           value={issue.sprintId || ''}
           onChange={(value) => onMoveSprint(issue, value || null)}
           label={`Move ${issue.key} to sprint (currently ${sprintLabel})`}
+          displayLabel={sprintLabel}
+          variant='text'
+          textClassName={issue.sprintId ? 'text-[#145b43] dark:text-[#88dbb6]' : 'text-[#635648] dark:text-[#c9bbaa]'}
           className='max-w-[9rem]'
           options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
         />
-        <span className={`shrink-0 text-center text-xs font-bold ${priorityClass(issue.priority)}`}>
+        {cannotPlanIssue(issue) && (
+          <IssueLink
+            issue={issue}
+            returnTo={returnTo}
+            className='inline-flex min-h-8 items-center text-xs font-semibold text-[#145b43] underline dark:text-[#88dbb6]'
+          >
+            Open details to reopen
+          </IssueLink>
+        )}
+        <span className={`hidden shrink-0 text-center text-xs font-bold sm:inline ${priorityClass(issue.priority)}`}>
           {issue.priority}
         </span>
-        {points > 0 && (
-          <span className='shrink-0 rounded bg-[#f7f1e3] px-1.5 py-0.5 text-xs font-mono font-bold text-[#302821] dark:bg-[#2f302b] dark:text-[#faf3e6]'>
-            {points} pts
-          </span>
-        )}
       </div>
     </div>
   );
@@ -2445,6 +2878,7 @@ const BacklogEpicTree = ({
   filtersActive = false,
   onClearFilters,
   sprints,
+  sprintMap,
   categories = [],
   returnTo,
   onMoveSprint,
@@ -2622,7 +3056,7 @@ const BacklogEpicTree = ({
   };
 
   return (
-    <div className='space-y-4'>
+    <div className='space-y-2.5'>
       {/* Top Action Bar for Epics */}
       <div
         className={`${epics.length === 0 && unassignedIssues.length > 0 && !creatingEpic ? 'hidden sm:flex' : 'flex'} flex-wrap items-center justify-between gap-2`}
@@ -2649,7 +3083,7 @@ const BacklogEpicTree = ({
             <button
               type='button'
               onClick={() => setCreatingEpic(true)}
-              className='inline-flex min-h-[44px] sm:min-h-0 items-center rounded-lg border border-[#d38b30]/40 bg-[#d38b30]/12 px-2.5 py-1 text-xs font-bold text-[#8d422b] hover:bg-[#d38b30]/20 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#f2b799]/40 dark:bg-[#f2b799]/10 dark:text-[#f2b799] transition shadow-2xs'
+              className={`inline-flex min-h-[44px] sm:min-h-8 items-center rounded-lg border border-[#d38b30]/50 bg-[#d38b30]/12 px-2.5 py-1 text-xs font-bold text-[#7a3722] hover:bg-[#d38b30]/20 dark:border-[#f2b799]/40 dark:bg-[#f2b799]/10 dark:text-[#f2b799] transition shadow-2xs ${FOCUS_RING}`}
             >
               + New Epic
             </button>
@@ -2661,19 +3095,19 @@ const BacklogEpicTree = ({
       {creatingEpic && (
         <form
           onSubmit={handleCreateEpic}
-          className='rounded-2xl border border-dashed border-amber-400 bg-amber-50/40 p-4 dark:border-amber-800 dark:bg-amber-950/30 space-y-2'
+          className='rounded-2xl border border-dashed border-[#d38b30]/60 bg-[#fcf8ef] p-4 dark:border-[#f2b799]/40 dark:bg-[#21221f] space-y-2'
         >
           <div className='flex items-center justify-between'>
             <div className='flex items-center gap-2'>
-              <span className='size-5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-[10px]'>
-                ★
+              <span className='grid size-5 place-items-center rounded bg-[#d38b30]/15 text-[#8d422b] dark:text-[#f2b799]'>
+                <FiZap className='size-3' aria-hidden='true' />
               </span>
-              <strong className='text-xs text-slate-800 dark:text-slate-200'>Create New Epic</strong>
+              <strong className='text-xs text-[#302821] dark:text-[#faf3e6]'>Create New Epic</strong>
             </div>
             <button
               type='button'
               onClick={() => onCreateIssueModal?.({ issueType: 'epic' })}
-              className='text-[11px] text-amber-600 hover:underline dark:text-amber-400'
+              className={`rounded px-1 text-xs font-semibold text-[#8d422b] hover:underline dark:text-[#f2b799] ${FOCUS_RING}`}
             >
               Open full modal →
             </button>
@@ -2684,21 +3118,21 @@ const BacklogEpicTree = ({
               value={epicTitle}
               onChange={(e) => setEpicTitle(e.target.value)}
               placeholder='Epic title (e.g. Realtime Collaboration Engine)…'
-              className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-2 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+              className={`w-full rounded-lg border border-[#dfd7c8] bg-[#fffcf5] px-3 py-2 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70 ${FOCUS_RING}`}
             />
             <input
               value={epicDescription}
               onChange={(e) => setEpicDescription(e.target.value)}
               placeholder='Strategic goal or milestone description (optional)…'
-              className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+              className={`w-full rounded-lg border border-[#dfd7c8] bg-[#fffcf5] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70 ${FOCUS_RING}`}
             />
           </div>
-          {epicError && <p className='text-xs font-semibold text-rose-600 dark:text-rose-400'>{epicError}</p>}
+          {epicError && <p className='text-xs font-semibold text-rose-700 dark:text-rose-300'>{epicError}</p>}
           <div className='flex items-center gap-2 pt-1'>
             <button
               type='submit'
               disabled={submittingEpic || !epicTitle.trim()}
-              className='button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white disabled:opacity-60'
+              className={`button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white disabled:opacity-60 ${FOCUS_RING}`}
             >
               {submittingEpic ? 'Creating…' : 'Create Epic'}
             </button>
@@ -2708,7 +3142,7 @@ const BacklogEpicTree = ({
                 setCreatingEpic(false);
                 setEpicError(null);
               }}
-              className='rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800'
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
             >
               Cancel
             </button>
@@ -2729,14 +3163,14 @@ const BacklogEpicTree = ({
         </div>
       )}
       {!filtersActive && epics.length === 0 && unassignedIssues.length === 0 && !creatingEpic && (
-        <div className='flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900/40 dark:bg-amber-950/20'>
+        <div className='flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#d38b30]/40 bg-[#fcf8ef] p-4 dark:border-[#463f37] dark:bg-[#21221f]'>
           <div className='flex items-center gap-2.5'>
-            <span className='size-7 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-xs'>
-              ★
+            <span className='grid size-7 place-items-center rounded-lg border border-[#d38b30]/40 bg-[#d38b30]/15 text-[#8d422b] dark:text-[#f2b799]'>
+              <FiZap className='size-3.5' aria-hidden='true' />
             </span>
             <div>
-              <h4 className='text-xs font-bold text-slate-800 dark:text-slate-200'>Start your backlog</h4>
-              <p className='text-[11px] text-slate-500 dark:text-slate-400'>
+              <h3 className='text-xs font-bold text-[#302821] dark:text-[#faf3e6]'>Start your backlog</h3>
+              <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
                 Keep related issues together and see their progress in one place.
               </p>
             </div>
@@ -2744,14 +3178,14 @@ const BacklogEpicTree = ({
           <button
             type='button'
             onClick={() => setCreatingEpic(true)}
-            className='min-h-11 sm:min-h-0 rounded-lg bg-[#8d422b] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition'
+            className={`min-h-11 sm:min-h-8 rounded-lg bg-[#8d422b] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition ${FOCUS_RING}`}
           >
             + Create Epic
           </button>
           <button
             type='button'
             onClick={() => onCreateIssueModal?.({ parentIssueId: '' })}
-            className='min-h-11 rounded-lg border border-[#145b43] px-3 text-xs font-semibold text-[#145b43] dark:border-[#88dbb6] dark:text-[#88dbb6]'
+            className={`min-h-11 sm:min-h-8 rounded-lg border border-[#145b43] px-3 text-xs font-semibold text-[#145b43] dark:border-[#88dbb6] dark:text-[#88dbb6] ${FOCUS_RING}`}
           >
             Create issue
           </button>
@@ -2782,7 +3216,7 @@ const BacklogEpicTree = ({
         return (
           <div
             key={epic.id}
-            className='rounded-2xl border border-amber-300/60 bg-white p-4 shadow-sm dark:border-amber-900/40 dark:bg-slate-900/90'
+            className='rounded-2xl border border-[#d38b30]/45 bg-[#fdf7eb] p-2.5 shadow-[0_1px_2px_rgba(48,40,33,0.05)] dark:border-[#d38b30]/35 dark:bg-[#28241d]'
           >
             {/* Epic Header Row or Inline Editor */}
             {isEditing ? (
@@ -2791,21 +3225,21 @@ const BacklogEpicTree = ({
                   e.preventDefault();
                   handleSaveEpic(epic);
                 }}
-                className='pb-3 border-b border-amber-200 dark:border-amber-900/40 space-y-2'
+                className='space-y-2 border-b border-[#dfd7c8] pb-3 dark:border-[#463f37]'
               >
                 <div className='flex items-center justify-between gap-2'>
                   <div className='flex items-center gap-2'>
-                    <span className='size-5 rounded bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-[10px]'>
-                      ★
+                    <span className='grid size-5 place-items-center rounded bg-[#d38b30]/15 text-[#8d422b] dark:text-[#f2b799]'>
+                      <FiZap className='size-3' aria-hidden='true' />
                     </span>
-                    <span className='font-mono text-xs font-bold text-amber-700 dark:text-amber-300'>
+                    <span className='font-mono text-xs font-bold text-[#8d422b] dark:text-[#f2b799]'>
                       Edit {epic.key}
                     </span>
                   </div>
                   <IssueLink
                     issue={epic}
                     returnTo={returnTo}
-                    className='text-[11px] text-amber-600 hover:underline dark:text-amber-400'
+                    className={`rounded px-1 text-xs font-semibold text-[#8d422b] hover:underline dark:text-[#f2b799] ${FOCUS_RING}`}
                   >
                     Open full details →
                   </IssueLink>
@@ -2816,18 +3250,18 @@ const BacklogEpicTree = ({
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                     placeholder='Epic title…'
-                    className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+                    className={`w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs font-semibold text-[#302821] placeholder:text-[#635648]/70 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70 ${FOCUS_RING}`}
                   />
                   <input
                     value={editDescription}
                     onChange={(e) => setEditDescription(e.target.value)}
                     placeholder='Epic milestone description (optional)…'
-                    className='w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+                    className={`w-full rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70 ${FOCUS_RING}`}
                   />
                 </div>
                 <div className='flex flex-wrap items-center justify-between gap-2 pt-1'>
                   <div className='flex items-center gap-2'>
-                    <label className='text-[11px] font-medium text-slate-500 dark:text-slate-400'>Priority:</label>
+                    <label className='text-xs font-medium text-[#635648] dark:text-[#c9bbaa]'>Priority:</label>
                     <BacklogPicker
                       label='Priority'
                       value={editPriority}
@@ -2839,54 +3273,60 @@ const BacklogEpicTree = ({
                     <button
                       type='submit'
                       disabled={savingEpic || !editTitle.trim()}
-                      className='button text-xs font-bold bg-[#145b43] hover:bg-[#104a36] text-white disabled:opacity-60 py-1'
+                      className={`button bg-[#145b43] py-1 text-xs font-bold text-white hover:bg-[#104a36] disabled:opacity-60 ${FOCUS_RING}`}
                     >
                       {savingEpic ? 'Saving…' : 'Save Epic'}
                     </button>
                     <button
                       type='button'
                       onClick={cancelEditEpic}
-                      className='rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-200/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
                     >
                       Cancel
                     </button>
                   </div>
                 </div>
-                {editError && <p className='text-xs font-semibold text-rose-600 dark:text-rose-400'>{editError}</p>}
+                {editError && <p className='text-xs font-semibold text-rose-700 dark:text-rose-300'>{editError}</p>}
               </form>
             ) : (
-              <div className='flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100 dark:border-slate-800/80'>
-                <div className='flex items-center gap-2.5 min-w-0 flex-1'>
+              <div className='flex flex-col gap-2 border-b border-[#dfd7c8]/80 pb-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-[#463f37]'>
+                <div className='flex w-full min-w-0 items-start gap-2 sm:flex-1 sm:items-center'>
                   <button
                     type='button'
                     onClick={() => toggleEpic(epic.id)}
-                    className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 text-[#8d422b] dark:text-[#f2b799] text-xs font-bold rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30] transition shrink-0'
+                    className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-[#8d422b] transition sm:min-h-6 sm:min-w-6 dark:text-[#f2b799] ${FOCUS_RING}`}
                     title={isCollapsed ? 'Expand Epic' : 'Collapse Epic'}
                     aria-expanded={!isCollapsed}
                     aria-label={isCollapsed ? `Expand ${epic.key}` : `Collapse ${epic.key}`}
                   >
-                    {isCollapsed ? '▶' : '▼'}
+                    {isCollapsed ? (
+                      <FiChevronRight className='size-4' aria-hidden='true' />
+                    ) : (
+                      <FiChevronDown className='size-4' aria-hidden='true' />
+                    )}
                   </button>
-                  <span className='size-6 rounded-lg bg-[#d38b30]/15 border border-[#d38b30]/40 text-[#8d422b] dark:text-[#f2b799] font-bold grid place-items-center text-xs shrink-0'>
+                  <span className='mt-2 sm:mt-0 grid size-6 shrink-0 place-items-center rounded-lg border border-[#d38b30]/40 bg-[#d38b30]/15 text-[#8d422b] dark:text-[#f2b799]'>
                     <FiZap className='size-3.5' aria-hidden='true' />
                   </span>
-                  <div className='min-w-0 flex flex-col justify-center leading-tight'>
-                    <div className='flex flex-wrap items-center gap-1.5 sm:gap-2 leading-snug'>
+                  <div className='min-w-0 flex-1 flex flex-col justify-center leading-tight'>
+                    <div className='flex flex-wrap items-center gap-x-2 gap-y-1 leading-snug'>
                       <IssueLink
                         issue={epic}
                         returnTo={returnTo}
-                        className='font-mono text-xs font-bold text-[#8d422b] hover:underline dark:text-[#f2b799] shrink-0'
+                        className={`shrink-0 whitespace-nowrap font-mono text-xs font-bold text-[#8d422b] hover:underline dark:text-[#f2b799] ${FOCUS_RING}`}
                       >
                         {epic.key}
                       </IssueLink>
-                      <IssueLink
-                        issue={epic}
-                        returnTo={returnTo}
-                        className='min-w-0 text-xs font-bold text-[#302821] hover:text-[#8d422b] hover:underline dark:text-[#faf3e6] dark:hover:text-[#f2b799] break-words sm:truncate'
-                      >
-                        {epic.title}
-                      </IssueLink>
-                      <span className='inline-flex rounded bg-[#d38b30]/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#8d422b] dark:bg-[#f2b799]/15 dark:text-[#f2b799] border border-[#d38b30]/40 shrink-0'>
+                      <h3 className='min-w-0 text-sm font-bold text-[#7a3722] dark:text-[#f9d6bc]'>
+                        <IssueLink
+                          issue={epic}
+                          returnTo={returnTo}
+                          className={`hover:text-[#8d422b] hover:underline dark:hover:text-[#fde2cc] break-words sm:truncate block ${FOCUS_RING}`}
+                        >
+                          {epic.title}
+                        </IssueLink>
+                      </h3>
+                      <span className='shrink-0 font-mono text-[11px] font-bold tracking-wide leading-none text-[#7a3722] dark:text-[#f2b799]'>
                         EPIC
                       </span>
                       <button
@@ -2894,13 +3334,13 @@ const BacklogEpicTree = ({
                         onClick={() => startEditEpic(epic)}
                         aria-label={`Edit epic ${epic.key}`}
                         title='Edit Epic title & description'
-                        className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 p-1 text-[#635648] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:text-[#88dbb6] rounded transition shrink-0'
+                        className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-[#635648] transition hover:text-[#145b43] sm:min-h-6 sm:min-w-6 dark:text-[#c9bbaa] dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
                       >
-                        <FiEdit2 className='size-3.5 sm:size-3' />
+                        <FiEdit2 className='size-3.5' aria-hidden='true' />
                       </button>
                     </div>
                     {epic.description && (
-                      <p className='truncate text-[11px] text-slate-500 dark:text-slate-400 leading-tight max-w-xl mt-0.5'>
+                      <p className='mt-0.5 line-clamp-2 sm:line-clamp-1 sm:truncate max-w-xl text-xs leading-snug text-[#635648] dark:text-[#c9bbaa]'>
                         {epic.description}
                       </p>
                     )}
@@ -2908,11 +3348,11 @@ const BacklogEpicTree = ({
                 </div>
 
                 {/* Rollup Progress Meter & Quick Add */}
-                <div className='flex items-center gap-3 shrink-0'>
-                  <div className='w-28 sm:w-36'>
-                    <div className='mb-1 flex justify-between gap-1 text-xs font-medium text-slate-600 dark:text-slate-300'>
+                <div className='flex w-full items-center justify-between gap-3 pl-12 sm:w-auto sm:justify-end sm:pl-0 shrink-0'>
+                  <div className='w-36 sm:w-40'>
+                    <div className='mb-1 flex justify-between gap-1 text-xs font-medium text-[#635648] dark:text-[#c9bbaa]'>
                       <span>All epic issues</span>
-                      <span className='font-bold text-amber-600 dark:text-amber-400'>
+                      <span className='font-bold tabular-nums text-[#8d422b] dark:text-[#f2b799]'>
                         {percent}% ({doneCount}/{rollupChildren.length})
                       </span>
                     </div>
@@ -2921,9 +3361,9 @@ const BacklogEpicTree = ({
                         {children.length} matching backlog issues shown
                       </span>
                     )}
-                    <div className='h-1.5 w-full bg-slate-100 rounded-full overflow-hidden dark:bg-slate-800'>
+                    <div className='h-1.5 w-full overflow-hidden rounded-full bg-[#dfd7c8] dark:bg-[#2f302b]'>
                       <div
-                        className='h-full bg-amber-500 transition-all duration-300'
+                        className='h-full bg-[#d38b30] transition-all duration-300'
                         style={{ width: `${percent}%` }}
                       />
                     </div>
@@ -2935,7 +3375,7 @@ const BacklogEpicTree = ({
                       setChildTitle('');
                       setChildError('');
                     }}
-                    className='inline-flex min-h-[44px] sm:min-h-0 items-center px-2 text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
+                    className={`inline-flex min-h-[44px] sm:min-h-8 items-center whitespace-nowrap rounded-md px-2 text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6] ${FOCUS_RING}`}
                   >
                     {isAddingChild ? 'Cancel' : '+ Add Issue'}
                   </button>
@@ -2945,7 +3385,7 @@ const BacklogEpicTree = ({
 
             {/* Tree Rail & Child Issues */}
             {!isCollapsed && (
-              <div className='pl-2 sm:pl-5 border-l-2 border-amber-500/20 dark:border-amber-500/30 space-y-2 mt-3 ml-1 sm:ml-3'>
+              <div className='ml-1 mt-1.5 border-l-2 border-[#d38b30]/30 pl-2 sm:ml-3 sm:pl-4 dark:border-[#d38b30]/35'>
                 {/* Inline Child Issue Creator */}
                 {isAddingChild && (
                   <form
@@ -2961,19 +3401,19 @@ const BacklogEpicTree = ({
                       }}
                       aria-label='New issue title, at least 3 characters'
                       placeholder={`New issue in ${epic.key} (press Enter to create)…`}
-                      className='min-w-0 min-h-[44px] sm:min-h-0 flex-1 rounded-lg border border-[#dfd7c8] bg-white px-3 py-1.5 text-base sm:text-xs text-[#302821] outline-none focus:border-[#145b43] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                      className={`min-w-0 min-h-[44px] sm:min-h-8 flex-1 rounded-lg border border-[#dfd7c8] bg-[#fffcf5] px-3 py-1.5 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/75 dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75 ${FOCUS_RING}`}
                     />
                     <button
                       type='submit'
                       disabled={submittingChild}
-                      className='button min-h-[44px] sm:min-h-0 text-xs font-bold disabled:opacity-60 shrink-0'
+                      className={`button min-h-[44px] sm:min-h-8 text-xs font-bold disabled:opacity-60 shrink-0 ${FOCUS_RING}`}
                     >
                       {submittingChild ? 'Adding…' : 'Add'}
                     </button>
                     <button
                       type='button'
                       onClick={() => onCreateIssueModal?.({ parentIssueId: epic.id })}
-                      className='min-h-[44px] sm:min-h-0 text-[11px] font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6] whitespace-nowrap px-2'
+                      className={`min-h-[44px] sm:min-h-8 rounded px-2 text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6] whitespace-nowrap ${FOCUS_RING}`}
                       title='Open full modal with this epic linked'
                     >
                       Modal →
@@ -2985,9 +3425,9 @@ const BacklogEpicTree = ({
                         setActiveChildInputFor(null);
                         setChildError('');
                       }}
-                      className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center sm:min-h-0 sm:min-w-0 text-[#635648] hover:text-[#302821] text-xs px-1'
+                      className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded sm:min-h-8 sm:min-w-8 text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6] ${FOCUS_RING}`}
                     >
-                      ✕
+                      <FiX className='size-4' aria-hidden='true' />
                     </button>
                     {childError && (
                       <p role='alert' className='basis-full text-xs font-semibold text-rose-700 dark:text-rose-300'>
@@ -2998,12 +3438,13 @@ const BacklogEpicTree = ({
                 )}
 
                 {children.length === 0 && !isAddingChild ? (
-                  <p className='text-xs text-slate-400 italic py-1'>
-                    No child issues linked to this epic yet. Click &quot;+ Add Issue&quot; above to create one.
+                  <p className='py-1 text-xs italic text-[#635648] dark:text-[#c9bbaa]'>
+                    {filtersActive && rollupChildren.length > 0
+                      ? 'No linked issues match the current filter.'
+                      : 'No child issues linked to this epic yet. Click “+ Add Issue” above to add one.'}
                   </p>
                 ) : (
                   <>
-                    <div className='hidden sm:flex items-center justify-between px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400'></div>
                     {(() => {
                       const epicChildTree = groupIssuesByParent(children);
                       return epicChildTree.roots.map((child) => {
@@ -3014,6 +3455,7 @@ const BacklogEpicTree = ({
                             <BacklogIssueRow
                               issue={child}
                               sprints={sprints}
+                              sprintMap={sprintMap}
                               categories={categories}
                               returnTo={returnTo}
                               onMoveSprint={onMoveSprint}
@@ -3032,6 +3474,7 @@ const BacklogEpicTree = ({
                                   key={nested.key}
                                   issue={nested}
                                   sprints={sprints}
+                                  sprintMap={sprintMap}
                                   categories={categories}
                                   returnTo={returnTo}
                                   onMoveSprint={onMoveSprint}
@@ -3057,12 +3500,12 @@ const BacklogEpicTree = ({
       {/* General Backlog / Unassigned to Epic */}
       {unassignedIssues.length > 0 && (
         <div className='border-t border-[#dfd7c8] pt-3 dark:border-[#463f37]'>
-          <div className='mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-slate-100 pb-2 dark:border-slate-800'>
+          <div className='mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-b border-[#dfd7c8]/80 pb-2 dark:border-[#463f37]'>
             <div className='flex items-center gap-2'>
-              <span className='size-6 rounded-lg bg-slate-100 border border-slate-200 text-slate-600 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-300 font-bold grid place-items-center text-xs'>
+              <span className='grid size-6 place-items-center rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] text-[#635648] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
                 <FiLayers className='size-3.5' aria-hidden='true' />
               </span>
-              <GeneralHeading className='text-sm font-bold text-slate-800 dark:text-slate-200'>
+              <GeneralHeading className='text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>
                 General Backlog ({unassignedRaw.length} issues)
               </GeneralHeading>
             </div>
@@ -3079,14 +3522,14 @@ const BacklogEpicTree = ({
               <button
                 type='button'
                 onClick={() => onCreateIssueModal?.({ parentIssueId: '' })}
-                className='min-h-11 text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6]'
+                className='hidden min-h-11 text-xs font-semibold text-[#145b43] hover:underline sm:inline-flex dark:text-[#88dbb6]'
               >
                 + Create Issue
               </button>
             </div>
           </div>
 
-          <div className='space-y-1.5'>
+          <div>
             {unassignedIssues.map((issue) => {
               const childItems = unassignedTree.childrenByParentId.get(issue.id) || [];
               const isExpanded = expandedParents.has(issue.id);
@@ -3096,6 +3539,7 @@ const BacklogEpicTree = ({
                     issue={issue}
                     parentLabel={rollupIssues.find((parent) => parent.id === issue.parentIssueId)?.key}
                     sprints={sprints}
+                    sprintMap={sprintMap}
                     categories={categories}
                     returnTo={returnTo}
                     onMoveSprint={onMoveSprint}
@@ -3113,6 +3557,7 @@ const BacklogEpicTree = ({
                         key={child.key}
                         issue={child}
                         sprints={sprints}
+                        sprintMap={sprintMap}
                         categories={categories}
                         returnTo={returnTo}
                         onMoveSprint={onMoveSprint}
@@ -3127,6 +3572,13 @@ const BacklogEpicTree = ({
               );
             })}
           </div>
+          <button
+            type='button'
+            onClick={() => onCreateIssueModal?.({ parentIssueId: '' })}
+            className='mt-3 min-h-11 text-xs font-semibold text-[#145b43] underline sm:hidden dark:text-[#88dbb6]'
+          >
+            Add another issue to backlog
+          </button>
         </div>
       )}
       {epics.length === 0 && unassignedIssues.length > 0 && !creatingEpic && (
@@ -3146,14 +3598,20 @@ const BacklogHighDensity = ({
   projectKey,
   issues,
   sprints,
+  sprintMap,
+  categories = [],
   returnTo,
   availableAssignees = [],
+  sortBy = 'rank',
+  onSortChange,
   onMoveSprint,
   pendingSprintKeys = new Set(),
   onBatchMoveSprint,
   onUndoBatchMove,
   onBatchAssign,
   onUndoBatchAssign,
+  onBatchUpdateField,
+  onUndoBatchUpdateField,
   onCreateIssue
 }) => {
   const [selectedKeys, setSelectedKeys] = useState(new Set());
@@ -3190,7 +3648,12 @@ const BacklogHighDensity = ({
 
   const visibleKeys = new Set(terminalIssues.map((issue) => issue.key));
   const visibleSelection = new Set([...selectedKeys].filter((key) => visibleKeys.has(key)));
+  const selectedClosedCount = terminalIssues.filter(
+    (issue) => visibleSelection.has(issue.key) && cannotPlanIssue(issue)
+  ).length;
   const allSelected = terminalIssues.length > 0 && terminalIssues.every((issue) => visibleSelection.has(issue.key));
+  const readyIssues = terminalIssues.filter((issue) => !cannotPlanIssue(issue));
+  const allReadySelected = readyIssues.length > 0 && readyIssues.every((issue) => visibleSelection.has(issue.key));
   useEffect(() => {
     setSelectedKeys(
       (previous) => new Set([...previous].filter((key) => terminalIssues.some((issue) => issue.key === key)))
@@ -3204,6 +3667,8 @@ const BacklogHighDensity = ({
       setSelectedKeys(new Set(terminalIssues.map((i) => i.key)));
     }
   };
+  const toggleSelectReady = () =>
+    setSelectedKeys(allReadySelected ? new Set() : new Set(readyIssues.map((issue) => issue.key)));
 
   const toggleSelectOne = (key) => {
     setSelectedKeys((prev) => {
@@ -3219,7 +3684,11 @@ const BacklogHighDensity = ({
     const originals = keys.map((key) => terminalIssues.find((issue) => issue.key === key)).filter(Boolean);
     setBatchBusy(true);
     try {
-      const failures = await (operation === 'move' ? onBatchMoveSprint(keys, target) : onBatchAssign(keys, target));
+      const failures = await (operation === 'move'
+        ? onBatchMoveSprint(keys, target)
+        : operation === 'assign'
+          ? onBatchAssign(keys, target)
+          : onBatchUpdateField(keys, operation, target));
       setSelectedKeys(new Set(failures.map((entry) => entry.key)));
       const failedKeys = new Set(failures.map((entry) => entry.key));
       const partialMoves = failures
@@ -3237,7 +3706,13 @@ const BacklogHighDensity = ({
                 statusId: issue.statusId || issue.status?.id
               }))
               .concat(partialMoves)
-          : completed.map((issue) => ({ key: issue.key, fromAssignee: issue.assignee || null, toAssignee: target }));
+          : operation === 'assign'
+            ? completed.map((issue) => ({ key: issue.key, fromAssignee: issue.assignee || null, toAssignee: target }))
+            : completed.map((issue) => ({
+                key: issue.key,
+                fromValue: operation === 'categoryId' ? issue.categoryId || issue.category?.id || null : issue.priority,
+                toValue: target
+              }));
       const previousUndo =
         batchResult?.operation === operation && batchResult?.target === target && !batchResult.undoFailed
           ? batchResult.undoItems || []
@@ -3261,13 +3736,15 @@ const BacklogHighDensity = ({
     try {
       const failures = await (batchResult.operation === 'move'
         ? onUndoBatchMove(batchResult.undoItems)
-        : onUndoBatchAssign(batchResult.undoItems));
+        : batchResult.operation === 'assign'
+          ? onUndoBatchAssign(batchResult.undoItems)
+          : onUndoBatchUpdateField(batchResult.undoItems, batchResult.operation));
       const failedKeys = new Set(failures.map((entry) => entry.key));
       const restored = batchResult.undoItems.length - failures.length;
       setBatchNotice(
         failures.length
           ? ''
-          : `${restored} ${restored === 1 ? 'issue' : 'issues'} restored to ${batchResult.operation === 'move' ? 'the previous sprint' : 'the previous assignee'}.`
+          : `${restored} ${restored === 1 ? 'issue' : 'issues'} restored to the previous ${batchResult.operation === 'move' ? 'sprint' : batchResult.operation === 'assign' ? 'assignee' : batchResult.operation === 'categoryId' ? 'category' : 'priority'}.`
       );
       setBatchResult(
         failures.length
@@ -3286,8 +3763,38 @@ const BacklogHighDensity = ({
   };
   const handleExecuteBatchMove = (target) => executeBatch('move', target || null);
   const handleExecuteBatchAssign = (target) => executeBatch('assign', target || null);
+  const handleExecuteBatchField = (field, target) => executeBatch(field, target);
 
   const totalPoints = terminalIssues.reduce((acc, i) => acc + (Number(i.estimate ?? i.storyPoints) || 0), 0);
+
+  const renderSortHeader = ({ label, asc, desc, defaultDir = 'asc', className = '', align = 'left' }) => {
+    const activeAsc = sortBy === asc;
+    const activeDesc = sortBy === desc;
+    const active = activeAsc || activeDesc;
+    const ariaSort = activeAsc ? 'ascending' : activeDesc ? 'descending' : 'none';
+    const nextSort = activeAsc ? desc : activeDesc ? asc : defaultDir === 'desc' ? desc : asc;
+    return (
+      <th aria-sort={ariaSort} className={className}>
+        <button
+          type='button'
+          onClick={() => onSortChange?.(nextSort)}
+          aria-label={`Sort by ${label}`}
+          className={`group inline-flex w-full items-center gap-1 uppercase tracking-wider hover:text-[#145b43] dark:hover:text-[#88dbb6] ${
+            align === 'right' ? 'justify-end' : 'justify-start'
+          } ${active ? 'text-[#145b43] dark:text-[#88dbb6]' : ''} ${FOCUS_RING}`}
+        >
+          <span>{label}</span>
+          {activeAsc ? (
+            <FiArrowUp className='size-3 shrink-0' aria-hidden='true' />
+          ) : activeDesc ? (
+            <FiArrowDown className='size-3 shrink-0' aria-hidden='true' />
+          ) : (
+            <FiChevronDown className='size-3 shrink-0 opacity-0 transition group-hover:opacity-60' aria-hidden='true' />
+          )}
+        </button>
+      </th>
+    );
+  };
 
   return (
     <div className={`space-y-3 ${visibleSelection.size > 0 || batchResult ? 'pb-36 sm:pb-0' : ''}`}>
@@ -3328,7 +3835,11 @@ const BacklogHighDensity = ({
               Undo {batchResult.undoItems.length}{' '}
               {batchResult.operation === 'move'
                 ? `sprint ${batchResult.undoItems.length === 1 ? 'move' : 'moves'}`
-                : `assignment${batchResult.undoItems.length === 1 ? '' : 's'}`}
+                : batchResult.operation === 'assign'
+                  ? `assignment${batchResult.undoItems.length === 1 ? '' : 's'}`
+                  : batchResult.operation === 'categoryId'
+                    ? `category ${batchResult.undoItems.length === 1 ? 'change' : 'changes'}`
+                    : `priority ${batchResult.undoItems.length === 1 ? 'change' : 'changes'}`}
             </button>
           )}
           {batchResult.failures.map((entry) => (
@@ -3363,14 +3874,14 @@ const BacklogHighDensity = ({
             <span>
               {visibleSelection.size} {visibleSelection.size === 1 ? 'issue' : 'issues'} selected
             </span>
-            {!allSelected && (
+            {!allReadySelected && (
               <button
                 type='button'
                 disabled={batchBusy}
-                onClick={toggleSelectAll}
+                onClick={toggleSelectReady}
                 className='min-h-11 shrink-0 underline disabled:opacity-60'
               >
-                Select all {terminalIssues.length}
+                Select all {readyIssues.length} ready
               </button>
             )}
           </div>
@@ -3379,7 +3890,7 @@ const BacklogHighDensity = ({
             {/* Batch Move to Sprint */}
             <BacklogPicker
               dropUp
-              disabled={batchBusy}
+              disabled={batchBusy || selectedClosedCount > 0}
               label='Move to sprint…'
               value=''
               onChange={(value) => handleExecuteBatchMove(value === '__backlog__' ? null : value)}
@@ -3388,6 +3899,11 @@ const BacklogHighDensity = ({
                 ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))
               ]}
             />
+            {selectedClosedCount > 0 && (
+              <span className='text-xs text-[#8d422b] dark:text-[#f2b799]'>
+                {selectedClosedCount} held · reopen before moving
+              </span>
+            )}
 
             {/* Batch Assign */}
             <BacklogPicker
@@ -3399,6 +3915,27 @@ const BacklogHighDensity = ({
               options={[
                 { value: '__unassigned__', label: 'Unassigned' },
                 ...availableAssignees.map((name) => ({ value: name, label: name }))
+              ]}
+            />
+
+            <BacklogPicker
+              dropUp
+              disabled={batchBusy}
+              label='Set priority…'
+              value=''
+              onChange={(value) => handleExecuteBatchField('priority', value)}
+              options={priorities.map((value) => ({ value, label: capitalize(value) }))}
+            />
+
+            <BacklogPicker
+              dropUp
+              disabled={batchBusy}
+              label='Set category…'
+              value=''
+              onChange={(value) => handleExecuteBatchField('categoryId', value === '__none__' ? null : value)}
+              options={[
+                { value: '__none__', label: 'Uncategorized' },
+                ...categories.map((category) => ({ value: category.id, label: category.name }))
               ]}
             />
 
@@ -3415,16 +3952,16 @@ const BacklogHighDensity = ({
       )}
 
       <div className='space-y-2 sm:hidden'>
-        {terminalIssues.length > 0 && (
+        {readyIssues.length > 0 && (
           <button
             type='button'
             disabled={batchBusy}
-            onClick={toggleSelectAll}
+            onClick={toggleSelectReady}
             className='min-h-11 text-xs font-semibold text-[#145b43] underline disabled:opacity-60 dark:text-[#88dbb6]'
           >
-            {allSelected
+            {allReadySelected
               ? 'Clear selection'
-              : `Select all ${terminalIssues.length} issues${terminalIssues.length > visibleRows.length ? ` · includes ${terminalIssues.length - visibleRows.length} hidden subtasks` : ''}`}
+              : `Select all ${readyIssues.length} ready issues${readyIssues.length > visibleRows.filter(({ item }) => !cannotPlanIssue(item)).length ? ' · includes hidden subtasks' : ''}`}
           </button>
         )}
         {visibleRows.length === 0 && (
@@ -3437,7 +3974,7 @@ const BacklogHighDensity = ({
             key={issue.key}
             data-issue-row={issue.key}
             style={depth > 0 ? { marginLeft: `${Math.min(depth, 4) * 0.75}rem` } : undefined}
-            className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f]'
+            className={`rounded-lg border p-2 ${issueRowSurfaceClass(issue.type, isChild)}`}
           >
             <div className='flex items-center gap-2'>
               <label className='-ml-2 -mr-2 grid size-11 shrink-0 place-items-center'>
@@ -3450,14 +3987,16 @@ const BacklogHighDensity = ({
                   className='issueboard-checkbox size-5'
                 />
               </label>
-              <span className='inline-flex shrink-0 items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+              <span
+                className={`inline-flex shrink-0 items-center gap-1 text-[11px] font-bold ${issueKeyColorClass(issue.type, isChild)}`}
+              >
                 <TypeIcon type={issue.type} />
                 <span>{issue.type}</span>
               </span>
               <IssueLink
                 issue={issue}
                 returnTo={returnTo}
-                className='min-w-0 truncate font-mono text-xs font-bold text-[#145b43] dark:text-[#88dbb6]'
+                className={`min-w-0 truncate font-mono text-xs font-bold hover:underline ${issueKeyColorClass(issue.type, isChild)}`}
               >
                 {issue.key}
               </IssueLink>
@@ -3471,7 +4010,7 @@ const BacklogHighDensity = ({
               <IssueLink
                 issue={issue}
                 returnTo={returnTo}
-                className='block text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'
+                className={`block text-sm font-semibold hover:underline ${issueTitleColorClass(issue.type, isChild)}`}
               >
                 {issue.title}
               </IssueLink>
@@ -3479,14 +4018,41 @@ const BacklogHighDensity = ({
                 <WorkStateBadge workState={issue.workState} />
               </span>
             </div>
-            <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+            <p className='mt-1 flex min-w-0 items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              <span
+                style={issue.category?.name ? readableCategoryTextStyle(issue.category) : undefined}
+                className={`truncate font-semibold ${
+                  issue.category?.name
+                    ? 'text-[var(--cat-light)] dark:text-[var(--cat-dark)]'
+                    : 'text-[#635648] dark:text-[#c9bbaa]'
+                }`}
+              >
+                {issue.category?.name || 'Uncategorized'}
+              </span>
+              <span className={`shrink-0 font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
+            </p>
+            <div className='mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
               <BacklogPicker
-                disabled={batchBusy || pendingSprintKeys.has(issue.key)}
+                disabled={batchBusy || pendingSprintKeys.has(issue.key) || cannotPlanIssue(issue)}
+                variant='text'
+                textClassName={
+                  issue.sprintId ? 'text-[#145b43] dark:text-[#88dbb6]' : 'text-[#635648] dark:text-[#c9bbaa]'
+                }
                 value={issue.sprintId || ''}
                 onChange={(value) => onMoveSprint(issue, value || null)}
                 label={`Move ${issue.key} to sprint`}
+                displayLabel={issue.sprintId ? sprintMap?.get(issue.sprintId)?.name || 'Past sprint' : 'Backlog'}
                 options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
               />
+              {cannotPlanIssue(issue) && (
+                <IssueLink
+                  issue={issue}
+                  returnTo={returnTo}
+                  className='inline-flex min-h-11 items-center font-semibold text-[#145b43] underline dark:text-[#88dbb6]'
+                >
+                  Open details to reopen
+                </IssueLink>
+              )}
               <span className='truncate'>{issue.assignee || 'Unassigned'}</span>
             </div>
             {children.length > 0 && (
@@ -3503,33 +4069,73 @@ const BacklogHighDensity = ({
         ))}
       </div>
       {/* Desktop table */}
-      <div className='hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm sm:block dark:border-slate-800 dark:bg-slate-900'>
+      <div className='hidden overflow-x-auto rounded-2xl border border-[#dfd7c8] bg-[#fffcf5] shadow-[0_1px_2px_rgba(48,40,33,0.05)] sm:block dark:border-[#463f37] dark:bg-[#21221f]'>
         <table className='w-full text-left border-collapse text-xs'>
           <thead>
-            <tr className='border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'>
-              <th className='p-2 w-10 text-center'>
-                <input
-                  type='checkbox'
-                  checked={allSelected}
-                  disabled={batchBusy}
-                  onChange={toggleSelectAll}
-                  aria-label='Select all backlog issues'
-                  className='issueboard-checkbox'
-                />
+            <tr className='border-b border-[#dfd7c8] bg-[#f7f1e3] text-xs font-bold text-[#635648] uppercase tracking-wider dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa]'>
+              <th className='w-9 px-1 py-1 text-center'>
+                <label className='flex min-h-6 cursor-pointer items-center justify-center'>
+                  <input
+                    type='checkbox'
+                    checked={allSelected}
+                    disabled={batchBusy}
+                    onChange={toggleSelectAll}
+                    aria-label='Select all backlog issues'
+                    className='issueboard-checkbox'
+                  />
+                </label>
               </th>
-              <th className='sticky left-0 z-10 w-32 bg-slate-50 p-2 dark:bg-slate-800'>Key</th>
-              <th className='p-2'>Title</th>
-              <th className='p-2 w-24'>Type</th>
-              <th className='p-2 w-24'>Priority</th>
-              <th className='p-2 w-36'>Sprint</th>
-              <th className='p-2 w-32'>Assignee</th>
-              <th className='p-2 w-20 text-right'>Points</th>
+              {renderSortHeader({
+                label: 'Key',
+                asc: 'key-asc',
+                desc: 'key-desc',
+                className: 'sticky left-0 z-10 w-24 whitespace-nowrap bg-[#f7f1e3] px-2 py-1.5 dark:bg-[#191a18]'
+              })}
+              {renderSortHeader({
+                label: 'Title',
+                asc: 'title-asc',
+                desc: 'title-desc',
+                className: 'min-w-[14rem] px-2 py-1.5'
+              })}
+              {renderSortHeader({
+                label: 'Type',
+                asc: 'type',
+                desc: 'type-desc',
+                className: 'w-24 whitespace-nowrap px-2 py-1.5'
+              })}
+              {renderSortHeader({
+                label: 'Priority',
+                asc: 'priority-asc',
+                desc: 'priority',
+                defaultDir: 'desc',
+                className: 'w-24 whitespace-nowrap px-2 py-1.5'
+              })}
+              {renderSortHeader({
+                label: 'Sprint',
+                asc: 'sprint',
+                desc: 'sprint-desc',
+                className: 'w-36 whitespace-nowrap px-2 py-1.5'
+              })}
+              {renderSortHeader({
+                label: 'Assignee',
+                asc: 'assignee-asc',
+                desc: 'assignee-desc',
+                className: 'w-32 whitespace-nowrap px-2 py-1.5'
+              })}
+              {renderSortHeader({
+                label: 'Points',
+                asc: 'points-asc',
+                desc: 'points-desc',
+                defaultDir: 'desc',
+                align: 'right',
+                className: 'w-20 whitespace-nowrap px-2 py-1.5 text-right'
+              })}
             </tr>
           </thead>
-          <tbody className='divide-y divide-slate-100 font-mono text-xs dark:divide-slate-800/60'>
+          <tbody className='divide-y divide-[#dfd7c8]/70 font-mono text-xs dark:divide-[#463f37]'>
             {terminalIssues.length === 0 && (
               <tr>
-                <td colSpan={8} className='p-6 text-center text-slate-400 font-sans italic'>
+                <td colSpan={8} className='p-6 text-center font-sans italic text-[#635648] dark:text-[#c9bbaa]'>
                   No issues match this view. Clear filters or create an issue.
                 </td>
               </tr>
@@ -3542,7 +4148,7 @@ const BacklogHighDensity = ({
                   key={issue.key}
                   data-issue-row={issue.key}
                   data-child-row={isChild ? 'true' : undefined}
-                  className={`transition ${
+                  className={`transition ${issue.archivedAt ? 'opacity-75' : ''} ${
                     isSelected
                       ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/15'
                       : isChild
@@ -3550,26 +4156,36 @@ const BacklogHighDensity = ({
                         : 'hover:bg-[#f7f1e3]/80 dark:hover:bg-[#2f302b]/60'
                   }`}
                 >
-                  <td className='p-2 text-center'>
-                    <input
-                      type='checkbox'
-                      checked={isSelected}
-                      disabled={batchBusy}
-                      onChange={() => toggleSelectOne(issue.key)}
-                      aria-label={`Select ${issue.key}`}
-                      className='issueboard-checkbox'
-                    />
+                  <td className='px-1 py-0.5 text-center'>
+                    <label className='flex min-h-6 cursor-pointer items-center justify-center'>
+                      <input
+                        type='checkbox'
+                        checked={isSelected}
+                        disabled={batchBusy}
+                        onChange={() => toggleSelectOne(issue.key)}
+                        aria-label={`Select ${issue.key}`}
+                        className='issueboard-checkbox'
+                      />
+                    </label>
                   </td>
-                  <td className='sticky left-0 z-10 bg-white p-2 font-bold text-emerald-700 dark:bg-slate-900 dark:text-emerald-300'>
-                    <IssueLink issue={issue} returnTo={returnTo} className='hover:underline'>
+                  <td
+                    className={`sticky left-0 z-10 whitespace-nowrap px-2 py-0.5 font-bold ${issueKeyColorClass(issue.type, isChild)} ${
+                      isSelected
+                        ? 'bg-[#e6f0ec] dark:bg-[#22352d]'
+                        : isChild
+                          ? 'bg-[#f6f1f3] dark:bg-[#272225]'
+                          : 'bg-[#fffcf5] dark:bg-[#21221f]'
+                    }`}
+                  >
+                    <IssueLink issue={issue} returnTo={returnTo} className={`hover:underline ${FOCUS_RING}`}>
                       {issue.key}
                     </IssueLink>
                   </td>
                   <td
-                    className='p-2 font-sans font-semibold text-slate-800 dark:text-slate-200'
+                    className={`px-2 py-0.5 font-sans font-semibold ${issueTitleColorClass(issue.type, isChild)}`}
                     style={depth > 0 ? { paddingLeft: `${1 + Math.min(depth, 5) * 1.25}rem` } : undefined}
                   >
-                    <div className='flex items-center gap-2'>
+                    <div className='flex items-center gap-1.5'>
                       {children.length > 0 && (
                         <button
                           type='button'
@@ -3577,7 +4193,7 @@ const BacklogHighDensity = ({
                           aria-expanded={isExpanded}
                           aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${children.length} ${children.length === 1 ? 'subtask' : 'subtasks'} for ${issue.key}`}
                           data-testid={`toggle-children-${issue.key}`}
-                          className='inline-flex h-6 items-center gap-0.5 rounded border border-[#dfd7c8] bg-[#f7f1e3] px-1.5 font-mono text-[10px] font-bold text-[#302821] hover:border-[#145b43] hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] shrink-0'
+                          className={`inline-flex h-5 items-center gap-0.5 rounded px-1 font-mono text-[11px] font-bold text-[#635648] hover:bg-[#302821]/6 hover:text-[#145b43] dark:text-[#c9bbaa] dark:hover:bg-[#faf3e6]/10 dark:hover:text-[#88dbb6] shrink-0 ${FOCUS_RING}`}
                         >
                           {isExpanded ? (
                             <FiChevronDown className='size-3.5' aria-hidden='true' />
@@ -3595,28 +4211,45 @@ const BacklogHighDensity = ({
                       <IssueLink
                         issue={issue}
                         returnTo={returnTo}
-                        className='hover:text-emerald-600 truncate block max-w-md'
+                        className={`block max-w-md truncate hover:text-[#145b43] hover:underline dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
                       >
                         {issue.title}
                       </IssueLink>
                       <WorkStateBadge workState={issue.workState} />
+                      {issue.archivedAt && (
+                        <span className='shrink-0 text-[11px] font-bold leading-none text-[#635648] dark:text-[#c9bbaa]'>
+                          Archived
+                        </span>
+                      )}
+                      {isDone(issue) && String(issue.workState || '').toLowerCase() !== 'done' && (
+                        <span className='shrink-0 text-[11px] font-bold leading-none text-[#145b43] dark:text-[#88dbb6]'>
+                          Done
+                        </span>
+                      )}
                     </div>
                   </td>
-                  <td className='p-2 font-sans'>
-                    <span className='inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-300'>
+                  <td className='whitespace-nowrap px-2 py-0.5 font-sans'>
+                    <span
+                      className={`inline-flex items-center gap-1 text-[11px] font-bold ${issueKeyColorClass(issue.type, isChild)}`}
+                    >
                       <TypeIcon type={issue.type} />
                       <span>{issue.type}</span>
                     </span>
                   </td>
-                  <td className='p-2 font-sans'>
-                    <span className={`text-[11px] font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
+                  <td className='whitespace-nowrap px-2 py-0.5 font-sans'>
+                    <span className={`text-xs font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
                   </td>
-                  <td className='p-2 font-sans'>
+                  <td className='px-2 py-0.5 font-sans'>
                     <BacklogPicker
-                      disabled={batchBusy || pendingSprintKeys.has(issue.key)}
+                      disabled={batchBusy || pendingSprintKeys.has(issue.key) || cannotPlanIssue(issue)}
+                      variant='text'
+                      textClassName={
+                        issue.sprintId ? 'text-[#145b43] dark:text-[#88dbb6]' : 'text-[#635648] dark:text-[#c9bbaa]'
+                      }
                       value={issue.sprintId || ''}
                       onChange={(value) => onMoveSprint(issue, value || null)}
                       label={`Move ${issue.key} to sprint`}
+                      displayLabel={issue.sprintId ? sprintMap?.get(issue.sprintId)?.name || 'Past sprint' : 'Backlog'}
                       className='min-w-[7.5rem]'
                       options={[
                         { value: '', label: 'Backlog' },
@@ -3624,10 +4257,10 @@ const BacklogHighDensity = ({
                       ]}
                     />
                   </td>
-                  <td className='p-2 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
+                  <td className='max-w-[120px] truncate px-2 py-0.5 font-sans text-[#635648] dark:text-[#c9bbaa]'>
                     {issue.assignee || 'Unassigned'}
                   </td>
-                  <td className='p-2 text-right font-bold text-slate-800 dark:text-slate-200'>
+                  <td className='whitespace-nowrap px-2 py-0.5 text-right font-bold tabular-nums text-[#302821] dark:text-[#faf3e6]'>
                     {issue.estimate ?? issue.storyPoints ?? '—'}
                   </td>
                 </tr>
@@ -3637,11 +4270,11 @@ const BacklogHighDensity = ({
         </table>
 
         {/* Footer Summary */}
-        <div className='flex items-center justify-between border-t border-slate-200 bg-slate-50/50 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-950/50 dark:text-slate-400'>
+        <div className='flex items-center justify-between border-t border-[#dfd7c8] bg-[#f7f1e3]/70 px-4 py-2.5 text-xs text-[#635648] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#c9bbaa]'>
           <span>
             Showing {terminalIssues.length} issue{terminalIssues.length === 1 ? '' : 's'}
           </span>
-          <span className='font-mono font-bold text-slate-700 dark:text-slate-300'>
+          <span className='font-mono font-bold tabular-nums text-[#302821] dark:text-[#faf3e6]'>
             {totalPoints} Total Story Points
           </span>
         </div>
@@ -3652,13 +4285,16 @@ const BacklogHighDensity = ({
 
 const useWorkspaceFilters = (returnTo) => {
   const key = `issueboard-filters:${returnTo}`;
-  const [filters, setFilters] = useState({ search: '', type: '', priority: '', assignee: '' });
+  const defaults = { search: '', type: '', priority: '', assignee: '', sortBy: 'rank' };
+  const [filters, setFilters] = useState(defaults);
   useEffect(() => {
     try {
-      setFilters(JSON.parse(sessionStorage.getItem(key)) || { search: '', type: '', priority: '', assignee: '' });
+      const saved = JSON.parse(sessionStorage.getItem(key));
+      setFilters(saved ? { ...defaults, ...saved } : defaults);
     } catch {
-      setFilters({ search: '', type: '', priority: '', assignee: '' });
+      setFilters(defaults);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   const change = (field) => (value) => {
     setFilters((previous) => {
@@ -3679,7 +4315,9 @@ const useWorkspaceFilters = (returnTo) => {
     filters.priority,
     change('priority'),
     filters.assignee,
-    change('assignee')
+    change('assignee'),
+    filters.sortBy || 'rank',
+    change('sortBy')
   ];
 };
 
@@ -3717,15 +4355,26 @@ const Backlog = ({
     priorityFilter,
     setPriorityFilter,
     assigneeFilter,
-    setAssigneeFilter
+    setAssigneeFilter,
+    sortBy,
+    setSortBy
   ] = useWorkspaceFilters(returnTo);
   const [moveError, setMoveError] = useState(null);
+  const [moveErrorKey, setMoveErrorKey] = useState(null);
   const [moveNotice, setMoveNotice] = useState('');
+  const [categoryUndo, setCategoryUndo] = useState(null);
   const [filterNotice, setFilterNotice] = useState('');
   const [lastMove, setLastMove] = useState(null);
+  const [mobilePane, setMobilePane] = useState('queue');
   const [undoingMove, setUndoingMove] = useState(false);
   const [pendingSprintKeys, setPendingSprintKeys] = useState(new Set());
   const pendingSprintRef = useRef(new Set());
+  useEffect(() => {
+    if (!showSprintSidebar) setMobilePane('queue');
+  }, [showSprintSidebar]);
+  useEffect(() => {
+    if (creatingSprint && showSprintSidebar) setMobilePane('sprints');
+  }, [creatingSprint, showSprintSidebar]);
   const effectiveTypeFilter = typeFilter;
 
   if (status === 'loading') return <WorkspaceLoading />;
@@ -3737,20 +4386,12 @@ const Backlog = ({
       issues.flatMap((issue) => (issue.assignee ? issue.assignee.split(',').map((s) => s.trim()) : [])).filter(Boolean)
     )
   ].sort();
-  const normalizedSearch = search.trim().toLowerCase();
+  const sprintMap = new Map(sprints.map((s) => [s.id, s]));
+  const compiledFilter = compileBacklogFilter(search);
   const matchesBacklogFilters = (issue) => {
-    if (issue.archivedAt) return false;
     if (effectiveTypeFilter && issue.type !== effectiveTypeFilter) return false;
-    if (priorityFilter && issue.priority !== priorityFilter) return false;
-    if (!assigneeMatches(issue, assigneeFilter)) return false;
-    if (
-      normalizedSearch &&
-      !issue.key.toLowerCase().includes(normalizedSearch) &&
-      !issue.title.toLowerCase().includes(normalizedSearch) &&
-      !issue.description?.toLowerCase().includes(normalizedSearch)
-    )
-      return false;
-    return true;
+    if (!compiledFilter.ok) return true;
+    return compiledFilter.predicate(issue, sprintMap);
   };
   const directMatches = issues.filter(matchesBacklogFilters);
   const matchedParentIds = new Set();
@@ -3763,21 +4404,21 @@ const Backlog = ({
       parentId = parent.parentIssueId;
     }
   }
-  const filteredIssues = issues.filter(
-    (issue) => !issue.archivedAt && (matchesBacklogFilters(issue) || matchedParentIds.has(issue.id))
-  );
-  const filtersActive = Boolean(search || effectiveTypeFilter || priorityFilter || assigneeFilter);
+  const filteredIssues = issues.filter((issue) => matchesBacklogFilters(issue) || matchedParentIds.has(issue.id));
+  const filtersActive = Boolean(search || effectiveTypeFilter);
   const byRank = (a, b) => a.rank.localeCompare(b.rank);
   const toRows = (list) => [...list].sort(byRank).map(toDisplayIssue);
 
   const openSprints = [...sprints]
     .filter((sprint) => sprint.state === 'planned' || sprint.state === 'active')
     .sort((a, b) => (a.state === 'active' ? -1 : b.state === 'active' ? 1 : b.sequence - a.sequence));
-  const backlogIssues = toRows(filteredIssues.filter((issue) => !issue.sprintId));
+  const backlogIssues = sortBacklogIssues(toRows(filteredIssues), sortBy, sprintMap);
   const hasBacklogEpics = backlogIssues.some(
     (issue) => issue.issueType === 'epic' || issue.type?.toLowerCase() === 'epic'
   );
-  const totalBacklogCount = issues.filter((i) => !i.sprintId).length;
+  const totalBacklogCount = issues.length;
+  const readyBacklogCount = issues.filter((i) => !i.sprintId && !cannotPlanIssue(i) && !i.archivedAt).length;
+  const heldBacklogCount = issues.filter((i) => !i.sprintId && !i.archivedAt && cannotPlanIssue(i)).length;
   const activeSprint = openSprints.find((sprint) => sprint.state === 'active');
 
   const moveToSprint = async (issue, sprintId) => {
@@ -3786,6 +4427,8 @@ const Backlog = ({
     setPendingSprintKeys(new Set(pendingSprintRef.current));
     try {
       const current = issues.find((entry) => entry.key === issue.key) || issue;
+      if (sprintId && cannotPlanIssue(current))
+        throw new Error('Reopen this issue in its details before adding it to a sprint.');
       const moved = current.sprintId === sprintId ? current : await moveIssueSprint(current, sprintId);
       let updated = moved;
       if (sprintId && moved.status?.category === 'backlog') {
@@ -3799,14 +4442,17 @@ const Backlog = ({
               try {
                 await moveIssueSprint(moved, current.sprintId || null);
               } catch (rollbackError) {
+                const targetName = sprints.find((sprint) => sprint.id === sprintId)?.name || 'the selected sprint';
+                console.error('Could not reverse a partial sprint move:', rollbackError);
                 const error = new Error(
-                  `Status update failed and sprint move could not be reversed: ${rollbackError.message}`
+                  `${issue.key} is in ${targetName}, but its status did not update and its previous sprint could not be restored.`
                 );
                 error.partialMove = true;
                 throw error;
               }
             }
-            throw statusError;
+            console.error('Could not update status during sprint move:', statusError);
+            throw new Error('Status could not be updated, so the sprint move was reversed. You can try again.');
           }
         }
       }
@@ -3817,7 +4463,9 @@ const Backlog = ({
     }
   };
   const handleMoveSprint = async (issue, sprintId) => {
+    setCategoryUndo(null);
     setMoveError(null);
+    setMoveErrorKey(null);
     setMoveNotice(`Moving ${issue.key}…`);
     setLastMove(null);
     try {
@@ -3833,6 +4481,7 @@ const Backlog = ({
       );
     } catch (err) {
       setMoveNotice('');
+      setMoveErrorKey(issue.key);
       if (err.partialMove)
         setLastMove({
           key: issue.key,
@@ -3840,7 +4489,40 @@ const Backlog = ({
           toSprintId: sprintId,
           statusId: issue.statusId || issue.status?.id
         });
-      setMoveError(`${issue.key}: ${err.message}. Check its sprint and status before retrying.`);
+      setMoveError(
+        err.partialMove
+          ? `${err.message} Use Reverse move to return it to its previous sprint.`
+          : `${issue.key}: ${err.message}`
+      );
+    }
+  };
+  const handleBacklogUpdateIssue = async (issue, patch) => {
+    await updateIssue(issue, patch);
+    if (Object.prototype.hasOwnProperty.call(patch, 'categoryId')) {
+      setMoveNotice('');
+      setLastMove(null);
+      setMoveError(null);
+      setCategoryUndo({
+        key: issue.key,
+        fromId: issue.categoryId || issue.category?.id || null,
+        toId: patch.categoryId || null,
+        busy: false,
+        error: ''
+      });
+    }
+  };
+  const undoCategoryChange = async () => {
+    if (!categoryUndo || categoryUndo.busy) return;
+    const change = categoryUndo;
+    setCategoryUndo({ ...change, busy: true, error: '' });
+    try {
+      const current = issues.find((issue) => issue.key === change.key);
+      if (!current || (current.categoryId || current.category?.id || null) !== change.toId)
+        throw new Error('Issue changed since this edit. Open its details to review the category.');
+      await updateIssue(current, { categoryId: change.fromId });
+      setCategoryUndo(null);
+    } catch (error) {
+      setCategoryUndo({ ...change, busy: false, error: error.message || 'Could not undo category change.' });
     }
   };
   const restoreSprintMove = async (move) => {
@@ -3856,9 +4538,15 @@ const Backlog = ({
         try {
           await moveIssueSprint(restored, move.toSprintId);
         } catch (rollbackError) {
-          throw new Error(`Could not restore the status or reverse the sprint change: ${rollbackError.message}`);
+          console.error('Could not restore a sprint after an undo failure:', rollbackError);
+          throw new Error(
+            'The previous status and sprint could not both be restored. Open the issue details to review its current state.'
+          );
         }
-        throw statusError;
+        console.error('Could not restore a status during sprint undo:', statusError);
+        throw new Error(
+          'The previous status could not be restored. The issue remains in its current sprint; retry Undo or open its details.'
+        );
       }
     }
   };
@@ -3873,6 +4561,7 @@ const Backlog = ({
       setMoveError(null);
       setLastMove(null);
     } catch (error) {
+      setMoveErrorKey(lastMove.key);
       setMoveError(`Could not undo ${lastMove.key}: ${error.message}`);
     } finally {
       setUndoingMove(false);
@@ -3914,6 +4603,24 @@ const Backlog = ({
     return failures;
   };
   const handleBatchAssign = (keys, assignee) => executeBatch(keys, (issue) => updateIssueAssignee(issue, assignee));
+  const handleBatchUpdateField = (keys, field, value) =>
+    executeBatch(keys, (issue) => updateIssue(issue, { [field]: value }));
+  const handleUndoBatchUpdateField = async (updates, field) => {
+    const failures = [];
+    for (const update of updates) {
+      try {
+        const current = issues.find((issue) => issue.key === update.key);
+        const currentValue =
+          field === 'categoryId' ? current?.categoryId || current?.category?.id || null : current?.priority;
+        if (!current || currentValue !== update.toValue)
+          throw new Error('Issue changed since the batch update. Open its details to review it.');
+        await updateIssue(current, { [field]: update.fromValue });
+      } catch (error) {
+        failures.push({ key: update.key, message: error.message || 'Undo failed.' });
+      }
+    }
+    return failures;
+  };
   const handleUndoBatchAssign = async (assignments) => {
     const failures = [];
     for (const assignment of assignments) {
@@ -3935,17 +4642,47 @@ const Backlog = ({
         aria-label='Backlog planning summary'
         className='mb-2 border-b border-[#dfd7c8] pb-2 sm:hidden dark:border-[#463f37]'
       >
+        <span role='status' className='sr-only'>
+          Showing {mobilePane === 'queue' ? 'issue queue' : 'sprint plan'} for{' '}
+          {data.project?.name || data.project?.key || 'this project'}
+        </span>
         <div className='flex items-center justify-between gap-2'>
-          <div className='min-w-0'>
-            <p className='text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'>
-              <span className='mr-1.5 text-xs font-bold uppercase tracking-wide text-[#8d422b] dark:text-[#f2b799]'>
-                On deck
-              </span>
-              {totalBacklogCount} issues
-            </p>
-            <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
-              {activeSprint ? `Active sprint: ${activeSprint.name}` : 'No active sprint yet'}
-            </p>
+          <div className='min-w-0 flex-1'>
+            <Popover className='relative w-fit max-w-full'>
+              <PopoverButton
+                aria-label={`Switch project, current project ${data.project?.name || data.project?.key || 'unknown'}`}
+                className='inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-lg pr-2 text-sm font-semibold text-[#145b43] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
+              >
+                <span className='truncate'>{data.project?.name || data.project?.key || 'Project'}</span>
+                <FiChevronDown className='size-4 shrink-0' aria-hidden='true' />
+              </PopoverButton>
+              <PopoverPanel
+                anchor='bottom start'
+                portal
+                className='z-[80] max-h-[min(24rem,65vh)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-lg dark:border-[#463f37] dark:bg-[#21221f]'
+              >
+                <p className='px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[#635648] dark:text-[#c9bbaa]'>
+                  Switch project
+                </p>
+                {(data.projects || []).map((project) => (
+                  <Link
+                    key={project.key}
+                    href={workspaceHref('backlog', { project: project.key })}
+                    aria-current={project.key === data.project?.key ? 'page' : undefined}
+                    className='flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[#302821] hover:bg-[#e9f2eb] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#294638]'
+                  >
+                    <span className='min-w-0 flex-1 truncate'>{project.name || project.key}</span>
+                    {project.key === data.project?.key && <span className='text-xs font-semibold'>Current</span>}
+                  </Link>
+                ))}
+                <Link
+                  href='/admin/issues?view=projects'
+                  className='flex min-h-11 items-center rounded-lg border-t border-[#dfd7c8] px-3 text-sm font-semibold text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#88dbb6]'
+                >
+                  All projects
+                </Link>
+              </PopoverPanel>
+            </Popover>
           </div>
           <Popover className='relative ml-auto'>
             <PopoverButton
@@ -3960,16 +4697,18 @@ const Backlog = ({
               className='z-[80] w-64 max-w-[calc(100vw-2rem)] rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 text-xs leading-relaxed text-[#302821] shadow-lg dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
             >
               Choose a sprint on an issue to queue it. Categories group related work; epics collect issues under a
-              shared goal. Use Table for bulk moves or assignments. Undo appears after a change.
+              shared goal. Use Bulk view for moves or assignments across several issues. Open Sprint plan to review or
+              complete an overdue sprint. Undo appears after a change.
             </PopoverPanel>
           </Popover>
           {showSprintSidebar ? (
             <button
               type='button'
-              onClick={() => document.getElementById('backlog-sprints')?.scrollIntoView({ behavior: 'smooth' })}
+              onClick={() => setMobilePane((pane) => (pane === 'queue' ? 'sprints' : 'queue'))}
+              aria-pressed={mobilePane === 'sprints'}
               className='min-h-11 shrink-0 rounded-lg border border-[#145b43] px-2.5 text-xs font-semibold text-[#145b43] dark:border-[#88dbb6] dark:text-[#88dbb6]'
             >
-              Sprints ↓
+              {mobilePane === 'queue' ? 'Sprint plan →' : '← Issues'}
             </button>
           ) : (
             <span className='max-w-24 text-right text-xs text-[#635648] dark:text-[#c9bbaa]'>
@@ -3977,6 +4716,19 @@ const Backlog = ({
             </span>
           )}
         </div>
+        <p className='text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'>
+          <span className='mr-1.5 text-xs font-bold uppercase tracking-wide text-[#8d422b] dark:text-[#f2b799]'>
+            On deck
+          </span>
+          {readyBacklogCount} ready{heldBacklogCount > 0 ? ` · ${heldBacklogCount} needs reopening` : ''}
+        </p>
+        <p
+          className={`text-xs ${activeSprint?.endsAt && sprintTimeLabel(activeSprint.endsAt).includes('overdue') ? 'font-semibold text-[#8d422b] dark:text-[#f2b799]' : 'text-[#635648] dark:text-[#c9bbaa]'}`}
+        >
+          {activeSprint
+            ? `Active sprint: ${activeSprint.name}${activeSprint.endsAt ? ` · ${sprintTimeLabel(activeSprint.endsAt)}` : ''}`
+            : 'No active sprint yet'}
+        </p>
       </section>
       {/* Top search & filters */}
       {filterNotice && (
@@ -3995,7 +4747,7 @@ const Backlog = ({
           </button>
         </p>
       )}
-      <div className='mb-3'>
+      <div className={`mb-3 ${mobilePane === 'sprints' ? 'hidden lg:block' : ''}`}>
         <Filters
           search={search}
           onSearchChange={setSearch}
@@ -4007,6 +4759,14 @@ const Backlog = ({
           onAssigneeChange={setAssigneeFilter}
           availableAssignees={availableAssignees}
           types={issueTypes.filter((type) => type !== 'subtask')}
+          showPriorityFilter={false}
+          showAssigneeFilter={false}
+          expressionHelp
+          filterError={compiledFilter.ok ? '' : compiledFilter.error}
+          filterMode={compiledFilter.ok ? compiledFilter.mode : 'empty'}
+          sortBy={sortBy}
+          onSortChange={setSortBy}
+          sortOptions={backlogLayout === 'high-density' ? null : BACKLOG_SORT_OPTIONS}
         />
       </div>
 
@@ -4047,14 +4807,47 @@ const Backlog = ({
           </button>
         </div>
       )}
+      {categoryUndo && (
+        <div
+          role={categoryUndo.error ? 'alert' : 'status'}
+          className='fixed bottom-20 left-4 right-4 z-[70] flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#145b43] bg-[#fcf8ef] p-3 text-xs text-[#145b43] shadow-lg sm:static sm:mb-3 sm:text-sm dark:border-[#88dbb6] dark:bg-[#21221f] dark:text-[#88dbb6]'
+        >
+          <span>{categoryUndo.error || `${categoryUndo.key} category updated.`}</span>
+          <button
+            type='button'
+            disabled={categoryUndo.busy}
+            onClick={undoCategoryChange}
+            className='min-h-11 font-bold underline disabled:opacity-60'
+          >
+            {categoryUndo.busy ? 'Undoing…' : 'Undo'}
+          </button>
+          <button
+            type='button'
+            onClick={() => setCategoryUndo(null)}
+            aria-label='Dismiss category change notice'
+            className='grid size-9 shrink-0 place-items-center'
+          >
+            <FiX aria-hidden='true' />
+          </button>
+        </div>
+      )}
       {moveError && (
         <div
           role='alert'
-          className={`fixed left-4 right-4 z-[70] mb-3 flex items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 shadow-lg sm:static dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-200 ${
+          className={`fixed left-4 right-4 z-[70] mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 shadow-lg sm:static dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-200 ${
             backlogLayout === 'high-density' ? 'bottom-48' : 'bottom-20'
           }`}
         >
-          <span>{moveError}</span>
+          <span className='min-w-0 basis-full'>{moveError}</span>
+          {moveErrorKey && issues.find((issue) => issue.key === moveErrorKey) && (
+            <IssueLink
+              issue={issues.find((issue) => issue.key === moveErrorKey)}
+              returnTo={returnTo}
+              className='inline-flex min-h-11 shrink-0 items-center underline'
+            >
+              Open issue
+            </IssueLink>
+          )}
           {lastMove && (
             <button
               type='button'
@@ -4067,7 +4860,10 @@ const Backlog = ({
           )}
           <button
             type='button'
-            onClick={() => setMoveError(null)}
+            onClick={() => {
+              setMoveError(null);
+              setMoveErrorKey(null);
+            }}
             aria-label='Dismiss move error'
             className='grid size-9 shrink-0 place-items-center'
           >
@@ -4077,12 +4873,14 @@ const Backlog = ({
       )}
 
       {creatingSprint && !data.partialErrors?.includes('sprints') && (
-        <NewSprintForm onCreate={createSprint} onClose={() => setCreatingSprint(false)} />
+        <div className={mobilePane === 'queue' && showSprintSidebar ? 'hidden lg:block' : ''}>
+          <NewSprintForm onCreate={createSprint} onClose={() => setCreatingSprint(false)} />
+        </div>
       )}
 
       <div className='flex flex-col lg:flex-row items-start gap-4'>
         {/* Main Left Column: Backlog Epics or Linear Terminal */}
-        <div className='flex-1 min-w-0 w-full'>
+        <div className={`flex-1 min-w-0 w-full ${mobilePane === 'sprints' ? 'hidden lg:block' : ''}`}>
           {backlogLayout === 'high-density' ? (
             <section className='mb-4'>
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
@@ -4098,14 +4896,20 @@ const Backlog = ({
                 projectKey={data.project?.key}
                 issues={backlogIssues}
                 sprints={openSprints}
+                sprintMap={sprintMap}
+                categories={data.categories || []}
                 returnTo={returnTo}
                 availableAssignees={availableAssignees}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
                 onMoveSprint={handleMoveSprint}
                 pendingSprintKeys={pendingSprintKeys}
                 onBatchMoveSprint={handleBatchMoveSprint}
                 onUndoBatchMove={handleUndoBatchMove}
                 onBatchAssign={handleBatchAssign}
                 onUndoBatchAssign={handleUndoBatchAssign}
+                onBatchUpdateField={handleBatchUpdateField}
+                onUndoBatchUpdateField={handleUndoBatchUpdateField}
                 onCreateIssue={onCreateIssue}
               />
             </section>
@@ -4114,11 +4918,10 @@ const Backlog = ({
               {hasBacklogEpics && (
                 <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                   <div className='flex items-center gap-2'>
-                    <span className='size-2.5 rounded-full bg-amber-500' />
-                    <h2 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Grid view</h2>
-                    <span className='text-xs text-slate-600 font-mono dark:text-slate-300'>
-                      ({backlogIssues.length}{' '}
-                      {filtersActive ? `of ${issues.filter((i) => !i.sprintId).length} issues` : 'issues'})
+                    <span className='size-2.5 rounded-full bg-[#d38b30]' aria-hidden='true' />
+                    <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>Epics &amp; list</h2>
+                    <span className='font-mono text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                      ({backlogIssues.length} {filtersActive ? `of ${issues.length} issues` : 'issues'})
                     </span>
                   </div>
                   <button
@@ -4126,14 +4929,14 @@ const Backlog = ({
                     onClick={onSwitchToTable}
                     className='min-h-11 text-xs font-semibold text-[#145b43] underline dark:text-[#88dbb6] sm:hidden'
                   >
-                    Bulk edit in Table
+                    Bulk edit
                   </button>
                 </header>
               )}
               <BacklogEpicTree
                 projectKey={data.project?.key}
                 issues={backlogIssues}
-                allIssues={filteredIssues}
+                allIssues={backlogIssues}
                 rollupIssues={toRows(issues.filter((issue) => !issue.archivedAt))}
                 filtersActive={filtersActive}
                 onClearFilters={() => {
@@ -4143,12 +4946,13 @@ const Backlog = ({
                   setAssigneeFilter('');
                 }}
                 sprints={openSprints}
+                sprintMap={sprintMap}
                 categories={data.categories || []}
                 returnTo={returnTo}
                 onMoveSprint={handleMoveSprint}
                 pendingSprintKeys={pendingSprintKeys}
                 onCreateIssue={data.createIssue}
-                onUpdateIssue={updateIssue}
+                onUpdateIssue={handleBacklogUpdateIssue}
                 onCreateIssueModal={onCreateIssueModal}
                 onSwitchToTable={onSwitchToTable}
               />
@@ -4163,7 +4967,7 @@ const Backlog = ({
               <DatastoreUnavailableNotice error='Sprint data is unavailable.' onRetry={data.reload} />
             </aside>
           ) : (
-            <div id='backlog-sprints' className='w-full lg:w-80'>
+            <div id='backlog-sprints' className={`w-full lg:w-80 ${mobilePane === 'queue' ? 'hidden lg:block' : ''}`}>
               <BacklogSprintSidebar
                 sprints={sprints}
                 issues={issues}
@@ -4186,6 +4990,7 @@ const BoardCard = ({
   returnTo,
   onDragStart,
   onDragEnd,
+  isDragging = false,
   assigneeOptions = [],
   onAssigneeChange,
   onRefresh,
@@ -4193,22 +4998,21 @@ const BoardCard = ({
   statuses = [],
   movePending = false,
   moveFailure,
+  onDismissMoveFailure,
   onMove,
   selectionMode = false,
   selected = false,
   onSelect
 }) => {
-  const [checklistOpen, setChecklistOpen] = useState(false);
-  const [visibleItemCount, setVisibleItemCount] = useState(3);
+  const [visibleItemCount, setVisibleItemCount] = useState(5);
   const [refreshing, setRefreshing] = useState(false);
   const [assignmentBusy, setAssignmentBusy] = useState(false);
   const checklist = useBoardChecklist(issue.key, issue.checklistCount, issue.checklistLinkedItems);
   const checklistItems = checklist.items;
-  const cardBusy = movePending || assignmentBusy || checklist.busy || refreshing;
+  const moveBusy = movePending || refreshing;
   const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? issue.checklistCompletedCount;
   const checklistTotal = checklistItems?.length ?? issue.checklistItemCount;
   const hasProgress = Number.isFinite(checklistTotal) && Number.isFinite(checklistDone);
-  const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
   const currentStatusIndex = statuses.findIndex((status) => status.id === issue.statusId);
   const nextStatus = currentStatusIndex >= 0 ? statuses[currentStatusIndex + 1] : null;
 
@@ -4216,9 +5020,10 @@ const BoardCard = ({
     <article
       data-board-issue={issue.key}
       onKeyDown={(event) => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !event.target.closest('a')) return;
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        if (event.target.closest('input, select, textarea, [role="dialog"]')) return;
         const key = event.key.toLowerCase();
-        if (key === 'm' && !readOnly && !cardBusy) {
+        if (key === 'm' && !readOnly && !moveBusy) {
           const select = event.currentTarget.querySelector('select');
           if (select) {
             event.preventDefault();
@@ -4234,39 +5039,54 @@ const BoardCard = ({
           }
         }
       }}
-      className={`mb-2 min-w-0 rounded-xl border bg-white p-2.5 dark:bg-slate-950 ${selected ? 'border-[#145b43] ring-1 ring-[#145b43] dark:border-[#88dbb6] dark:ring-[#88dbb6]' : 'border-slate-200 dark:border-slate-800'}`}
+      className={`mb-2 min-w-0 rounded-xl border bg-[#fffcf5] p-2.5 shadow-[0_1px_2px_rgba(48,40,33,0.05)] transition dark:bg-[#21221f] ${
+        isDragging ? 'opacity-50 ring-2 ring-[#145b43]/50 dark:ring-[#88dbb6]/50' : ''
+      } ${
+        selected
+          ? 'border-[#145b43] ring-1 ring-[#145b43] dark:border-[#88dbb6] dark:ring-[#88dbb6]'
+          : 'border-[#dfd7c8] hover:border-[#bfb3a0] dark:border-[#463f37] dark:hover:border-[#635648]'
+      }`}
     >
       {selectionMode && (
-        <label className='flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300'>
+        <label className='mb-1.5 flex min-h-11 sm:min-h-8 cursor-pointer items-center gap-2 border-b border-[#dfd7c8]/70 pb-1.5 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:text-[#faf3e6]'>
           <input
             type='checkbox'
             checked={selected}
-            disabled={cardBusy}
+            disabled={moveBusy}
             onChange={() => onSelect?.(issue.key)}
-            className='size-4 accent-emerald-700'
+            className={`size-4 accent-[#145b43] dark:accent-[#88dbb6] ${FOCUS_RING}`}
           />
           Select {issue.key}
         </label>
       )}
-      <div className='flex min-w-0 items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300'>
-        {!readOnly && !cardBusy && !selectionMode && (
+      <div className='flex min-w-0 items-center gap-1.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+        {!readOnly && !selectionMode && (
           <span
-            draggable
+            draggable={!moveBusy && !assignmentBusy}
             onDragStart={(event) => {
+              if (moveBusy || assignmentBusy) {
+                event.preventDefault();
+                return;
+              }
               event.dataTransfer.setData(BOARD_DRAG_TYPE, issue.key);
               event.dataTransfer.effectAllowed = 'move';
               onDragStart?.(issue.key);
             }}
             onDragEnd={onDragEnd}
-            title='Drag to another status'
-            className='hidden size-6 shrink-0 items-center justify-center cursor-grab touch-none text-slate-600 active:cursor-grabbing dark:text-slate-300 md:inline-flex'
+            title={moveBusy || assignmentBusy ? 'Saving change…' : 'Drag to another status'}
+            className={`hidden size-6 shrink-0 items-center justify-center touch-none text-[#635648] dark:text-[#c9bbaa] md:inline-flex ${
+              moveBusy || assignmentBusy ? 'cursor-not-allowed opacity-30' : 'cursor-grab active:cursor-grabbing'
+            }`}
             aria-hidden='true'
           >
             <FiMove className='size-4' />
           </span>
         )}
         <TypeIcon type={issue.type} />
-        <span className='min-w-0 flex-1 truncate font-mono font-semibold' title={issue.key}>
+        <span
+          className={`min-w-0 flex-1 truncate font-mono font-semibold ${issueKeyColorClass(issue.type, true)}`}
+          title={issue.key}
+        >
           {issue.key}
         </span>
         <SeverityCapsule priority={issue.priority} />
@@ -4278,82 +5098,155 @@ const BoardCard = ({
         keyboardShortcuts={
           (!readOnly ? ['M'] : []).concat(issue.checklistCount > 0 ? ['C'] : []).join(' ') || undefined
         }
-        className='group mt-2 flex min-w-0 items-start gap-1.5 rounded-sm text-[#302821] outline-offset-2 hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:text-[#88dbb6]'
+        className={`group mt-2 flex min-h-11 sm:min-h-0 min-w-0 items-start gap-1.5 rounded-sm hover:opacity-90 ${issueTitleColorClass(issue.type, true)} ${FOCUS_RING}`}
       >
         <h3 className='min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug group-hover:underline group-focus-visible:underline'>
           {issue.title}
         </h3>
-        <FiArrowUpRight aria-hidden='true' className='mt-0.5 size-3.5 shrink-0 text-slate-600 dark:text-slate-300' />
-        <span className='sr-only'>Open issue details</span>
+        <FiArrowUpRight aria-hidden='true' className='mt-0.5 size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
       </IssueLink>
-      {issue.issueType !== 'subtask' && <p className='mt-1 text-xs text-slate-600 dark:text-slate-300'>{issue.type}</p>}
+      {issue.issueType !== 'subtask' && (
+        <p className='mt-0.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>{issue.type}</p>
+      )}
 
       {(issue.checklistCount > 0 || typeof issue.estimate === 'number') && (
-        <div className='mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0'>
+        <div className='mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0'>
           {issue.checklistCount > 0 && (
-            <button
-              type='button'
-              data-checklist-toggle
-              aria-expanded={checklistOpen}
-              disabled={checklist.busy}
-              aria-controls={checklistOpen ? `board-checklist-${issue.key}` : undefined}
-              onClick={() => {
-                const nextOpen = !checklistOpen;
-                setChecklistOpen(nextOpen);
-                if (nextOpen && checklistItems === null) checklist.load();
-              }}
-              className='flex min-h-11 sm:min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
-            >
-              <FiCheckSquare className='size-3.5 shrink-0' aria-hidden='true' />
-              <span>
-                {hasProgress
-                  ? checklistTotal
-                    ? `Checklist ${checklistDone}/${checklistTotal}`
-                    : 'Checklist empty'
-                  : 'Checklist'}
-              </span>
-              {hasProgress && checklistTotal > 0 && <span className='sr-only'> checklist items complete</span>}
-              {hasProgress && checklistTotal > 0 && (
-                <span
-                  aria-hidden='true'
-                  className='h-1.5 w-5 shrink-0 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700'
-                >
-                  <span className='block h-full bg-[#145b43] dark:bg-[#88dbb6]' style={{ width: `${checklistPct}%` }} />
-                </span>
+            <Popover className='relative min-w-0 flex-1'>
+              {({ open }) => (
+                <>
+                  <PopoverButton
+                    type='button'
+                    data-checklist-toggle
+                    aria-expanded={open}
+                    onClick={() => {
+                      if (!open && checklistItems === null) checklist.load();
+                    }}
+                    className={`flex min-h-11 sm:min-h-8 min-w-0 items-center gap-1.5 rounded-md px-1 -ml-1 text-xs font-semibold text-[#145b43] hover:bg-[#145b43]/10 dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 ${FOCUS_RING}`}
+                  >
+                    <FiCheckSquare className='size-3.5 shrink-0' aria-hidden='true' />
+                    <span className='truncate tabular-nums'>
+                      {hasProgress
+                        ? checklistTotal
+                          ? `Checklist ${checklistDone}/${checklistTotal}`
+                          : 'Checklist empty'
+                        : 'Checklist'}
+                    </span>
+                    <FiChevronDown
+                      aria-hidden='true'
+                      className={`size-3 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+                    />
+                  </PopoverButton>
+                  <PopoverPanel
+                    anchor='bottom start'
+                    portal
+                    className='z-[70] w-72 max-w-[calc(100vw-2rem)] rounded-xl border border-[#dfd7c8] bg-[#fffcf5] p-3 text-xs text-[#302821] shadow-xl [--anchor-gap:6px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    <div className='mb-2 flex items-center justify-between gap-2 border-b border-[#dfd7c8] pb-2 dark:border-[#463f37]'>
+                      <span className='font-semibold'>
+                        Checklist{' '}
+                        {hasProgress && checklistTotal > 0 ? (
+                          <span className='tabular-nums text-[#635648] dark:text-[#c9bbaa]'>
+                            {checklistDone}/{checklistTotal}
+                          </span>
+                        ) : null}
+                      </span>
+                      <span className='font-mono text-[11px] text-[#635648] dark:text-[#c9bbaa]'>{issue.key}</span>
+                    </div>
+                    <span className='sr-only' role='status' aria-live='polite'>
+                      {checklist.busy ? 'Saving checklist…' : checklist.notice}
+                    </span>
+                    {checklist.loading && (
+                      <p role='status' className='py-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                        Loading checklist…
+                      </p>
+                    )}
+                    {checklist.error && (
+                      <div
+                        role='alert'
+                        className='mb-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+                      >
+                        <p>{checklist.error}</p>
+                        <button
+                          type='button'
+                          onClick={checklist.retry}
+                          className={`mt-1 min-h-11 sm:min-h-7 rounded border border-current/25 px-2 font-semibold ${FOCUS_RING}`}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+                    {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
+                      <p className='py-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>No checklist items yet.</p>
+                    )}
+                    <ul
+                      aria-busy={checklist.loading || checklist.busy}
+                      className='max-h-64 overflow-y-auto divide-y divide-[#dfd7c8]/60 dark:divide-[#463f37]'
+                    >
+                      {checklistItems?.slice(0, visibleItemCount).map((item) => (
+                        <li key={item.id}>
+                          <label className='flex min-h-11 cursor-pointer items-center gap-2.5 py-1.5'>
+                            <input
+                              type='checkbox'
+                              checked={Boolean(item.isComplete)}
+                              disabled={readOnly || checklist.busy}
+                              onChange={() => {
+                                if (!readOnly) checklist.toggle(item);
+                              }}
+                              className={`size-4 shrink-0 rounded border-[#635648] accent-[#145b43] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#c9bbaa] dark:accent-[#88dbb6] ${FOCUS_RING}`}
+                            />
+                            <span
+                              className={`min-w-0 break-words ${item.isComplete ? 'line-through text-[#635648] dark:text-[#c9bbaa]' : ''}`}
+                            >
+                              {item.body}
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    {(checklistItems?.length || 0) > 5 && (
+                      <button
+                        type='button'
+                        onClick={() => setVisibleItemCount((count) => (count < checklistItems.length ? count + 5 : 5))}
+                        className={`mt-1 min-h-11 sm:min-h-8 w-full rounded-md text-left text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6] ${FOCUS_RING}`}
+                      >
+                        {visibleItemCount < checklistItems.length
+                          ? `Show more (${checklistItems.length - visibleItemCount} remaining)`
+                          : 'Show fewer'}
+                      </button>
+                    )}
+                  </PopoverPanel>
+                </>
               )}
-              <FiChevronDown aria-hidden='true' className={`size-3 shrink-0 ${checklistOpen ? 'rotate-180' : ''}`} />
-            </button>
+            </Popover>
           )}
           {typeof issue.estimate === 'number' && (
-            <span className='ml-auto shrink-0 text-xs tabular-nums text-slate-600 dark:text-slate-300'>
+            <span className='ml-auto shrink-0 text-xs tabular-nums text-[#635648] dark:text-[#c9bbaa]'>
               {issue.estimate} pts
             </span>
           )}
         </div>
       )}
 
-      <div className='mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-1 border-t border-slate-200 pt-1.5 dark:border-slate-800'>
-        {!readOnly && statuses.length > 0 ? (
-          <label
-            className={`relative flex min-h-11 min-w-0 flex-1 items-center gap-1 text-xs ${issue.status.length > 12 ? 'basis-full' : ''}`}
-          >
-            <span
-              aria-hidden='true'
-              className='shrink-0 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400'
+      <div className='mt-2.5 flex flex-col gap-1.5 border-t border-[#dfd7c8]/80 pt-2 dark:border-[#463f37]'>
+        {/* Row 1: full-width status pill + Advance button */}
+        <div className='flex w-full min-w-0 items-center gap-1.5'>
+          {!readOnly && statuses.length > 0 ? (
+            <div
+              className={`relative inline-flex min-h-11 sm:min-h-8 min-w-0 flex-1 items-center rounded-full focus-within:outline focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#d38b30] ${moveBusy ? 'opacity-60' : ''}`}
             >
-              Status
-            </span>
-            <span className='sr-only'>{movePending ? 'Moving…' : 'Move to workflow status'}</span>
-            <span className='relative inline-flex min-h-11 min-w-0 flex-1 items-center rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#d38b30]'>
               <span
                 aria-hidden='true'
-                className={`pointer-events-none inline-flex h-7 max-w-full items-center rounded-full border border-slate-400 bg-slate-100 py-0.5 pl-3 pr-7 text-xs font-semibold text-slate-800 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100 ${cardBusy ? 'opacity-60' : ''}`}
+                className='relative inline-flex h-8 w-full min-w-0 items-center rounded-full border border-[#bfb3a0] bg-[#f7f1e3] pl-3 pr-7 text-xs font-semibold text-[#302821] dark:border-[#5e554a] dark:bg-[#191a18] dark:text-[#faf3e6]'
               >
-                <span className='truncate'>{issue.status}</span>
-                <FiChevronDown className='absolute right-2 size-3.5 text-slate-600 dark:text-slate-300' />
+                <span className='truncate'>{movePending ? 'Moving…' : issue.status}</span>
+                <FiChevronDown
+                  aria-hidden='true'
+                  className='pointer-events-none absolute right-2.5 size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]'
+                />
               </span>
               <select
-                disabled={cardBusy}
+                disabled={moveBusy}
                 aria-busy={movePending}
                 aria-label={`Move ${issue.key} to status`}
                 title={issue.status}
@@ -4367,50 +5260,64 @@ const BoardCard = ({
                   </option>
                 ))}
               </select>
+            </div>
+          ) : (
+            <span className='inline-flex h-8 min-w-0 flex-1 items-center rounded-full border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+              <span className='truncate'>{issue.status}</span>
             </span>
-          </label>
-        ) : (
-          <span className='text-xs font-semibold text-slate-700 dark:text-slate-300'>{issue.status}</span>
-        )}
-        {!readOnly && nextStatus && (
-          <button
-            type='button'
-            disabled={cardBusy}
-            onClick={() => onMove(nextStatus.id)}
-            title={`Advance to ${nextStatus.name}`}
-            aria-label={`Advance ${issue.key} to ${nextStatus.name}`}
-            className='flex size-8 shrink-0 items-center justify-center rounded-full border border-slate-300 text-slate-600 hover:border-[#145b43] hover:text-[#145b43] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
-          >
-            <FiArrowRight className='size-3.5' aria-hidden='true' />
-          </button>
-        )}
-        <div className='min-w-0 max-w-[55%] has-[[data-assignment-error]]:w-full has-[[data-assignment-error]]:max-w-full'>
+          )}
+          {!readOnly && nextStatus && (
+            <button
+              type='button'
+              data-advance-status={issue.key}
+              disabled={moveBusy}
+              onClick={() => onMove(nextStatus.id)}
+              title={`Advance to ${nextStatus.name}`}
+              aria-label={`Advance ${issue.key} to ${nextStatus.name}`}
+              className={`flex size-11 sm:size-8 shrink-0 items-center justify-center rounded-full border border-[#bfb3a0] bg-[#fcf8ef] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#5e554a] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
+            >
+              <FiArrowRight className='size-3.5' aria-hidden='true' />
+            </button>
+          )}
+        </div>
+
+        {/* Row 2: full-width assignee */}
+        <div className='w-full min-w-0'>
           <AssigneeDropdown
             currentAssignee={issue.assignee}
             readOnly={readOnly}
             options={assigneeOptions}
             onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
             onRefresh={onRefresh}
-            locked={movePending || checklist.busy || refreshing}
+            locked={moveBusy}
             onBusyChange={setAssignmentBusy}
             compact
+            fullWidth
+            align='left'
             dropUp
           />
         </div>
-        {movePending && (
-          <span role='status' className='w-full text-xs text-slate-600 dark:text-slate-300'>
-            Moving…
-          </span>
-        )}
+
         {moveFailure && (
-          <div role='alert' className='w-full text-xs text-rose-800 dark:text-rose-300'>
-            <p>Could not move to {moveFailure.statusName}. Retry or refresh the issue.</p>
-            <div className='flex flex-wrap gap-3'>
+          <div
+            role={moveFailure.refreshed ? 'status' : 'alert'}
+            className={`w-full rounded-lg border p-2 text-xs ${
+              moveFailure.refreshed
+                ? 'border-[#145b43]/30 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/30 dark:bg-[#88dbb6]/10 dark:text-[#88dbb6]'
+                : 'border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200'
+            }`}
+          >
+            <p>
+              {moveFailure.refreshed
+                ? `Issue refreshed. Retry moving to ${moveFailure.statusName}.`
+                : moveFailure.reason || `Could not move to ${moveFailure.statusName}. Retry or refresh the issue.`}
+            </p>
+            <div className='mt-1.5 flex flex-wrap gap-2'>
               <button
                 type='button'
-                disabled={cardBusy}
+                disabled={moveBusy}
                 onClick={() => onMove(moveFailure.statusId)}
-                className='min-h-11 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800 dark:bg-slate-950 dark:text-rose-300'
+                className={`min-h-11 sm:min-h-7 rounded border border-current/25 bg-[#fffcf5] px-2.5 font-semibold disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#21221f] ${FOCUS_RING}`}
               >
                 Retry move
               </button>
@@ -4428,75 +5335,25 @@ const BoardCard = ({
                       setRefreshing(false);
                     }
                   }}
-                  className='min-h-11 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-800 disabled:cursor-not-allowed disabled:opacity-60 dark:border-rose-800 dark:bg-slate-950 dark:text-rose-300'
+                  className={`min-h-11 sm:min-h-7 rounded border border-current/25 bg-[#fffcf5] px-2.5 font-semibold disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#21221f] ${FOCUS_RING}`}
                 >
                   {refreshing ? 'Refreshing…' : 'Refresh issue'}
+                </button>
+              )}
+              {onDismissMoveFailure && (
+                <button
+                  type='button'
+                  disabled={moveBusy}
+                  onClick={onDismissMoveFailure}
+                  className={`min-h-11 sm:min-h-7 rounded px-2 font-medium underline disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`}
+                >
+                  Dismiss
                 </button>
               )}
             </div>
           </div>
         )}
       </div>
-
-      {checklistOpen && (
-        <div
-          id={`board-checklist-${issue.key}`}
-          className='mt-2 space-y-1 border-t border-slate-200 pt-1 dark:border-slate-800'
-        >
-          {checklist.loading && (
-            <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
-              Loading checklist…
-            </p>
-          )}
-          {checklist.busy && (
-            <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
-              Saving checklist…
-            </p>
-          )}
-          {checklist.error && (
-            <div role='alert' className='text-xs text-rose-800 dark:text-rose-300'>
-              <span>{checklist.error}</span>{' '}
-              <button type='button' onClick={checklist.retry} className='min-h-11 font-bold underline'>
-                Retry
-              </button>
-            </div>
-          )}
-          {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
-            <p className='text-xs text-slate-600 dark:text-slate-300'>No checklist items yet.</p>
-          )}
-          <ul aria-busy={checklist.loading || checklist.busy} className='text-xs text-slate-700 dark:text-slate-200'>
-            {checklistItems?.slice(0, visibleItemCount).map((item) => (
-              <li key={item.id} className='border-b border-slate-100 last:border-b-0 dark:border-slate-800'>
-                <label className='flex min-h-11 cursor-pointer items-center gap-2 py-2'>
-                  <input
-                    type='checkbox'
-                    checked={Boolean(item.isComplete)}
-                    disabled={readOnly || cardBusy}
-                    onChange={() => {
-                      if (!readOnly) checklist.toggle(item);
-                    }}
-                    className='size-4 shrink-0 rounded border-slate-600 text-emerald-700 focus:ring-emerald-600 dark:border-slate-400'
-                  />
-                  <span
-                    className={`min-w-0 break-words ${item.isComplete ? 'line-through text-slate-600 dark:text-slate-300' : ''}`}
-                  >
-                    {item.body}
-                  </span>
-                </label>
-              </li>
-            ))}
-          </ul>
-          {(checklistItems?.length || 0) > visibleItemCount && (
-            <button
-              type='button'
-              onClick={() => setVisibleItemCount((count) => count + 5)}
-              className='min-h-11 w-full text-left text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6]'
-            >
-              Show more ({checklistItems.length - visibleItemCount} remaining)
-            </button>
-          )}
-        </div>
-      )}
     </article>
   );
 };
@@ -4711,6 +5568,7 @@ const StoryPod = ({
   setDragIssueKey,
   onMoveSubtask,
   moveFailures = {},
+  onDismissMoveFailure,
   onRefreshIssue,
   quickCreateParent,
   setQuickCreateParent,
@@ -4965,7 +5823,7 @@ const StoryPod = ({
       )}
       {/* Pod Body: Active Columns */}
       {!isCollapsed && parentSubtasks.length > 0 && (
-        <div onScroll={handleBoardScroll} className='sprint-board-scroll p-4 bg-slate-50/40 dark:bg-slate-950/40'>
+        <div onScroll={handleBoardScroll} className='sprint-board-scroll bg-[#f7f1e3]/55 p-4 dark:bg-[#191a18]'>
           <div
             className='grid gap-4'
             style={{
@@ -4978,7 +5836,7 @@ const StoryPod = ({
               return (
                 <div
                   key={columnStatus.id}
-                  className={`min-h-11 border-b border-slate-200 py-3 last:border-b-0 dark:border-slate-800 ${dragIssueKey && parentSubtasks.some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''}`}
+                  className={`min-h-11 rounded-xl border-b border-[#dfd7c8] py-3 last:border-b-0 dark:border-[#463f37] ${dragIssueKey && parentSubtasks.some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/10' : ''}`}
                   onDragOver={(event) => {
                     if (
                       !readOnly &&
@@ -5014,7 +5872,9 @@ const StoryPod = ({
                       returnTo={returnTo}
                       onDragStart={setDragIssueKey}
                       onDragEnd={() => setDragIssueKey(null)}
+                      isDragging={dragIssueKey === subtask.key}
                       moveFailure={moveFailures[subtask.key]}
+                      onDismissMoveFailure={() => onDismissMoveFailure?.(subtask.key)}
                       onRefresh={() => onRefreshIssue(subtask.key)}
                       readOnly={readOnly}
                       movePending={pendingMoves.has(subtask.key)}
@@ -5057,12 +5917,12 @@ const Board = ({
   const focusAfterMove = useRef(null);
   useEffect(() => {
     if (!moveNotice || !focusAfterMove.current) return;
-    const { source, label } = focusAfterMove.current;
+    const { source, label, advanceKey } = focusAfterMove.current;
     focusAfterMove.current = null;
     if (document.activeElement !== document.body && document.activeElement !== source) return;
-    const target = Array.from(document.querySelectorAll('select')).find(
-      (element) => element.getAttribute('aria-label') === label
-    );
+    const target =
+      (advanceKey ? document.querySelector(`[data-advance-status="${advanceKey}"]`) : null) ||
+      Array.from(document.querySelectorAll('select')).find((element) => element.getAttribute('aria-label') === label);
     (target || noticeRef.current)?.focus();
   }, [moveNotice]);
   const [undoMove, setUndoMove] = useState(null);
@@ -5083,7 +5943,9 @@ const Board = ({
     priorityFilter,
     setPriorityFilter,
     assigneeFilter,
-    setAssigneeFilter
+    setAssigneeFilter,
+    sortBy,
+    setSortBy
   ] = useWorkspaceFilters(returnTo);
   const [collapsedPods, setCollapsedPods] = useState({});
   const boardPodsStorageKey = issueHierarchyStorageKey(project?.key, 'board-pods');
@@ -5253,18 +6115,33 @@ const Board = ({
       setMoveError(err.message || 'Could not change work state.');
     }
   };
+  const dismissMoveFailure = (issueKey) => {
+    setMoveFailures((current) => {
+      if (!current[issueKey]) return current;
+      const next = { ...current };
+      delete next[issueKey];
+      return next;
+    });
+  };
   const refreshBoardIssue = async (issueKey) => {
     try {
       await data.refreshIssue(issueKey);
+      setMoveFailures((current) =>
+        current[issueKey] ? { ...current, [issueKey]: { ...current[issueKey], refreshed: true, reason: '' } } : current
+      );
     } catch {
-      setMoveError(`Could not refresh ${issueKey}. Try again.`);
+      setMoveFailures((current) =>
+        current[issueKey]
+          ? { ...current, [issueKey]: { ...current[issueKey], refreshed: false, reason: 'Refresh failed. Try again.' } }
+          : current
+      );
       throw new Error('Refresh failed');
     }
   };
   const move = async (issue, statusId) => {
     if (movingKeys.current.has(issue.key)) return;
     if (statusId === issue.status?.id) {
-      setMoveFailures((current) => ({ ...current, [issue.key]: null }));
+      dismissMoveFailure(issue.key);
       return;
     }
     if (isClosedSprint) {
@@ -5274,13 +6151,17 @@ const Board = ({
     movingKeys.current.add(issue.key);
     setPendingMoves(new Set(movingKeys.current));
     setMoveError(null);
-    setMoveFailures((current) => ({ ...current, [issue.key]: null }));
+    dismissMoveFailure(issue.key);
     const previousStatusId = issue.status?.id;
     const source = document.activeElement;
     const label = `Move ${issue.key} to status`;
+    const isSelectTrigger = source?.getAttribute('aria-label') === label;
+    const isAdvanceTrigger = source?.getAttribute('data-advance-status') === issue.key;
     try {
       const movedIssue = await moveIssueStatus(issue, statusId);
-      if (source?.getAttribute('aria-label') === label) focusAfterMove.current = { source, label };
+      if (isSelectTrigger || isAdvanceTrigger) {
+        focusAfterMove.current = { source, label, advanceKey: isAdvanceTrigger ? issue.key : null };
+      }
       setMoveNotice(
         `${issue.key} moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
       );
@@ -5292,14 +6173,19 @@ const Board = ({
         statusName: statuses.find((entry) => entry.id === statusId)?.name || 'destination'
       });
     } catch (moveErr) {
+      const raw = String(moveErr?.message || '');
+      const statusName = statuses.find((entry) => entry.id === statusId)?.name || 'selected status';
+      const reason = /conflict|changed|stale|updated/i.test(raw)
+        ? `Issue changed before moving to ${statusName}. Refresh and retry.`
+        : /network|fetch|offline/i.test(raw)
+          ? `Offline — could not move to ${statusName}. Retry when back online.`
+          : /forbidden|unauthorized|permission/i.test(raw)
+            ? `You do not have permission to move this issue to ${statusName}.`
+            : `Could not move to ${statusName}. Retry or refresh the issue.`;
       setMoveFailures((current) => ({
         ...current,
-        [issue.key]: {
-          statusId,
-          statusName: statuses.find((entry) => entry.id === statusId)?.name || 'selected status'
-        }
+        [issue.key]: { statusId, statusName, reason, refreshed: false }
       }));
-      setMoveError(`Could not move ${issue.key}. Retry on its card, or refresh the issue if it changed.`);
     } finally {
       movingKeys.current.delete(issue.key);
       setPendingMoves(new Set(movingKeys.current));
@@ -5793,10 +6679,10 @@ const Board = ({
                 return (
                   <section
                     key={issue.key}
-                    className='grid border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950'
+                    className='grid border-t border-[#dfd7c8] bg-[#f7f1e3]/55 dark:border-[#463f37] dark:bg-[#191a18]'
                     style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
                   >
-                    <div className='sticky left-3 z-10 border-r border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900'>
+                    <div className='sticky left-3 z-10 border-r border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f]'>
                       <ParentIssueCard
                         issue={displayParent(issue)}
                         returnTo={returnTo}
@@ -5815,7 +6701,7 @@ const Board = ({
                       return (
                         <div
                           key={columnStatus.id}
-                          className={`min-h-12 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 ${dragIssueKey && (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''}`}
+                          className={`min-h-12 border-r border-[#dfd7c8]/80 p-3 last:border-r-0 dark:border-[#463f37] ${dragIssueKey && (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/10' : ''}`}
                           onDragOver={(event) => {
                             if (
                               !isClosedSprint &&
@@ -5844,7 +6730,9 @@ const Board = ({
                               returnTo={returnTo}
                               onDragStart={setDragIssueKey}
                               onDragEnd={() => setDragIssueKey(null)}
+                              isDragging={dragIssueKey === subtask.key}
                               moveFailure={moveFailures[subtask.key]}
+                              onDismissMoveFailure={() => dismissMoveFailure(subtask.key)}
                               onRefresh={() => refreshBoardIssue(subtask.key)}
                               readOnly={isClosedSprint}
                               movePending={pendingMoves.has(subtask.key)}
@@ -5975,6 +6863,7 @@ const Board = ({
                 setDragIssueKey={setDragIssueKey}
                 onMoveSubtask={move}
                 moveFailures={moveFailures}
+                onDismissMoveFailure={dismissMoveFailure}
                 onRefreshIssue={refreshBoardIssue}
                 quickCreateParent={quickCreateParent}
                 setQuickCreateParent={setQuickCreateParent}
@@ -6847,8 +7736,12 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     }
   }, []);
 
+  const [showSprintSidebar, setShowSprintSidebar] = useState(true);
+
   const handleSwitchBacklogLayout = useCallback((newLayout) => {
     setBacklogLayout(newLayout);
+    if (newLayout === 'high-density') setShowSprintSidebar(false);
+    else if (newLayout === 'epic-tree') setShowSprintSidebar(true);
     try {
       localStorage.setItem('issueboard:backlogLayout', newLayout);
     } catch {
@@ -6907,8 +7800,6 @@ const IssueboardWorkspace = ({ adminEmail }) => {
     },
     [router]
   );
-
-  const [showSprintSidebar, setShowSprintSidebar] = useState(true);
 
   useEffect(() => {
     try {
@@ -7034,7 +7925,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         <>
           <details className='relative sm:hidden'>
             <summary className='flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
-              <span>Backlog options · {backlogLayout === 'epic-tree' ? 'Grid view' : 'Table view'}</span>
+              <span>Backlog options · {backlogLayout === 'epic-tree' ? 'Epics & list' : 'Table view'}</span>
               <FiChevronDown className='size-3.5' />
             </summary>
             <div className='mt-2 flex flex-col gap-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-2.5 shadow-lg dark:border-[#463f37] dark:bg-[#21221f]'>
@@ -7053,7 +7944,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                       : 'border-[#dfd7c8] text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'
                   }`}
                 >
-                  <FiGitBranch className='size-4' /> Grid view
+                  <FiGitBranch className='size-4' /> Epics &amp; list
                 </button>
                 <button
                   type='button'
@@ -7095,75 +7986,78 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                 disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
                 className='flex min-h-[44px] items-center justify-center gap-1.5 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] disabled:opacity-50 dark:border-[#463f37] dark:text-[#faf3e6]'
               >
-                <FiCalendar className='size-4' /> Create sprint
+                <FiCalendar className='size-4' /> New Sprint
               </button>
             </div>
           </details>
 
           <div className='hidden flex-wrap items-center gap-2 sm:flex'>
             {/* Backlog layout selection */}
-            <div className='flex items-center rounded-lg border border-slate-300 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800 shadow-2xs'>
+            <div className='flex items-center rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] p-0.5 dark:border-[#463f37] dark:bg-[#191a18]'>
               <button
                 type='button'
                 onClick={() => handleSwitchBacklogLayout('epic-tree')}
-                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
+                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition ${FOCUS_RING} ${
                   backlogLayout === 'epic-tree'
-                    ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    ? 'bg-[#fffcf5] font-semibold text-[#145b43] shadow-xs dark:bg-[#2f302b] dark:text-[#88dbb6]'
+                    : 'text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6]'
                 }`}
-                title='Grid view'
-                aria-label='Grid view'
+                title='Epics & list view'
+                aria-label='Epics & list view'
                 aria-pressed={backlogLayout === 'epic-tree'}
               >
-                <FiGitBranch className='size-4' /> <span className='inline'>Grid view</span>
+                <FiGitBranch className='size-4' aria-hidden='true' /> <span className='inline'>Epics &amp; list</span>
               </button>
               <button
                 type='button'
                 onClick={() => handleSwitchBacklogLayout('high-density')}
-                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition ${
+                className={`flex min-h-8 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition ${FOCUS_RING} ${
                   backlogLayout === 'high-density'
-                    ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                    ? 'bg-[#fffcf5] font-semibold text-[#145b43] shadow-xs dark:bg-[#2f302b] dark:text-[#88dbb6]'
+                    : 'text-[#635648] hover:text-[#302821] dark:text-[#c9bbaa] dark:hover:text-[#faf3e6]'
                 }`}
                 title='Table view'
                 aria-label='Table view'
                 aria-pressed={backlogLayout === 'high-density'}
               >
-                <FiList className='size-4' /> <span className='inline'>Table view</span>
+                <FiList className='size-4' aria-hidden='true' /> <span className='inline'>Table view</span>
               </button>
             </div>
 
-            {/* Toggle Sprints Sidebar button (icon button) */}
+            {/* Toggle Sprints Sidebar button */}
             <button
               type='button'
               onClick={toggleSprintSidebar}
-              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${FOCUS_RING} ${
                 showSprintSidebar
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
-                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
+                  ? 'border-[#145b43]/50 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/40 dark:bg-[#88dbb6]/10 dark:text-[#88dbb6]'
+                  : 'border-[#dfd7c8] bg-[#fcf8ef] text-[#635648] hover:border-[#145b43] hover:text-[#145b43] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
               }`}
               title={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
               aria-label={showSprintSidebar ? 'Hide sprint sidebar' : 'Show sprint sidebar'}
               aria-pressed={showSprintSidebar}
             >
-              <FiSidebar className='size-4' /> <span>{showSprintSidebar ? 'Hide sprints' : 'Show sprints'}</span>
+              <FiSidebar className='size-4' aria-hidden='true' />{' '}
+              <span>{showSprintSidebar ? 'Hide sprints' : 'Show sprints'}</span>
             </button>
 
-            {/* Create sprint button */}
-            <button
-              type='button'
-              onClick={() => setCreatingSprint((prev) => !prev)}
-              disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
-              className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
-                creatingSprint
-                  ? 'border-emerald-500 bg-emerald-50 text-emerald-600 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-400'
-                  : 'border-slate-300 bg-white text-slate-600 hover:border-emerald-500 hover:text-emerald-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-emerald-500 dark:hover:text-emerald-400'
-              }`}
-              title='Create sprint'
-              aria-label='Create sprint'
-            >
-              <FiCalendar className='size-4' /> <span>Create sprint</span>
-            </button>
+            {/* Show New Sprint here only when the sidebar (+ New Sprint) is hidden to avoid duplicate CTAs */}
+            {!showSprintSidebar && (
+              <button
+                type='button'
+                onClick={() => setCreatingSprint((prev) => !prev)}
+                disabled={data.status !== 'ready' || data.partialErrors?.includes('sprints')}
+                className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition disabled:opacity-50 ${FOCUS_RING} ${
+                  creatingSprint
+                    ? 'border-[#145b43]/50 bg-[#145b43]/10 text-[#145b43] dark:border-[#88dbb6]/40 dark:bg-[#88dbb6]/10 dark:text-[#88dbb6]'
+                    : 'border-[#dfd7c8] bg-[#fcf8ef] text-[#635648] hover:border-[#145b43] hover:text-[#145b43] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6]'
+                }`}
+                title='New sprint'
+                aria-label='New sprint'
+              >
+                <FiCalendar className='size-4' aria-hidden='true' /> <span>New Sprint</span>
+              </button>
+            )}
           </div>
         </>
       );
