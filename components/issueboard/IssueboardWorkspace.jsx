@@ -3461,9 +3461,6 @@ const BacklogHighDensity = ({
               >
                 {issue.key}
               </IssueLink>
-              <span className={`ml-auto shrink-0 text-xs font-bold ${priorityClass(issue.priority)}`}>
-                {issue.priority}
-              </span>
             </div>
             {isChild && (
               <p className='mt-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
@@ -3490,10 +3487,7 @@ const BacklogHighDensity = ({
                 label={`Move ${issue.key} to sprint`}
                 options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
               />
-              <span className='truncate'>
-                {issue.assignee || 'Unassigned'}
-                {(issue.estimate ?? issue.storyPoints ?? 0) > 0 ? ` · ${issue.estimate ?? issue.storyPoints} pts` : ''}
-              </span>
+              <span className='truncate'>{issue.assignee || 'Unassigned'}</span>
             </div>
             {children.length > 0 && (
               <button
@@ -3609,7 +3603,7 @@ const BacklogHighDensity = ({
                     </div>
                   </td>
                   <td className='p-2 font-sans'>
-                    <span className='inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+                    <span className='inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 dark:text-slate-300'>
                       <TypeIcon type={issue.type} />
                       <span>{issue.type}</span>
                     </span>
