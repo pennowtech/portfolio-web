@@ -3175,10 +3175,7 @@ const BacklogHighDensity = ({
     });
   };
 
-  // Guarantee no epics are ever shown in Backlog table
-  const terminalIssues = useMemo(() => {
-    return issues.filter((iss) => iss.issueType !== 'epic' && iss.type?.toLowerCase() !== 'epic');
-  }, [issues]);
+  const terminalIssues = issues;
 
   const tableTree = useMemo(() => groupIssuesByParent(terminalIssues), [terminalIssues]);
   const buildRows = (issue, depth) => {
@@ -3526,7 +3523,7 @@ const BacklogHighDensity = ({
                   className='issueboard-checkbox'
                 />
               </th>
-              <th className='sticky left-0 z-10 w-24 bg-slate-50 p-2 dark:bg-slate-800'>Key</th>
+              <th className='sticky left-0 z-10 w-32 bg-slate-50 p-2 dark:bg-slate-800'>Key</th>
               <th className='p-2'>Title</th>
               <th className='p-2 w-24'>Type</th>
               <th className='p-2 w-24'>Priority</th>
@@ -3736,12 +3733,6 @@ const Backlog = ({
   const [pendingSprintKeys, setPendingSprintKeys] = useState(new Set());
   const pendingSprintRef = useRef(new Set());
   const effectiveTypeFilter = typeFilter;
-  useEffect(() => {
-    if (backlogLayout === 'high-density' && typeFilter === 'epic') {
-      setTypeFilter('');
-      setFilterNotice('Epic filter cleared because Table lists issues beneath epics.');
-    }
-  }, [backlogLayout, typeFilter, setTypeFilter]);
 
   if (status === 'loading') return <WorkspaceLoading />;
   if (status === 'unavailable') return <DatastoreUnavailableNotice error={error} onRetry={data.reload} />;
@@ -3792,10 +3783,7 @@ const Backlog = ({
   const hasBacklogEpics = backlogIssues.some(
     (issue) => issue.issueType === 'epic' || issue.type?.toLowerCase() === 'epic'
   );
-  const nonEpicBacklogIssues = backlogIssues.filter((i) => i.issueType !== 'epic' && i.type?.toLowerCase() !== 'epic');
-  const totalNonEpicCount = issues.filter(
-    (i) => !i.sprintId && i.issueType !== 'epic' && i.type?.toLowerCase() !== 'epic'
-  ).length;
+  const totalBacklogCount = issues.filter((i) => !i.sprintId).length;
   const activeSprint = openSprints.find((sprint) => sprint.state === 'active');
 
   const moveToSprint = async (issue, sprintId) => {
@@ -3959,7 +3947,7 @@ const Backlog = ({
               <span className='mr-1.5 text-xs font-bold uppercase tracking-wide text-[#8d422b] dark:text-[#f2b799]'>
                 On deck
               </span>
-              {totalNonEpicCount} issues
+              {totalBacklogCount} issues
             </p>
             <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
               {activeSprint ? `Active sprint: ${activeSprint.name}` : 'No active sprint yet'}
@@ -4024,9 +4012,7 @@ const Backlog = ({
           assignee={assigneeFilter}
           onAssigneeChange={setAssigneeFilter}
           availableAssignees={availableAssignees}
-          types={issueTypes.filter(
-            (type) => type !== 'subtask' && (backlogLayout !== 'high-density' || type !== 'epic')
-          )}
+          types={issueTypes.filter((type) => type !== 'subtask')}
         />
       </div>
 
@@ -4108,15 +4094,15 @@ const Backlog = ({
               <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                 <div className='flex items-center gap-2'>
                   <span className='size-2.5 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' />
-                  <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>Backlog table</h2>
+                  <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6]'>Table view</h2>
                   <span className='text-xs text-[#635648] dark:text-[#c9bbaa] font-mono'>
-                    ({nonEpicBacklogIssues.length} {filtersActive ? `of ${totalNonEpicCount} issues` : 'issues'})
+                    ({backlogIssues.length} {filtersActive ? `of ${totalBacklogCount} issues` : 'issues'})
                   </span>
                 </div>
               </header>
               <BacklogHighDensity
                 projectKey={data.project?.key}
-                issues={nonEpicBacklogIssues}
+                issues={backlogIssues}
                 sprints={openSprints}
                 returnTo={returnTo}
                 availableAssignees={availableAssignees}
@@ -4135,7 +4121,7 @@ const Backlog = ({
                 <header className='flex flex-wrap items-center justify-between gap-3 mb-3'>
                   <div className='flex items-center gap-2'>
                     <span className='size-2.5 rounded-full bg-amber-500' />
-                    <h2 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Backlog epic tree</h2>
+                    <h2 className='text-sm font-bold text-slate-800 dark:text-slate-100'>Grid view</h2>
                     <span className='text-xs text-slate-600 font-mono dark:text-slate-300'>
                       ({backlogIssues.length}{' '}
                       {filtersActive ? `of ${issues.filter((i) => !i.sprintId).length} issues` : 'issues'})
@@ -7054,7 +7040,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         <>
           <details className='relative sm:hidden'>
             <summary className='flex min-h-[44px] cursor-pointer list-none items-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-xs font-semibold text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'>
-              <span>Backlog options · {backlogLayout === 'epic-tree' ? 'Epic tree' : 'Table'}</span>
+              <span>Backlog options · {backlogLayout === 'epic-tree' ? 'Grid view' : 'Table view'}</span>
               <FiChevronDown className='size-3.5' />
             </summary>
             <div className='mt-2 flex flex-col gap-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-2.5 shadow-lg dark:border-[#463f37] dark:bg-[#21221f]'>
@@ -7073,7 +7059,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                       : 'border-[#dfd7c8] text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'
                   }`}
                 >
-                  <FiGitBranch className='size-4' /> Epic tree
+                  <FiGitBranch className='size-4' /> Grid view
                 </button>
                 <button
                   type='button'
@@ -7088,7 +7074,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                       : 'border-[#dfd7c8] text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'
                   }`}
                 >
-                  <FiList className='size-4' /> Table
+                  <FiList className='size-4' /> Table view
                 </button>
               </div>
               <p className='border-t border-[#dfd7c8] pt-2 text-xs font-bold text-[#635648] dark:border-[#463f37] dark:text-[#c9bbaa]'>
@@ -7131,11 +7117,11 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                     ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
-                title='Epic tree'
-                aria-label='Epic tree'
+                title='Grid view'
+                aria-label='Grid view'
                 aria-pressed={backlogLayout === 'epic-tree'}
               >
-                <FiGitBranch className='size-4' /> <span className='inline'>Epic tree</span>
+                <FiGitBranch className='size-4' /> <span className='inline'>Grid view</span>
               </button>
               <button
                 type='button'
@@ -7145,11 +7131,11 @@ const IssueboardWorkspace = ({ adminEmail }) => {
                     ? 'bg-white text-emerald-600 shadow-xs dark:bg-slate-700 dark:text-emerald-400'
                     : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
-                title='Table'
-                aria-label='Table'
+                title='Table view'
+                aria-label='Table view'
                 aria-pressed={backlogLayout === 'high-density'}
               >
-                <FiList className='size-4' /> <span className='inline'>Table</span>
+                <FiList className='size-4' /> <span className='inline'>Table view</span>
               </button>
             </div>
 
