@@ -17,10 +17,12 @@ import {
   FiLogOut,
   FiMoon,
   FiMoreHorizontal,
+  FiSearch,
   FiSettings,
   FiSun
 } from 'react-icons/fi';
 import SettingsModal from '../SettingsModal';
+import { openAdminSearch } from '@utils/admin/adminSearchData';
 import { openPanelForBook } from './ai/chatStore';
 import { useBookAiContext } from './ai/BookAiContext';
 import s from './MobileBookshelf.module.css';
@@ -41,17 +43,25 @@ export const menuItem = (Icon, label, action, hint) =>
     </Link>
   ) : (
     <button
+      type='button'
       onClick={(event) => {
         dismiss(event);
         action();
       }}
     >
       <Icon />
-      {label}
+      {hint ? (
+        <span>
+          {label}
+          <small>{hint}</small>
+        </span>
+      ) : (
+        label
+      )}
     </button>
   );
 
-export default function BookNavigation({ onHome, onStats }) {
+export default function BookNavigation({ onHome, onStats, onOpenSearch = openAdminSearch }) {
   const { resolvedTheme, setTheme } = useTheme();
   const [settings, setSettings] = useState(false);
   const dialog = useRef(null);
@@ -108,6 +118,12 @@ export default function BookNavigation({ onHome, onStats }) {
         <div className={s.menu}>
           <>
             <h3>Workspace</h3>
+            {menuItem(
+              FiSearch,
+              'Search all',
+              () => (onOpenSearch || openAdminSearch)(),
+              'Books, issues, articles & dashboard'
+            )}
             {menuItem(FiHome, 'Admin dashboard', '/admin')}
             {menuItem(FiEdit3, 'Articles', '/admin/articles')}
             {menuItem(FiTrello, 'Issues', '/admin/issues')}

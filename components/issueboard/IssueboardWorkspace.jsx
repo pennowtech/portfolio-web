@@ -26,6 +26,7 @@ import {
   FiList,
   FiMoreHorizontal,
   FiMove,
+  FiPlus,
   FiSearch,
   FiSidebar,
   FiZap,
@@ -35,6 +36,7 @@ import { FaBug } from 'react-icons/fa';
 import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
 import IssueDetailModal from './IssueDetailModal';
 import MobileSprintBoard from './MobileSprintBoard';
+import MobileBacklogEpics from './MobileBacklogEpics';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -4298,6 +4300,14 @@ const Backlog = ({
   const [undoingMove, setUndoingMove] = useState(false);
   const [pendingSprintKeys, setPendingSprintKeys] = useState(new Set());
   const pendingSprintRef = useRef(new Set());
+  const [narrow, setNarrow] = useState(null);
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 767px)');
+    const update = () => setNarrow(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   useEffect(() => {
     if (!showSprintSidebar) setMobilePane('queue');
   }, [showSprintSidebar]);
@@ -4564,6 +4574,50 @@ const Backlog = ({
     }
     return failures;
   };
+
+  if (narrow === true && backlogLayout === 'epic-tree') {
+    return (
+      <MobileBacklogEpics
+        projectKey={data.project?.key}
+        issues={backlogIssues}
+        allIssues={toRows(issues)}
+        rollupIssues={toRows(issues.filter((issue) => !issue.archivedAt))}
+        sprints={sprints}
+        activeSprint={activeSprint}
+        readyBacklogCount={readyBacklogCount}
+        returnTo={returnTo}
+        search={search}
+        onSearchChange={setSearch}
+        typeFilter={effectiveTypeFilter}
+        onTypeChange={setTypeFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        filtersActive={filtersActive}
+        onClearFilters={() => {
+          setSearch('');
+          setTypeFilter('');
+          setPriorityFilter('');
+          setAssigneeFilter('');
+        }}
+        onSwitchToTable={onSwitchToTable}
+        onCreateIssue={data.createIssue}
+        onCreateIssueModal={onCreateIssueModal}
+        onUpdateIssue={handleBacklogUpdateIssue}
+        onAssigneeChange={(issueToUpdate, newAssignee) => updateIssueAssignee(issueToUpdate, newAssignee)}
+        assigneeOptions={availableAssignees}
+        issueTypes={issueTypes}
+        onOpenSprintBoard={onOpenSprintBoard}
+        onStartSprint={startSprint}
+        onCompleteSprint={onCompleteSprintRequest}
+        onCreateSprint={createSprint}
+        sprintTimeLabel={sprintTimeLabel}
+        formatSprintDates={formatSprintDates}
+        TypeIcon={TypeIcon}
+        issueKeyColorClass={issueKeyColorClass}
+        IssueLink={IssueLink}
+      />
+    );
+  }
 
   return (
     <>
@@ -8163,6 +8217,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         projects={data.projects}
         onAiChanged={() => data.reload?.()}
         title={pageTitle}
+        compactMobileHeader={view === 'board' || (view === 'backlog' && backlogLayout === 'epic-tree')}
         titleControl={
           view === 'board' && data.status === 'ready' ? (
             <SprintSwitcherDropdown
@@ -8173,6 +8228,50 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               onComplete={setCompleteTarget}
               completeDisabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
             />
+          ) : view === 'backlog' && backlogLayout === 'epic-tree' && data.status === 'ready' ? (
+            <>
+              <span className='hidden truncate text-xl font-semibold tracking-tight text-[#302821] sm:inline dark:text-[#faf3e6]'>
+                {pageTitle}
+              </span>
+              <Popover className='relative min-w-0 sm:hidden'>
+                <PopoverButton
+                  aria-label={`Switch project, current project ${data.project?.name || data.project?.key || 'unknown'}`}
+                  className={`flex min-h-[44px] max-w-full min-w-0 items-center gap-1.5 rounded-xl px-1 text-left text-[17px] font-bold tracking-tight text-[#302821] dark:text-[#faf3e6] ${FOCUS_RING}`}
+                >
+                  <span aria-hidden='true' className='size-2 shrink-0 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' />
+                  <span className='truncate'>{data.project?.key || 'PORT'} Backlog</span>
+                  <FiChevronDown aria-hidden='true' className='size-4 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
+                </PopoverButton>
+                <PopoverPanel
+                  anchor='bottom start'
+                  portal
+                  className='z-[80] max-h-[min(24rem,65vh)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fffcf5] p-1.5 shadow-xl [--anchor-gap:6px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f]'
+                >
+                  <p className='px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[#635648] dark:text-[#c9bbaa]'>
+                    Switch project
+                  </p>
+                  {(data.projects || []).map((project) => (
+                    <Link
+                      key={project.key}
+                      href={workspaceHref('backlog', { project: project.key })}
+                      aria-current={project.key === data.project?.key ? 'page' : undefined}
+                      className={`flex min-h-[44px] items-center justify-between gap-2 rounded-lg px-3 text-sm text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+                    >
+                      <span className='min-w-0 truncate'>{project.name || project.key}</span>
+                      <span className='shrink-0 font-mono text-xs font-bold uppercase text-[#635648] dark:text-[#c9bbaa]'>
+                        {project.key}
+                      </span>
+                    </Link>
+                  ))}
+                  <Link
+                    href='/admin/issues?view=projects'
+                    className={`mt-1 flex min-h-[44px] items-center rounded-lg border-t border-[#dfd7c8] px-3 text-xs font-semibold text-[#145b43] dark:border-[#463f37] dark:text-[#88dbb6] ${FOCUS_RING}`}
+                  >
+                    Manage projects
+                  </Link>
+                </PopoverPanel>
+              </Popover>
+            </>
           ) : null
         }
         breadcrumb={view === 'overview' ? 'Issueboard / Overview' : undefined}
@@ -8180,6 +8279,28 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         subtitle={view === 'board' && currentBoardSprint?.state === 'active' ? null : pageSubtitle}
         headerActions={headerActions}
         onCreate={() => handleOpenCreateModal()}
+        createMenuItems={
+          view === 'backlog' && backlogLayout === 'epic-tree'
+            ? [
+                {
+                  label: 'New issue',
+                  icon: FiPlus,
+                  onSelect: () => handleOpenCreateModal()
+                },
+                {
+                  label: 'New epic',
+                  icon: FiZap,
+                  iconClassName: 'text-[#8d422b] dark:text-[#f2b799]',
+                  onSelect: () => window.dispatchEvent(new CustomEvent('issueboard:open-create-epic'))
+                },
+                {
+                  label: 'New sprint',
+                  icon: FiCalendar,
+                  onSelect: () => window.dispatchEvent(new CustomEvent('issueboard:open-create-sprint'))
+                }
+              ]
+            : null
+        }
         createDisabled={
           data.status !== 'ready' ||
           !data.project ||

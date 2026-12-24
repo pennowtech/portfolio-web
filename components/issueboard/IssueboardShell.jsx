@@ -248,12 +248,15 @@ const IssueboardShell = ({
   onAiChanged = null,
   onCreate,
   createDisabled = false,
+  createMenuItems = null,
+  compactMobileHeader = false,
   children
 }) => {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const aiContextRef = useRef({ projectKey: null, issueKey: null });
   const attention = useHasAttentionNeeded('issues');
+  const useCompactHeader = currentView === 'board' || compactMobileHeader;
 
   useEffect(() => {
     aiContextRef.current = {
@@ -348,8 +351,10 @@ const IssueboardShell = ({
         <div className='flex h-dvh min-w-0 flex-1 flex-col overflow-hidden lg:pl-[17rem]'>
           <header
             className={`z-30 flex min-h-14 shrink-0 items-center bg-[#fcf8ef] py-1.5 dark:bg-[#21221f] sm:min-h-16 sm:border-b sm:border-[#dfd7c8] sm:py-2 dark:sm:border-[#463f37] md:px-7 ${
-              currentView === 'board'
-                ? 'flex-nowrap gap-x-2 border-b-0 px-3 sm:flex-wrap sm:gap-x-2.5 sm:gap-y-2 sm:px-4'
+              useCompactHeader
+                ? `flex-nowrap gap-x-2 px-3 sm:flex-wrap sm:gap-x-2.5 sm:gap-y-2 sm:px-4 ${
+                    currentView === 'board' ? 'border-b-0' : 'border-b border-[#e5dccb] dark:border-[#34302b]'
+                  }`
                 : 'flex-wrap gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] px-4 dark:border-[#463f37]'
             }`}
           >
@@ -387,7 +392,7 @@ const IssueboardShell = ({
 
             {headerActions && (
               <div
-                className={`order-last w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto ${currentView === 'board' ? 'hidden sm:flex' : 'flex'}`}
+                className={`order-last w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto ${useCompactHeader ? 'hidden sm:flex' : 'flex'}`}
               >
                 {headerActions}
               </div>
@@ -396,24 +401,36 @@ const IssueboardShell = ({
             <button
               type='button'
               onClick={() => {
-                if (currentView === 'board' && window.matchMedia('(max-width: 767px)').matches) {
-                  window.dispatchEvent(new CustomEvent('issueboard:open-board-filter'));
+                if (useCompactHeader && window.matchMedia('(max-width: 767px)').matches) {
+                  window.dispatchEvent(
+                    new CustomEvent(
+                      currentView === 'board' ? 'issueboard:open-board-filter' : 'issueboard:open-backlog-filter'
+                    )
+                  );
                   return;
                 }
                 openAdminSearch();
               }}
-              aria-label={currentView === 'board' ? 'Search or filter sprint issues' : 'Search all workspace content'}
+              aria-label={
+                currentView === 'board'
+                  ? 'Search or filter sprint issues'
+                  : useCompactHeader
+                    ? 'Search or filter backlog issues'
+                    : 'Search all workspace content'
+              }
               aria-keyshortcuts='Control+K Meta+K'
               className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-sm font-semibold text-[#302821] transition hover:bg-[#f7f1e3] md:flex-row md:gap-2 md:rounded-xl md:border md:border-[#8c7d68]/70 md:bg-[#f7f1e3] md:px-3 dark:text-[#faf3e6] dark:hover:bg-[#2f302b] dark:md:border-[#7a6e5f]/70 dark:md:bg-[#191a18] ${
-                currentView === 'board'
+                useCompactHeader
                   ? 'rounded-full gap-2'
                   : currentView === 'backlog'
                     ? 'flex-col gap-0.5 rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] px-1 dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
                     : 'gap-2 rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
               } ${FOCUS_RING}`}
             >
-              <FiSearch aria-hidden='true' className={currentView === 'board' ? 'size-5 md:size-4' : ''} />
-              {currentView === 'backlog' && <span className='text-[11px] leading-none md:hidden'>All</span>}
+              <FiSearch aria-hidden='true' className={useCompactHeader ? 'size-5 md:size-4' : ''} />
+              {currentView === 'backlog' && !useCompactHeader && (
+                <span className='text-[11px] leading-none md:hidden'>All</span>
+              )}
               <span className='hidden md:inline'>Search</span>
               <kbd
                 aria-hidden='true'
@@ -429,7 +446,7 @@ const IssueboardShell = ({
               aria-label='Ask AI'
               title='Ask AI — create/update tasks, checklists, and subtasks'
               className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 px-0 text-sm font-semibold text-[#145b43] transition hover:bg-[#145b43]/10 sm:rounded-xl sm:border sm:border-[#8c7d68]/70 sm:bg-[#f7f1e3] sm:px-3 dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 dark:sm:border-[#7a6e5f]/70 dark:sm:bg-[#191a18] ${
-                currentView === 'board'
+                useCompactHeader
                   ? 'rounded-full'
                   : 'rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
               } ${FOCUS_RING}`}
@@ -443,6 +460,47 @@ const IssueboardShell = ({
               )}
             </button>
 
+            {onCreate && createMenuItems?.length > 0 && (
+              <Menu as='div' className='relative shrink-0 md:hidden'>
+                <MenuButton
+                  disabled={createDisabled}
+                  aria-label='Create new item'
+                  title={createDisabled ? 'Creation is unavailable in this view' : 'Create new issue, epic, or sprint'}
+                  className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full bg-[#145b43] text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+                >
+                  <FiPlus aria-hidden='true' className='size-5' />
+                </MenuButton>
+                <MenuItems
+                  anchor='bottom end'
+                  portal
+                  className='z-[80] w-48 origin-top-right rounded-2xl border border-[#dfd7c8] bg-[#fffcf5] p-1.5 font-sans text-[#302821] shadow-xl [--anchor-gap:8px] [--anchor-padding:12px] focus:outline-none dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                >
+                  {createMenuItems.map((item) => {
+                    const ItemIcon = item.icon || FiPlus;
+                    return (
+                      <MenuItem key={item.label} disabled={item.disabled}>
+                        {({ focus }) => (
+                          <button
+                            type='button'
+                            onClick={item.onSelect}
+                            disabled={item.disabled}
+                            className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl px-3 text-left text-sm font-semibold disabled:opacity-50 ${
+                              focus ? 'bg-[#f7f1e3] text-[#145b43] dark:bg-[#2f302b] dark:text-[#88dbb6]' : ''
+                            }`}
+                          >
+                            <ItemIcon
+                              aria-hidden='true'
+                              className={`size-4 shrink-0 ${item.iconClassName || 'text-[#145b43] dark:text-[#88dbb6]'}`}
+                            />
+                            <span>{item.label}</span>
+                          </button>
+                        )}
+                      </MenuItem>
+                    );
+                  })}
+                </MenuItems>
+              </Menu>
+            )}
             {onCreate && (
               <button
                 type='button'
@@ -450,12 +508,14 @@ const IssueboardShell = ({
                 disabled={createDisabled}
                 aria-label='Create issue'
                 title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
-                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 bg-[#145b43] text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${
-                  currentView === 'board' ? 'rounded-full px-0 sm:rounded-xl sm:px-3.5' : 'rounded-xl px-3.5'
+                className={`min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 bg-[#145b43] text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${
+                  createMenuItems?.length > 0 ? 'hidden md:inline-flex' : 'inline-flex'
+                } ${
+                  useCompactHeader ? 'rounded-full px-0 sm:rounded-xl sm:px-3.5' : 'rounded-xl px-3.5'
                 } ${FOCUS_RING}`}
               >
-                <FiPlus aria-hidden='true' className={currentView === 'board' ? 'size-5 sm:size-4' : ''} />
-                <span className={currentView === 'board' ? 'hidden sm:inline' : ''}>
+                <FiPlus aria-hidden='true' className={useCompactHeader ? 'size-5 sm:size-4' : ''} />
+                <span className={useCompactHeader ? 'hidden sm:inline' : ''}>
                   Create<span className='hidden sm:inline'> issue</span>
                 </span>
               </button>
@@ -466,7 +526,7 @@ const IssueboardShell = ({
             id='issueboard-main'
             tabIndex={-1}
             className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 focus:outline-none md:p-6 md:pb-6 ${
-              currentView === 'board'
+              useCompactHeader
                 ? 'flex flex-col overflow-hidden pb-[calc(65px+env(safe-area-inset-bottom))] md:px-6 md:pt-6'
                 : 'overflow-y-auto p-4 pb-[calc(88px+env(safe-area-inset-bottom))]'
             }`}
