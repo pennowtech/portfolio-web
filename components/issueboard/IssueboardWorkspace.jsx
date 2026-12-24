@@ -1965,6 +1965,7 @@ const SprintSwitcherDropdown = ({
 
 const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComplete }) => {
   const [starting, setStarting] = useState(false);
+  const [confirmingComplete, setConfirmingComplete] = useState(false);
   const sprintIssues = issues.filter((iss) => iss.sprintId === sprint.id && !iss.archivedAt);
 
   const typeCounts = {
@@ -2136,10 +2137,10 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
         {isActive && onComplete && (
           <button
             type='button'
-            onClick={() => onComplete(sprint)}
+            onClick={() => setConfirmingComplete((prev) => !prev)}
             className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] px-3 py-1.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
           >
-            Complete sprint
+            {confirmingComplete ? 'Cancel' : 'Complete sprint'}
           </button>
         )}
         {isPlanned && onStart && (
@@ -2162,6 +2163,24 @@ const CompactSprintCard = ({ sprint, issues = [], onOpenBoard, onStart, onComple
             }}
             onClose={() => setStarting(false)}
           />
+        </div>
+      )}
+
+      {confirmingComplete && onComplete && (
+        <div className='mt-2 flex items-center justify-between gap-2 rounded-lg border border-[#dfd7c8] bg-[#f7f1e3] p-2.5 dark:border-[#463f37] dark:bg-[#191a18]'>
+          <p className='text-xs text-[#302821] dark:text-[#faf3e6]'>
+            Complete this sprint? Unfinished issues move back to the backlog.
+          </p>
+          <button
+            type='button'
+            onClick={() => {
+              setConfirmingComplete(false);
+              onComplete(sprint);
+            }}
+            className='min-h-11 shrink-0 rounded-lg bg-[#145b43] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#104a36] dark:bg-[#88dbb6] dark:text-[#191a18]'
+          >
+            Confirm
+          </button>
         </div>
       )}
     </article>
@@ -2405,9 +2424,7 @@ const BacklogIssueRow = ({
           className='max-w-[9rem]'
           options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
         />
-        <span
-          className={`shrink-0 text-center text-xs font-bold ${String(issue.priority).toLowerCase() === 'medium' ? 'hidden sm:inline' : ''} ${priorityClass(issue.priority)}`}
-        >
+        <span className={`shrink-0 text-center text-xs font-bold ${priorityClass(issue.priority)}`}>
           {issue.priority}
         </span>
         {points > 0 && (
@@ -2727,7 +2744,7 @@ const BacklogEpicTree = ({
           <button
             type='button'
             onClick={() => setCreatingEpic(true)}
-            className='rounded-lg bg-[#8d422b] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition'
+            className='min-h-11 rounded-lg bg-[#8d422b] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition'
           >
             + Create Epic
           </button>
@@ -2869,7 +2886,7 @@ const BacklogEpicTree = ({
                       >
                         {epic.title}
                       </IssueLink>
-                      <span className='hidden sm:inline-flex rounded bg-[#d38b30]/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#8d422b] dark:bg-[#f2b799]/15 dark:text-[#f2b799] border border-[#d38b30]/40 shrink-0'>
+                      <span className='inline-flex rounded bg-[#d38b30]/15 px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#8d422b] dark:bg-[#f2b799]/15 dark:text-[#f2b799] border border-[#d38b30]/40 shrink-0'>
                         EPIC
                       </span>
                       <button
@@ -3348,6 +3365,16 @@ const BacklogHighDensity = ({
             <span>
               {visibleSelection.size} {visibleSelection.size === 1 ? 'issue' : 'issues'} selected
             </span>
+            {!allSelected && (
+              <button
+                type='button'
+                disabled={batchBusy}
+                onClick={toggleSelectAll}
+                className='min-h-11 shrink-0 underline disabled:opacity-60'
+              >
+                Select all {terminalIssues.length}
+              </button>
+            )}
           </div>
 
           <div className='flex flex-wrap items-center gap-2'>
@@ -3381,7 +3408,7 @@ const BacklogHighDensity = ({
             <button
               type='button'
               onClick={() => setSelectedKeys(new Set())}
-              className='rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-white/80 dark:hover:bg-slate-900 transition'
+              className='min-h-11 rounded-lg px-2.5 text-xs font-semibold text-slate-500 hover:bg-white/80 dark:hover:bg-slate-900 transition'
             >
               Clear
             </button>
@@ -3431,11 +3458,7 @@ const BacklogHighDensity = ({
               >
                 {issue.key}
               </IssueLink>
-              {String(issue.priority).toLowerCase() !== 'medium' && (
-                <span className='ml-auto text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>
-                  {issue.priority}
-                </span>
-              )}
+              <span className='ml-auto text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>{issue.priority}</span>
             </div>
             {isChild && (
               <p className='mt-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
@@ -3994,7 +4017,15 @@ const Backlog = ({
       {moveNotice && (
         <div
           role='status'
-          className={`fixed left-4 right-4 z-[70] flex items-center justify-between gap-2 rounded-xl border border-[#145b43] bg-[#fcf8ef] p-3 text-xs text-[#145b43] shadow-lg sm:static sm:mb-3 sm:text-sm dark:border-[#88dbb6] dark:bg-[#21221f] dark:text-[#88dbb6] ${moveError ? 'bottom-44' : 'bottom-20'}`}
+          className={`fixed left-4 right-4 z-[70] flex items-center justify-between gap-2 rounded-xl border border-[#145b43] bg-[#fcf8ef] p-3 text-xs text-[#145b43] shadow-lg sm:static sm:mb-3 sm:text-sm dark:border-[#88dbb6] dark:bg-[#21221f] dark:text-[#88dbb6] ${
+            backlogLayout === 'high-density'
+              ? moveError
+                ? 'bottom-72'
+                : 'bottom-48'
+              : moveError
+                ? 'bottom-44'
+                : 'bottom-20'
+          }`}
         >
           <span>{moveNotice}</span>
           {lastMove && (
@@ -4023,7 +4054,9 @@ const Backlog = ({
       {moveError && (
         <div
           role='alert'
-          className='fixed bottom-20 left-4 right-4 z-[70] mb-3 flex items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 shadow-lg sm:static dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-200'
+          className={`fixed left-4 right-4 z-[70] mb-3 flex items-center justify-between gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs font-semibold text-rose-800 shadow-lg sm:static dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-200 ${
+            backlogLayout === 'high-density' ? 'bottom-48' : 'bottom-20'
+          }`}
         >
           <span>{moveError}</span>
           {lastMove && (
