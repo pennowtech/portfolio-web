@@ -3451,28 +3451,39 @@ const BacklogHighDensity = ({
                   className='issueboard-checkbox size-5'
                 />
               </label>
+              <span className='inline-flex shrink-0 items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
+                <TypeIcon type={issue.type} />
+                <span>{issue.type}</span>
+              </span>
               <IssueLink
                 issue={issue}
                 returnTo={returnTo}
-                className='font-mono text-xs font-bold text-[#145b43] dark:text-[#88dbb6]'
+                className='min-w-0 truncate font-mono text-xs font-bold text-[#145b43] dark:text-[#88dbb6]'
               >
                 {issue.key}
               </IssueLink>
-              <span className='ml-auto text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>{issue.priority}</span>
+              <span className={`ml-auto shrink-0 text-xs font-bold ${priorityClass(issue.priority)}`}>
+                {issue.priority}
+              </span>
             </div>
             {isChild && (
               <p className='mt-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
                 Under {terminalIssues.find((parent) => parent.id === issue.parentIssueId)?.key || 'parent issue'}
               </p>
             )}
-            <IssueLink
-              issue={issue}
-              returnTo={returnTo}
-              className='mt-1 block text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'
-            >
-              {issue.title}
-            </IssueLink>
-            <div className='mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+            <div className='mt-1.5 flex items-start justify-between gap-2'>
+              <IssueLink
+                issue={issue}
+                returnTo={returnTo}
+                className='block text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'
+              >
+                {issue.title}
+              </IssueLink>
+              <span className='shrink-0 pt-0.5'>
+                <WorkStateBadge workState={issue.workState} />
+              </span>
+            </div>
+            <div className='mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
               <BacklogPicker
                 disabled={batchBusy || pendingSprintKeys.has(issue.key)}
                 value={issue.sprintId || ''}
@@ -3480,19 +3491,21 @@ const BacklogHighDensity = ({
                 label={`Move ${issue.key} to sprint`}
                 options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
               />
-              <span>{issue.assignee || 'Unassigned'}</span>
-              {(issue.estimate ?? issue.storyPoints ?? 0) > 0 && <span>{issue.estimate ?? issue.storyPoints} pts</span>}
-              {children.length > 0 && (
-                <button
-                  type='button'
-                  onClick={() => toggleParentExpanded(issue.id)}
-                  aria-expanded={expandedParents.has(issue.id)}
-                  className='min-h-11 font-semibold text-[#145b43] underline dark:text-[#88dbb6]'
-                >
-                  {expandedParents.has(issue.id) ? 'Hide' : 'Show'} {children.length} subtasks
-                </button>
-              )}
+              <span className='truncate'>
+                {issue.assignee || 'Unassigned'}
+                {(issue.estimate ?? issue.storyPoints ?? 0) > 0 ? ` · ${issue.estimate ?? issue.storyPoints} pts` : ''}
+              </span>
             </div>
+            {children.length > 0 && (
+              <button
+                type='button'
+                onClick={() => toggleParentExpanded(issue.id)}
+                aria-expanded={expandedParents.has(issue.id)}
+                className='mt-1.5 min-h-11 font-semibold text-[#145b43] underline dark:text-[#88dbb6]'
+              >
+                {expandedParents.has(issue.id) ? 'Hide' : 'Show'} {children.length} subtasks
+              </button>
+            )}
           </article>
         ))}
       </div>
@@ -4137,7 +4150,7 @@ const Backlog = ({
               <BacklogEpicTree
                 projectKey={data.project?.key}
                 issues={backlogIssues}
-                allIssues={backlogIssues}
+                allIssues={filteredIssues}
                 rollupIssues={toRows(issues.filter((issue) => !issue.archivedAt))}
                 filtersActive={filtersActive}
                 onClearFilters={() => {
