@@ -17,6 +17,8 @@ import {
   FiLayers,
   FiList,
   FiMoreHorizontal,
+  FiMove,
+  FiArrowUpRight,
   FiSearch,
   FiSidebar,
   FiZap,
@@ -142,14 +144,12 @@ const WorkStateBadge = ({ workState }) => {
 };
 
 const severityCapsulePresentation = {
-  Highest:
-    'bg-rose-600/15 text-rose-700 border-rose-500/30 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
-  High: 'bg-amber-500/15 text-amber-700 border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
-  Medium:
-    'bg-amber-500/15 text-amber-800 border-amber-500/30 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800/60',
+  Highest: 'bg-rose-100 text-rose-900 border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60',
+  High: 'bg-orange-100 text-orange-900 border-orange-300 dark:bg-orange-950 dark:text-orange-200 dark:border-orange-700',
+  Medium: 'bg-stone-100 text-stone-700 border-stone-300 dark:bg-stone-800 dark:text-stone-200 dark:border-stone-600',
   Low: 'bg-slate-500/15 text-slate-700 border-slate-400/30 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
   Lowest:
-    'bg-slate-500/10 text-slate-500 border-slate-400/20 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
+    'bg-slate-500/10 text-slate-600 border-slate-400/30 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-800'
 };
 
 const SeverityCapsule = ({ priority }) => {
@@ -178,131 +178,236 @@ const AssigneeDropdown = ({
   compact = false,
   dropUp = true,
   align = 'right',
-  readOnly = false
+  readOnly = false,
+  onRefresh,
+  locked = false,
+  onBusyChange
 }) => {
   const [busy, setBusy] = useState(false);
   const [assignmentError, setAssignmentError] = useState('');
+  const [assignmentNotice, setAssignmentNotice] = useState('');
   const [search, setSearch] = useState('');
+  const [customName, setCustomName] = useState(null);
+  const [failedAssignment, setFailedAssignment] = useState(null);
+  const inFlight = useRef(false);
   const filteredOptions = options.filter((name) => name.toLowerCase().includes(search.trim().toLowerCase()));
   const assign = async (value, close) => {
-    if (busy || readOnly) return;
+    if (inFlight.current || readOnly || locked) return;
     if (value === currentAssignee || (!value && !currentAssignee)) {
+      setAssignmentError('');
+      setFailedAssignment(null);
       close();
       return;
     }
+    inFlight.current = true;
     setBusy(true);
+    onBusyChange?.(true);
+    setFailedAssignment(null);
     setAssignmentError('');
+    setAssignmentNotice('Saving assignee…');
     let succeeded = false;
     try {
       await onChange(value);
       succeeded = true;
+      setAssignmentNotice(value ? `Assigned to ${value}.` : 'Issue unassigned.');
     } catch (err) {
-      setAssignmentError(err.message || 'Could not change assignee. Try again.');
+      setAssignmentNotice('');
+      setFailedAssignment({ value });
+      setAssignmentError('Could not save assignee. Retry or refresh the issue if it changed.');
     } finally {
+      inFlight.current = false;
       setBusy(false);
+      onBusyChange?.(false);
     }
     if (succeeded)
       requestAnimationFrame(() => {
         setSearch('');
+        setCustomName(null);
         close();
       });
   };
   if (readOnly)
-    return <span className='text-xs text-slate-600 dark:text-slate-400'>{currentAssignee || 'Unassigned'}</span>;
+    return (
+      <span className='break-words text-xs text-slate-600 dark:text-slate-400'>{currentAssignee || 'Unassigned'}</span>
+    );
 
   return (
-    <Popover
-      className='relative inline-block text-left'
-      onClick={(event) => event.stopPropagation()}
-      onMouseDown={(event) => event.stopPropagation()}
+    <div
+      data-assignment-error={assignmentError ? '' : undefined}
+      className={assignmentError ? 'w-full min-w-0' : 'min-w-0'}
     >
-      {({ open, close }) => (
-        <>
-          <PopoverButton
-            disabled={busy}
-            type='button'
-            aria-label={`Change assignee (currently ${currentAssignee || 'Unassigned'})`}
-            className={`inline-flex items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-xs' : 'px-1.5 py-1 text-xs'}`}
-          >
-            <span
-              aria-hidden='true'
-              className={`grid size-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold ${currentAssignee ? 'bg-slate-800 text-white dark:bg-emerald-700' : 'border border-dashed border-slate-400 text-slate-500'}`}
+      <span className='sr-only' role='status' aria-live='polite'>
+        {assignmentNotice}
+      </span>
+      <Popover
+        className='relative inline-block text-left'
+        onClick={(event) => event.stopPropagation()}
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        {({ open, close }) => (
+          <>
+            <PopoverButton
+              disabled={busy || locked}
+              type='button'
+              aria-label={busy ? 'Saving assignee' : `Change assignee (currently ${currentAssignee || 'Unassigned'})`}
+              title={currentAssignee || 'Unassigned'}
+              className={`inline-flex max-w-full min-h-11 sm:min-h-8 items-center gap-1.5 rounded-lg border border-transparent hover:bg-slate-100 dark:hover:bg-slate-800 ${compact ? 'px-1 py-1 text-xs' : 'px-1.5 py-1 text-xs'}`}
             >
-              {currentAssignee ? initialsFromName(currentAssignee) : '×'}
-            </span>
-            <span className='max-w-28 truncate font-medium text-slate-700 dark:text-slate-300'>
-              {busy ? 'Saving…' : currentAssignee || 'Unassigned'}
-            </span>
-            <FiChevronDown aria-hidden='true' className={`size-3 text-slate-500 ${open ? 'rotate-180' : ''}`} />
-          </PopoverButton>
-          <PopoverPanel
-            anchor={`${dropUp ? 'top' : 'bottom'} ${align === 'right' ? 'end' : 'start'}`}
-            focus
-            portal
-            className='z-[60] max-h-64 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-slate-700 dark:bg-slate-900'
-          >
-            {assignmentError && (
-              <p
-                role='alert'
-                className='mb-2 rounded bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+              <span
+                aria-hidden='true'
+                className={`grid size-6 shrink-0 place-items-center rounded-full text-[9px] font-semibold ${currentAssignee ? 'bg-slate-800 text-white dark:bg-emerald-700' : 'border border-dashed border-slate-400 text-slate-500'}`}
               >
-                {assignmentError}
-              </p>
+                {currentAssignee ? initialsFromName(currentAssignee) : '×'}
+              </span>
+              <span className='max-w-28 truncate font-medium text-slate-700 dark:text-slate-300'>
+                {busy ? 'Saving…' : currentAssignee || 'Unassigned'}
+              </span>
+              <FiChevronDown aria-hidden='true' className={`size-3 text-slate-500 ${open ? 'rotate-180' : ''}`} />
+            </PopoverButton>
+            <PopoverPanel
+              anchor={`${dropUp ? 'top' : 'bottom'} ${align === 'right' ? 'end' : 'start'}`}
+              focus
+              portal
+              className='z-[60] max-h-64 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 text-sm shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-slate-700 dark:bg-slate-900'
+            >
+              {assignmentError && (
+                <p
+                  role='alert'
+                  className='mb-2 rounded bg-rose-50 p-2 text-xs text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                >
+                  {assignmentError}
+                </p>
+              )}
+              <input
+                type='search'
+                value={search}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setCustomName(null);
+                }}
+                aria-label='Search assignees'
+                placeholder='Find an assignee…'
+                className='mb-2 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-slate-700 dark:bg-slate-950'
+              />
+              <button
+                type='button'
+                aria-label='Unassigned'
+                aria-pressed={!currentAssignee}
+                disabled={busy || locked}
+                onClick={() => assign(null, close)}
+                className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+              >
+                Unassigned
+              </button>
+              {filteredOptions.map((name) => (
+                <button
+                  key={name}
+                  type='button'
+                  aria-label={name}
+                  aria-pressed={currentAssignee === name}
+                  disabled={busy || locked}
+                  onClick={() => assign(name, close)}
+                  className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+                >
+                  <span
+                    aria-hidden='true'
+                    className='grid size-6 shrink-0 place-items-center rounded-full bg-slate-800 text-[10px] font-semibold text-white dark:bg-emerald-700'
+                  >
+                    {initialsFromName(name)}
+                  </span>
+                  <span className='min-w-0 break-words'>{name}</span>
+                </button>
+              ))}
+              {filteredOptions.length === 0 && (
+                <p className='px-2 py-1 text-xs text-slate-600 dark:text-slate-400'>No matching users</p>
+              )}
+              {search.trim() &&
+                !options.some((name) => name.toLowerCase() === search.trim().toLowerCase()) &&
+                (customName ? (
+                  <div className='mt-2 border-t border-slate-200 pt-2 dark:border-slate-700'>
+                    <p className='break-words text-xs'>Assign outside the member list to “{customName}”?</p>
+                    <button
+                      type='button'
+                      disabled={busy || locked}
+                      onClick={() => assign(customName, close)}
+                      className='min-h-11 w-full text-sm font-semibold text-emerald-800 dark:text-emerald-300'
+                    >
+                      Confirm custom assignee
+                    </button>
+                    <button
+                      type='button'
+                      disabled={busy || locked}
+                      onClick={() => setCustomName(null)}
+                      className='min-h-11 w-full text-sm'
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type='button'
+                    disabled={busy || locked}
+                    onClick={() => setCustomName(search.trim())}
+                    className='mt-1 min-h-11 w-full rounded-lg px-2 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
+                  >
+                    Use a custom assignee…
+                  </button>
+                ))}
+            </PopoverPanel>
+          </>
+        )}
+      </Popover>
+      {assignmentError && (
+        <div role='alert' className='mt-1 text-xs text-rose-800 dark:text-rose-300'>
+          <p>{assignmentError}</p>
+          <div className='flex flex-wrap gap-2'>
+            {failedAssignment && (
+              <button
+                type='button'
+                disabled={busy || locked}
+                onClick={() => assign(failedAssignment.value, () => {})}
+                className='min-h-11 font-semibold underline'
+              >
+                Retry
+              </button>
             )}
-            <input
-              type='search'
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              aria-label='Search assignees'
-              placeholder='Filter or type name…'
-              className='mb-2 w-full rounded-lg border border-slate-300 bg-white px-2 py-2 text-sm dark:border-slate-700 dark:bg-slate-950'
-            />
+            {onRefresh && (
+              <button
+                type='button'
+                disabled={busy || locked}
+                onClick={async () => {
+                  setBusy(true);
+                  onBusyChange?.(true);
+                  try {
+                    await onRefresh();
+                    setAssignmentError('Issue refreshed. Retry the assignee change.');
+                  } catch {
+                    setAssignmentError('Refresh failed. Try refreshing the issue again.');
+                  } finally {
+                    setBusy(false);
+                    onBusyChange?.(false);
+                  }
+                }}
+                className='min-h-11 font-semibold underline'
+              >
+                Refresh issue
+              </button>
+            )}
             <button
               type='button'
-              aria-label='Unassigned'
-              aria-pressed={!currentAssignee}
-              disabled={busy}
-              onClick={() => assign(null, close)}
-              className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
+              disabled={busy || locked}
+              onClick={() => {
+                setAssignmentError('');
+                setFailedAssignment(null);
+              }}
+              className='min-h-11 underline'
             >
-              Unassigned
+              Dismiss
             </button>
-            {filteredOptions.map((name) => (
-              <button
-                key={name}
-                type='button'
-                aria-label={name}
-                aria-pressed={currentAssignee === name}
-                disabled={busy}
-                onClick={() => assign(name, close)}
-                className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800 aria-pressed:bg-slate-100 dark:aria-pressed:bg-slate-800'
-              >
-                <span
-                  aria-hidden='true'
-                  className='grid size-6 shrink-0 place-items-center rounded-full bg-slate-800 text-[10px] font-semibold text-white dark:bg-emerald-700'
-                >
-                  {initialsFromName(name)}
-                </span>
-                <span className='min-w-0 break-words'>{name}</span>
-              </button>
-            ))}
-            {filteredOptions.length === 0 && (
-              <p className='px-2 py-1 text-xs text-slate-600 dark:text-slate-400'>No matching users</p>
-            )}
-            {search.trim() && !options.some((name) => name.toLowerCase() === search.trim().toLowerCase()) && (
-              <button
-                type='button'
-                disabled={busy}
-                onClick={() => assign(search.trim(), close)}
-                className='mt-1 w-full rounded-lg px-2 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-emerald-950'
-              >
-                Assign “{search.trim()}”
-              </button>
-            )}
-          </PopoverPanel>
-        </>
+          </div>
+        </div>
       )}
-    </Popover>
+    </div>
   );
 };
 
@@ -330,6 +435,9 @@ const toDisplayIssue = (issue) => ({
   category: issue.category || null,
   labels: issue.labels || [],
   checklistCount: issue.checklistCount || 0,
+  checklistItemCount: issue.checklistItemCount,
+  checklistCompletedCount: issue.checklistCompletedCount,
+  checklistLinkedItems: issue.checklistLinkedItems,
   checklist: null,
   checklistItems: [],
   attachments: 0,
@@ -338,13 +446,21 @@ const toDisplayIssue = (issue) => ({
   due: issue.dueAt ? new Date(issue.dueAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : undefined
 });
 
-const useBoardChecklist = (issueKey, checklistCount = 0) => {
-  const [items, setItems] = useState(null);
+const BoardChecklistContext = createContext(null);
+const useBoardChecklist = (issueKey, checklistCount = 0, linkedItems) => {
+  const board = useContext(BoardChecklistContext);
+  const [rawItems, setItems] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const [failedItem, setFailedItem] = useState(null);
+  const inFlight = useRef(false);
+  const items =
+    rawItems?.map((item) => {
+      const linked = !busy && linkedItems?.find((entry) => entry.id === item.id);
+      return linked ? { ...item, isComplete: linked.isComplete } : item;
+    }) ?? null;
   const load = async () => {
     if (!checklistCount || loading) return;
     setLoading(true);
@@ -358,7 +474,9 @@ const useBoardChecklist = (issueKey, checklistCount = 0) => {
       if (!response.ok || !payload?.ok || !Array.isArray(payload.checklists)) {
         throw new Error(payload?.error?.message || 'Checklist could not be loaded.');
       }
-      setItems(payload.checklists.flatMap((checklist) => checklist.items || []));
+      const loaded = payload.checklists.flatMap((checklist) => checklist.items || []);
+      setItems(loaded);
+      board?.updateChecklistProgress(issueKey, loaded);
     } catch (loadError) {
       setError(loadError.message || 'Checklist could not be loaded.');
     } finally {
@@ -367,14 +485,16 @@ const useBoardChecklist = (issueKey, checklistCount = 0) => {
   };
 
   const toggle = async (item) => {
-    if (busy) return;
+    if (inFlight.current || loading) return;
+    inFlight.current = true;
     setBusy(true);
     setFailedItem(null);
     setError('');
     const nextComplete = !item.isComplete;
-    setItems((current) =>
-      (current || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: nextComplete } : entry))
+    const nextItems = (items || []).map((entry) =>
+      entry.id === item.id ? { ...entry, isComplete: nextComplete } : entry
     );
+    setItems(nextItems);
     try {
       const response = await fetch(`/api/issueboard/checklist-items/${item.id}`, {
         method: 'PATCH',
@@ -383,6 +503,8 @@ const useBoardChecklist = (issueKey, checklistCount = 0) => {
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok || !payload?.ok) throw new Error(payload?.error?.message || 'Checklist update failed.');
+      board?.updateChecklistProgress(issueKey, nextItems);
+      if (item.linkedSubtask?.key) board?.refreshIssue(item.linkedSubtask.key).catch(() => {});
     } catch (toggleError) {
       setItems((current) =>
         (current || []).map((entry) => (entry.id === item.id ? { ...entry, isComplete: !nextComplete } : entry))
@@ -390,6 +512,7 @@ const useBoardChecklist = (issueKey, checklistCount = 0) => {
       setFailedItem(item);
       setError(`${item.body}: ${toggleError.message || 'Checklist update failed.'}`);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -475,12 +598,14 @@ const IssueModalContext = createContext(null);
 const isInteractiveTarget = (target) =>
   Boolean(target?.closest?.('a, button, select, input, textarea, [role="button"], [role="menuitem"], label'));
 
-const IssueLink = ({ issue, returnTo, children, className = '', rowKey }) => {
+const IssueLink = ({ issue, returnTo, children, className = '', rowKey, title, keyboardShortcuts }) => {
   const openModal = useContext(IssueModalContext);
   return (
     <Link
       href={issueHref(issue.key, returnTo)}
       className={className}
+      title={title}
+      aria-keyshortcuts={keyboardShortcuts}
       data-triage-row={rowKey}
       onClick={(event) => {
         if (openModal && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
@@ -511,6 +636,62 @@ const IssueLink = ({ issue, returnTo, children, className = '', rowKey }) => {
 
 const issueTypes = ['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research', 'subtask'];
 const priorities = ['highest', 'high', 'medium', 'low', 'lowest'];
+
+const BacklogPicker = ({
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+  capsule = false,
+  className = '',
+  selectedStyle
+}) => {
+  const selected = options.find((option) => String(option.value) === String(value));
+  return (
+    <Popover className={`relative min-w-0 ${className}`} onClick={(event) => event.stopPropagation()}>
+      {({ open, close }) => (
+        <>
+          <PopoverButton
+            type='button'
+            disabled={disabled}
+            aria-label={`${label}: ${selected?.label || label}`}
+            className='flex min-h-11 max-w-full items-center rounded-lg focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#d38b30] disabled:opacity-60'
+          >
+            <span
+              style={selectedStyle}
+              className={`inline-flex h-7 max-w-full items-center gap-1 border px-2 text-xs font-semibold ${selectedStyle ? '' : 'text-[#302821] dark:text-[#faf3e6] bg-[#fcf8ef] dark:bg-[#191a18]'} ${capsule ? 'rounded-full' : 'rounded-lg'} border-[#dfd7c8] dark:border-[#463f37]`}
+            >
+              <span className='truncate'>{selected?.label || label}</span>
+              <FiChevronDown aria-hidden='true' className={`size-3 shrink-0 ${open ? 'rotate-180' : ''}`} />
+            </span>
+          </PopoverButton>
+          <PopoverPanel
+            anchor='bottom start'
+            portal
+            focus
+            className='z-[80] max-h-[min(18rem,60vh)] w-52 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 text-xs text-[#302821] shadow-lg [--anchor-gap:4px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+          >
+            {options.map((option) => (
+              <button
+                key={option.value}
+                type='button'
+                aria-current={String(option.value) === String(value) ? 'true' : undefined}
+                onClick={() => {
+                  onChange(option.value);
+                  close();
+                }}
+                className='flex min-h-11 w-full items-center rounded-lg px-2.5 text-left text-xs hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] aria-current:bg-[#e1eee7] dark:hover:bg-[#2f302b] dark:aria-current:bg-[#145b43]/40'
+              >
+                <span className='break-words'>{option.label}</span>
+              </button>
+            ))}
+          </PopoverPanel>
+        </>
+      )}
+    </Popover>
+  );
+};
 
 const Filters = ({
   search = '',
@@ -553,46 +734,31 @@ const Filters = ({
         id='issue-filter-options'
         className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap gap-2 sm:contents`}
       >
-        <select
+        <BacklogPicker
+          label='Filter by type'
           value={type}
-          onChange={(event) => onTypeChange?.(event.target.value)}
-          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
-          aria-label='Filter by type'
-        >
-          <option value=''>All types</option>
-          {types.map((value) => (
-            <option key={value} value={value}>
-              {capitalize(value)}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onTypeChange}
+          options={[{ value: '', label: 'All types' }, ...types.map((value) => ({ value, label: capitalize(value) }))]}
+        />
+        <BacklogPicker
+          label='Filter by priority'
           value={priority}
-          onChange={(event) => onPriorityChange?.(event.target.value)}
-          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
-          aria-label='Filter by priority'
-        >
-          <option value=''>All priorities</option>
-          {priorities.map((value) => (
-            <option key={value} value={value}>
-              {capitalize(value)}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onPriorityChange}
+          options={[
+            { value: '', label: 'All priorities' },
+            ...priorities.map((value) => ({ value, label: capitalize(value) }))
+          ]}
+        />
+        <BacklogPicker
+          label='Filter by assignee'
           value={assignee}
-          onChange={(event) => onAssigneeChange?.(event.target.value)}
-          className='min-h-[44px] rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] py-2 pl-3 pr-8 text-base font-semibold sm:min-h-[38px] sm:text-xs dark:border-[#463f37] dark:bg-[#191a18]'
-          aria-label='Filter by assignee'
-        >
-          <option value=''>All assignees</option>
-          <option value='__unassigned__'>Unassigned</option>
-          {availableAssignees.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
+          onChange={onAssigneeChange}
+          options={[
+            { value: '', label: 'All assignees' },
+            { value: '__unassigned__', label: 'Unassigned' },
+            ...availableAssignees.map((value) => ({ value, label: value }))
+          ]}
+        />
         {(search || type || priority || assignee) && (
           <button
             type='button'
@@ -1513,11 +1679,21 @@ const IssueRow = ({ issue, returnTo, sprintOptions, onMoveSprint }) => {
   );
 };
 
-const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], onSelectSprint }) => {
+const SprintSwitcherDropdown = ({
+  sprints = [],
+  currentSprintId,
+  issues = [],
+  onSelectSprint,
+  onComplete,
+  completeDisabled = false
+}) => {
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef(null);
 
   useEffect(() => {
+    const handleEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
     const handleOutsideClick = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
         setOpen(false);
@@ -1525,9 +1701,11 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
     };
     if (open) {
       document.addEventListener('mousedown', handleOutsideClick);
+      document.addEventListener('keydown', handleEscape);
     }
     return () => {
       document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
     };
   }, [open]);
 
@@ -1574,12 +1752,12 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
           </span>
         )}
         {currentSprint?.state === 'planned' && (
-          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
+          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
             Planned
           </span>
         )}
         {isClosedSprintState(currentSprint?.state) && (
-          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
+          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
             Archived
           </span>
         )}
@@ -1593,7 +1771,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
             {/* Active Sprints */}
             {activeSprints.length > 0 && (
               <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider'>
+                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider'>
                   <span className='size-1.5 rounded-full bg-emerald-500' />
                   <span>Active Sprint</span>
                 </div>
@@ -1618,16 +1796,16 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
                       <div className='min-w-0'>
                         <div className='flex items-center gap-1.5'>
                           <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-[10px] text-emerald-600 font-bold'>✓</span>}
+                          {isSelected && <span className='text-xs text-emerald-600 font-bold'>✓</span>}
                         </div>
-                        <div className='text-[10px] text-slate-500 dark:text-slate-400'>
+                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
                           {formatSprintDates(s.startsAt, s.endsAt)}
                           {s.endsAt ? ` • ${daysRemaining(s.endsAt)}d left` : ''}
                         </div>
                       </div>
                       <div className='text-right shrink-0'>
                         <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-[10px] text-slate-400'>{count} issues</div>
+                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
                       </div>
                     </button>
                   );
@@ -1638,7 +1816,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
             {/* Planned Sprints */}
             {plannedSprints.length > 0 && (
               <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
+                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
                   <span className='size-1.5 rounded-full bg-amber-500' />
                   <span>Upcoming / Planned ({plannedSprints.length})</span>
                 </div>
@@ -1663,15 +1841,15 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
                       <div className='min-w-0'>
                         <div className='flex items-center gap-1.5'>
                           <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-[10px] text-amber-600 font-bold'>✓</span>}
+                          {isSelected && <span className='text-xs text-amber-600 font-bold'>✓</span>}
                         </div>
-                        <div className='text-[10px] text-slate-500 dark:text-slate-400'>
+                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
                           {formatSprintDates(s.startsAt, s.endsAt)}
                         </div>
                       </div>
                       <div className='text-right shrink-0'>
                         <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-[10px] text-slate-400'>{count} issues</div>
+                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
                       </div>
                     </button>
                   );
@@ -1682,7 +1860,7 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
             {/* Closed Sprints */}
             {closedSprints.length > 0 && (
               <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
+                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
                   <span className='size-1.5 rounded-full bg-amber-500' />
                   <span>Completed Sprints ({closedSprints.length})</span>
                 </div>
@@ -1707,22 +1885,37 @@ const SprintSwitcherDropdown = ({ sprints = [], currentSprintId, issues = [], on
                       <div className='min-w-0'>
                         <div className='flex items-center gap-1.5'>
                           <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-[10px] text-amber-600 font-bold'>✓</span>}
-                          <span className='rounded bg-slate-100 dark:bg-slate-800 px-1 text-[9px] text-slate-500 font-medium'>
+                          {isSelected && <span className='text-xs text-amber-600 font-bold'>✓</span>}
+                          <span className='rounded bg-slate-100 dark:bg-slate-800 px-1 text-xs text-slate-500 font-medium'>
                             Archived
                           </span>
                         </div>
-                        <div className='text-[10px] text-slate-500 dark:text-slate-400'>
+                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
                           {formatSprintDates(s.startsAt, s.endsAt)}
                         </div>
                       </div>
                       <div className='text-right shrink-0'>
                         <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-[10px] text-slate-400'>{count} issues</div>
+                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
                       </div>
                     </button>
                   );
                 })}
+              </div>
+            )}
+            {onComplete && currentSprint?.state === 'active' && (
+              <div className='mt-2 border-t border-slate-200 pt-2 dark:border-slate-700 sm:hidden'>
+                <button
+                  type='button'
+                  disabled={completeDisabled}
+                  onClick={() => {
+                    setOpen(false);
+                    onComplete(currentSprint);
+                  }}
+                  className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#145b43] hover:bg-slate-100 disabled:opacity-50 dark:text-[#88dbb6] dark:hover:bg-slate-800'
+                >
+                  <FiCheckCircle aria-hidden='true' /> Complete sprint
+                </button>
               </div>
             )}
           </div>
@@ -2075,7 +2268,6 @@ const BacklogIssueRow = ({
 }) => {
   const currentSprint = sprints.find((s) => s.id === issue.sprintId);
   const sprintLabel = currentSprint?.name || 'Backlog';
-  const hasCategory = Boolean(issue.category?.name);
   const openModal = useContext(IssueModalContext);
 
   return (
@@ -2140,33 +2332,22 @@ const BacklogIssueRow = ({
       </div>
       <div className='flex flex-wrap items-center gap-2 sm:shrink-0'>
         {onUpdateCategory ? (
-          <select
+          <BacklogPicker
+            label={`Category for ${issue.key}`}
             value={issue.categoryId || issue.category?.id || ''}
-            onChange={(e) => onUpdateCategory(issue, e.target.value || null)}
-            aria-label={`Category for ${issue.key}`}
-            title={hasCategory ? `Category: ${issue.category.name}` : 'Assign category'}
-            style={
-              hasCategory
+            onChange={(value) => onUpdateCategory(issue, value || null)}
+            capsule
+            className='max-w-[9rem]'
+            selectedStyle={
+              issue.category?.name
                 ? { backgroundColor: issue.category.backgroundColor, color: issue.category.textColor }
                 : undefined
             }
-            className={`min-h-[44px] sm:min-h-0 max-w-[9rem] shrink-0 cursor-pointer truncate rounded-full border-0 px-2.5 py-1 text-base sm:text-[10px] font-bold leading-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] ${
-              hasCategory ? 'ring-1 ring-black/10' : 'bg-[#f7f1e3] text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'
-            }`}
-          >
-            <option value='' className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
-              Uncategorized
-            </option>
-            {categories.map((cat) => (
-              <option
-                key={cat.id}
-                value={cat.id}
-                className='bg-[#fcf8ef] text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
-              >
-                {cat.name}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: 'Uncategorized' },
+              ...categories.map((cat) => ({ value: cat.id, label: cat.name }))
+            ]}
+          />
         ) : (
           <CategoryCapsule category={issue.category} />
         )}
@@ -2175,20 +2356,14 @@ const BacklogIssueRow = ({
             Moving…
           </span>
         )}
-        <select
+        <BacklogPicker
           disabled={movePending}
           value={issue.sprintId || ''}
-          onChange={(e) => onMoveSprint(issue, e.target.value || null)}
-          aria-label={`Move ${issue.key} to sprint (currently ${sprintLabel})`}
-          className='min-h-[44px] sm:min-h-0 flex-1 sm:flex-none sm:w-28 shrink-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] pl-2 pr-6 py-0.5 text-base sm:text-[10px] font-medium text-[#302821] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] truncate'
-        >
-          <option value=''>Backlog</option>
-          {sprints.map((sp) => (
-            <option key={sp.id} value={sp.id}>
-              {sp.name}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => onMoveSprint(issue, value || null)}
+          label={`Move ${issue.key} to sprint (currently ${sprintLabel})`}
+          className='max-w-[9rem]'
+          options={[{ value: '', label: 'Backlog' }, ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))]}
+        />
         <span className={`w-16 shrink-0 text-center text-[10px] font-bold ${priorityClass(issue.priority)}`}>
           {issue.priority}
         </span>
@@ -2559,17 +2734,12 @@ const BacklogEpicTree = ({
                 <div className='flex flex-wrap items-center justify-between gap-2 pt-1'>
                   <div className='flex items-center gap-2'>
                     <label className='text-[11px] font-medium text-slate-500 dark:text-slate-400'>Priority:</label>
-                    <select
+                    <BacklogPicker
+                      label='Priority'
                       value={editPriority}
-                      onChange={(e) => setEditPriority(e.target.value)}
-                      className='rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                    >
-                      <option value='highest'>Highest</option>
-                      <option value='high'>High</option>
-                      <option value='medium'>Medium</option>
-                      <option value='low'>Low</option>
-                      <option value='lowest'>Lowest</option>
-                    </select>
+                      onChange={setEditPriority}
+                      options={priorities.map((value) => ({ value, label: capitalize(value) }))}
+                    />
                   </div>
                   <div className='flex items-center gap-2'>
                     <button
@@ -2971,52 +3141,28 @@ const BacklogHighDensity = ({
 
           <div className='flex flex-wrap items-center gap-2'>
             {/* Batch Move to Sprint */}
-            <select
+            <BacklogPicker
               disabled={batchBusy}
-              aria-label='Batch move to sprint'
-              defaultValue=''
-              onChange={(e) => {
-                if (e.target.value !== '') {
-                  handleExecuteBatchMove(e.target.value === '__backlog__' ? null : e.target.value);
-                  e.target.value = '';
-                }
-              }}
-              className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-base sm:text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
-            >
-              <option value='' disabled>
-                Move to Sprint…
-              </option>
-              <option value='__backlog__'>Backlog</option>
-              {sprints.map((sp) => (
-                <option key={sp.id} value={sp.id}>
-                  {sp.name}
-                </option>
-              ))}
-            </select>
+              label='Move to sprint…'
+              value=''
+              onChange={(value) => handleExecuteBatchMove(value === '__backlog__' ? null : value)}
+              options={[
+                { value: '__backlog__', label: 'Backlog' },
+                ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))
+              ]}
+            />
 
             {/* Batch Assign */}
-            <select
+            <BacklogPicker
               disabled={batchBusy}
-              aria-label='Batch assign issues'
-              defaultValue=''
-              onChange={(e) => {
-                if (e.target.value !== '') {
-                  handleExecuteBatchAssign(e.target.value === '__unassigned__' ? null : e.target.value);
-                  e.target.value = '';
-                }
-              }}
-              className='min-h-[44px] sm:min-h-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-base sm:text-xs font-semibold text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
-            >
-              <option value='' disabled>
-                Batch Assign…
-              </option>
-              <option value='__unassigned__'>Unassigned</option>
-              {availableAssignees.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              label='Batch assign…'
+              value=''
+              onChange={(value) => handleExecuteBatchAssign(value === '__unassigned__' ? null : value)}
+              options={[
+                { value: '__unassigned__', label: 'Unassigned' },
+                ...availableAssignees.map((name) => ({ value: name, label: name }))
+              ]}
+            />
 
             {/* Clear Selection */}
             <button
@@ -3149,20 +3295,17 @@ const BacklogHighDensity = ({
                       <span className={`text-[11px] font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
                     </td>
                     <td className='p-2.5 font-sans'>
-                      <select
-                        value={issue.sprintId || ''}
+                      <BacklogPicker
                         disabled={batchBusy || pendingSprintKeys.has(issue.key)}
-                        onChange={(e) => onMoveSprint(issue, e.target.value || null)}
-                        aria-label={`Move ${issue.key} sprint`}
-                        className='w-full rounded-lg border border-slate-200 bg-white pl-2.5 pr-7 py-1 text-[11px] font-medium text-slate-700 min-w-[7.5rem] dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300'
-                      >
-                        <option value=''>Backlog</option>
-                        {sprints.map((sp) => (
-                          <option key={sp.id} value={sp.id}>
-                            {sp.name}
-                          </option>
-                        ))}
-                      </select>
+                        value={issue.sprintId || ''}
+                        onChange={(value) => onMoveSprint(issue, value || null)}
+                        label={`Move ${issue.key} to sprint`}
+                        className='min-w-[7.5rem]'
+                        options={[
+                          { value: '', label: 'Backlog' },
+                          ...sprints.map((sp) => ({ value: sp.id, label: sp.name }))
+                        ]}
+                      />
                     </td>
                     <td className='p-2.5 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
                       {issue.assignee || 'Unassigned'}
@@ -3467,168 +3610,366 @@ const Backlog = ({
   );
 };
 
+const BOARD_DRAG_TYPE = 'application/x-issueboard-task';
+
 const BoardCard = ({
   issue,
   returnTo,
   onDragStart,
+  onDragEnd,
   assigneeOptions = [],
   onAssigneeChange,
+  onRefresh,
   readOnly = false,
   statuses = [],
   movePending = false,
+  moveFailure,
   onMove,
   selectionMode = false,
   selected = false,
   onSelect
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const [visibleItemCount, setVisibleItemCount] = useState(3);
+  const [refreshing, setRefreshing] = useState(false);
+  const [assignmentBusy, setAssignmentBusy] = useState(false);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount, issue.checklistLinkedItems);
   const checklistItems = checklist.items;
-
-  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
-  const checklistTotal = checklistItems?.length ?? 0;
+  const cardBusy = movePending || assignmentBusy || checklist.busy || refreshing;
+  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? issue.checklistCompletedCount;
+  const checklistTotal = checklistItems?.length ?? issue.checklistItemCount;
+  const hasProgress = Number.isFinite(checklistTotal) && Number.isFinite(checklistDone);
   const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
 
   return (
     <article
-      draggable={!readOnly && !movePending}
-      onDragStart={readOnly || movePending ? undefined : onDragStart}
-      className='mb-2 rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition hover:border-emerald-400 hover:shadow-md dark:border-slate-800 dark:bg-slate-950'
+      data-board-issue={issue.key}
+      onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !event.target.closest('a')) return;
+        const key = event.key.toLowerCase();
+        if (key === 'm' && !readOnly && !cardBusy) {
+          const select = event.currentTarget.querySelector('select');
+          if (select) {
+            event.preventDefault();
+            select.focus();
+          }
+        }
+        if (key === 'c' && issue.checklistCount > 0) {
+          const button = event.currentTarget.querySelector('[data-checklist-toggle]');
+          if (button && !button.disabled) {
+            event.preventDefault();
+            button.focus();
+            button.click();
+          }
+        }
+      }}
+      className={`mb-2 min-w-0 rounded-xl border bg-white p-2.5 dark:bg-slate-950 ${selected ? 'border-[#145b43] ring-1 ring-[#145b43] dark:border-[#88dbb6] dark:ring-[#88dbb6]' : 'border-slate-200 dark:border-slate-800'}`}
     >
       {selectionMode && (
-        <label className='mb-2 flex min-h-11 cursor-pointer items-center gap-2 border-b border-slate-100 pb-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:text-slate-300'>
+        <label className='flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300'>
           <input
             type='checkbox'
             checked={selected}
+            disabled={cardBusy}
             onChange={() => onSelect?.(issue.key)}
             className='size-4 accent-emerald-700'
           />
           Select {issue.key}
         </label>
       )}
-      <IssueLink issue={issue} returnTo={returnTo}>
-        <div className='flex items-center justify-between gap-1 text-xs text-slate-600 dark:text-slate-400'>
-          <span className='flex items-center gap-1.5'>
-            <TypeIcon type={issue.type} />
-            <span className='font-mono font-bold text-slate-600 dark:text-slate-400'>{issue.key}</span>
+      <div className='flex min-w-0 items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300'>
+        {!readOnly && !cardBusy && !selectionMode && (
+          <span
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.setData(BOARD_DRAG_TYPE, issue.key);
+              event.dataTransfer.effectAllowed = 'move';
+              onDragStart?.(issue.key);
+            }}
+            onDragEnd={onDragEnd}
+            title='Drag to another status'
+            className='hidden size-6 shrink-0 items-center justify-center cursor-grab touch-none text-slate-600 active:cursor-grabbing dark:text-slate-300 md:inline-flex'
+            aria-hidden='true'
+          >
+            <FiMove className='size-4' />
           </span>
-          <SeverityCapsule priority={issue.priority} />
-        </div>
-        <h3 className='my-2 text-sm font-medium leading-snug text-slate-800 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 transition'>
+        )}
+        <TypeIcon type={issue.type} />
+        <span className='min-w-0 flex-1 truncate font-mono font-semibold' title={issue.key}>
+          {issue.key}
+        </span>
+        <SeverityCapsule priority={issue.priority} />
+      </div>
+      <IssueLink
+        issue={issue}
+        returnTo={returnTo}
+        title={`Open issue details${!readOnly ? ' · M: focus status' : ''}${issue.checklistCount > 0 ? ' · C: toggle checklist' : ''}`}
+        keyboardShortcuts={
+          (!readOnly ? ['M'] : []).concat(issue.checklistCount > 0 ? ['C'] : []).join(' ') || undefined
+        }
+        className='group mt-2 flex min-w-0 items-start gap-1.5 rounded-sm text-[#302821] outline-offset-2 hover:text-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:text-[#88dbb6]'
+      >
+        <h3 className='min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug group-hover:underline group-focus-visible:underline'>
           {issue.title}
         </h3>
+        <FiArrowUpRight aria-hidden='true' className='mt-0.5 size-3.5 shrink-0 text-slate-600 dark:text-slate-300' />
+        <span className='sr-only'>Open issue details</span>
       </IssueLink>
+      {issue.issueType !== 'subtask' && <p className='mt-1 text-xs text-slate-600 dark:text-slate-300'>{issue.type}</p>}
 
-      {issue.checklistCount > 0 && (
-        <div className='my-2 pt-1.5 border-t border-slate-100 dark:border-slate-800/80'>
-          <button
-            type='button'
-            aria-expanded={checklistOpen}
-            aria-controls={`board-checklist-${issue.key}`}
-            onClick={() => {
-              const nextOpen = !checklistOpen;
-              setChecklistOpen(nextOpen);
-              if (nextOpen && checklistItems === null) checklist.load();
-            }}
-            className='flex min-h-11 w-full items-center justify-between rounded-md text-xs font-semibold text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d38b30] dark:text-slate-300 dark:hover:text-white transition'
-          >
-            <span className='flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300'>
-              <FiCheckSquare className='size-3 shrink-0' />
-              <span>Checklist</span>
-              {checklistItems !== null && (
-                <span className='font-mono'>
-                  {checklistDone}/{checklistTotal}
+      {(issue.checklistCount > 0 || typeof issue.estimate === 'number') && (
+        <div className='mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0'>
+          {issue.checklistCount > 0 && (
+            <button
+              type='button'
+              data-checklist-toggle
+              aria-expanded={checklistOpen}
+              disabled={checklist.busy}
+              aria-controls={checklistOpen ? `board-checklist-${issue.key}` : undefined}
+              onClick={() => {
+                const nextOpen = !checklistOpen;
+                setChecklistOpen(nextOpen);
+                if (nextOpen && checklistItems === null) checklist.load();
+              }}
+              className='flex min-h-11 sm:min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#88dbb6]'
+            >
+              <FiCheckSquare className='size-3.5 shrink-0' aria-hidden='true' />
+              <span>
+                {hasProgress
+                  ? checklistTotal
+                    ? `Checklist ${checklistDone}/${checklistTotal}`
+                    : 'Checklist empty'
+                  : 'Checklist'}
+              </span>
+              {hasProgress && checklistTotal > 0 && <span className='sr-only'> checklist items complete</span>}
+              {hasProgress && checklistTotal > 0 && (
+                <span
+                  aria-hidden='true'
+                  className='h-1.5 w-5 shrink-0 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700'
+                >
+                  <span className='block h-full bg-[#145b43] dark:bg-[#88dbb6]' style={{ width: `${checklistPct}%` }} />
                 </span>
               )}
+              <FiChevronDown aria-hidden='true' className={`size-3 shrink-0 ${checklistOpen ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+          {typeof issue.estimate === 'number' && (
+            <span className='ml-auto shrink-0 text-xs tabular-nums text-slate-600 dark:text-slate-300'>
+              {issue.estimate} pts
             </span>
-            <FiChevronDown className={`size-3 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
-          </button>
-          {checklistOpen && (
-            <div id={`board-checklist-${issue.key}`} aria-busy={checklist.loading} className='mt-1.5 space-y-2'>
-              {checklist.loading && (
-                <p role='status' className='text-xs text-slate-600'>
-                  Loading checklist…
-                </p>
-              )}
-              {checklist.error && (
-                <div
-                  role='alert'
-                  className='flex flex-wrap items-center gap-2 text-xs text-rose-800 dark:text-rose-300'
-                >
-                  <span>{checklist.error}</span>
-                  <button type='button' onClick={checklist.retry} className='font-bold underline underline-offset-2'>
-                    Retry
-                  </button>
-                </div>
-              )}
-              {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
-                <p className='text-xs text-slate-600 dark:text-slate-400'>No checklist items yet.</p>
-              )}
-              {checklistTotal > 0 && (
-                <>
-                  <div className='h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800'>
-                    <div className='h-full rounded-full bg-emerald-600' style={{ width: `${checklistPct}%` }} />
-                  </div>
-                  <ul className='flex flex-col gap-1 text-xs text-slate-700 dark:text-slate-300'>
-                    {checklistItems.map((item) => (
-                      <li key={item.id} className='rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition'>
-                        <label className='flex min-h-11 cursor-pointer items-center gap-2.5 px-3 py-2'>
-                          <input
-                            type='checkbox'
-                            checked={Boolean(item.isComplete)}
-                            disabled={readOnly || checklist.busy}
-                            onChange={(event) => {
-                              event.stopPropagation();
-                              if (!readOnly) checklist.toggle(item);
-                            }}
-                            className='size-4 shrink-0 rounded border-slate-400 text-emerald-700 focus:ring-emerald-600'
-                          />
-                          <span className={item.isComplete ? 'line-through text-slate-500' : ''}>{item.body}</span>
-                        </label>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
           )}
         </div>
       )}
 
-      {!readOnly && statuses.length > 0 && (
-        <label className='mt-2 block text-xs text-slate-600 dark:text-slate-400'>
-          {movePending ? 'Moving…' : 'Move to'}
-          <select
-            disabled={movePending}
-            aria-label={`Move ${issue.key} to status`}
-            value={issue.statusId || ''}
-            onChange={(event) => onMove(event.target.value)}
-            className='mt-1 w-full rounded-md border border-slate-300 bg-white p-2 text-sm dark:border-slate-700 dark:bg-slate-900'
+      <div className='mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1 gap-y-1 border-t border-slate-200 pt-1.5 dark:border-slate-800'>
+        {!readOnly && statuses.length > 0 ? (
+          <label
+            className={`relative flex min-h-11 min-w-0 flex-1 items-center text-xs ${issue.status.length > 12 ? 'basis-full' : ''}`}
           >
-            {statuses.map((status) => (
-              <option key={status.id} value={status.id}>
-                {status.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <div className='flex items-center justify-between text-[10px] text-slate-500 pt-1'>
-        {typeof issue.estimate === 'number' ? (
-          <span className='font-mono font-semibold'>{issue.estimate} pts</span>
+            <span className='sr-only'>{movePending ? 'Moving…' : 'Move to workflow status'}</span>
+            {issue.status.length > 20 && (
+              <span className='mb-1 block basis-full break-words text-xs text-slate-600 dark:text-slate-300'>
+                {issue.status}
+              </span>
+            )}
+            <span className='relative inline-flex min-h-11 min-w-0 items-center rounded-full focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-[#d38b30]'>
+              <span
+                aria-hidden='true'
+                className='pointer-events-none inline-flex h-7 max-w-full items-center rounded-full border border-slate-400 bg-slate-100 py-0.5 pl-3 pr-7 text-xs font-semibold text-slate-800 dark:border-slate-500 dark:bg-slate-800 dark:text-slate-100'
+              >
+                <span className='truncate'>{issue.status.length > 20 ? 'Change status' : issue.status}</span>
+                <FiChevronDown className='absolute right-2 size-3.5 text-slate-600 dark:text-slate-300' />
+              </span>
+              <select
+                disabled={cardBusy}
+                aria-busy={movePending}
+                aria-label={`Move ${issue.key} to status`}
+                title={issue.status}
+                value={issue.statusId || ''}
+                onChange={(event) => onMove(event.target.value)}
+                className='absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed'
+              >
+                {statuses.map((status) => (
+                  <option key={status.id} value={status.id}>
+                    {status.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
         ) : (
-          <span />
+          <span className='text-xs font-semibold text-slate-700 dark:text-slate-300'>{issue.status}</span>
         )}
-        <AssigneeDropdown
-          currentAssignee={issue.assignee}
-          readOnly={readOnly}
-          options={assigneeOptions}
-          onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
-          compact
-          dropUp
-        />
+        <div className='min-w-0 max-w-[55%] has-[[data-assignment-error]]:w-full has-[[data-assignment-error]]:max-w-full'>
+          <AssigneeDropdown
+            currentAssignee={issue.assignee}
+            readOnly={readOnly}
+            options={assigneeOptions}
+            onChange={(newAssignee) => onAssigneeChange?.(issue, newAssignee)}
+            onRefresh={onRefresh}
+            locked={movePending || checklist.busy || refreshing}
+            onBusyChange={setAssignmentBusy}
+            compact
+            dropUp
+          />
+        </div>
+        {movePending && (
+          <span role='status' className='w-full text-xs text-slate-600 dark:text-slate-300'>
+            Moving…
+          </span>
+        )}
+        {moveFailure && (
+          <div role='alert' className='w-full text-xs text-rose-800 dark:text-rose-300'>
+            <p>Could not move to {moveFailure.statusName}. Retry or refresh the issue.</p>
+            <div className='flex flex-wrap gap-2'>
+              <button
+                type='button'
+                disabled={cardBusy}
+                onClick={() => onMove(moveFailure.statusId)}
+                className='min-h-11 font-semibold underline'
+              >
+                Retry move
+              </button>
+              {onRefresh && (
+                <button
+                  type='button'
+                  disabled={refreshing}
+                  onClick={async () => {
+                    setRefreshing(true);
+                    try {
+                      await onRefresh();
+                    } catch {
+                      /* Board reports the refresh error. */
+                    } finally {
+                      setRefreshing(false);
+                    }
+                  }}
+                  className='min-h-11 underline'
+                >
+                  {refreshing ? 'Refreshing…' : 'Refresh issue'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
+      {checklistOpen && (
+        <div
+          id={`board-checklist-${issue.key}`}
+          className='mt-2 space-y-1 border-t border-slate-200 pt-1 dark:border-slate-800'
+        >
+          {checklist.loading && (
+            <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
+              Loading checklist…
+            </p>
+          )}
+          {checklist.busy && (
+            <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
+              Saving checklist…
+            </p>
+          )}
+          {checklist.error && (
+            <div role='alert' className='text-xs text-rose-800 dark:text-rose-300'>
+              <span>{checklist.error}</span>{' '}
+              <button type='button' onClick={checklist.retry} className='min-h-11 font-bold underline'>
+                Retry
+              </button>
+            </div>
+          )}
+          {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
+            <p className='text-xs text-slate-600 dark:text-slate-300'>No checklist items yet.</p>
+          )}
+          <ul
+            aria-busy={checklist.loading || checklist.busy}
+            className='max-h-60 overflow-y-auto text-xs text-slate-700 dark:text-slate-200'
+          >
+            {checklistItems?.slice(0, visibleItemCount).map((item) => (
+              <li key={item.id} className='border-b border-slate-100 last:border-b-0 dark:border-slate-800'>
+                <label className='flex min-h-11 cursor-pointer items-center gap-2 py-2'>
+                  <input
+                    type='checkbox'
+                    checked={Boolean(item.isComplete)}
+                    disabled={readOnly || cardBusy}
+                    onChange={() => {
+                      if (!readOnly) checklist.toggle(item);
+                    }}
+                    className='size-4 shrink-0 rounded border-slate-600 text-emerald-700 focus:ring-emerald-600 dark:border-slate-400'
+                  />
+                  <span
+                    className={`min-w-0 break-words ${item.isComplete ? 'line-through text-slate-600 dark:text-slate-300' : ''}`}
+                  >
+                    {item.body}
+                  </span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {(checklistItems?.length || 0) > visibleItemCount && (
+            <button
+              type='button'
+              onClick={() => setVisibleItemCount((count) => count + 5)}
+              className='min-h-11 w-full text-left text-xs font-semibold text-[#145b43] hover:underline dark:text-[#88dbb6]'
+            >
+              Show more ({checklistItems.length - visibleItemCount} remaining)
+            </button>
+          )}
+        </div>
+      )}
     </article>
+  );
+};
+
+const boardParentWorkState = (issue) => {
+  if (issue.workState && issue.workState !== 'Normal') return issue.workState;
+  return issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done' ? 'Done' : 'Active';
+};
+
+const ParentWorkStateSelect = ({ issue, readOnly, onChange }) => {
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const state = boardParentWorkState(issue);
+  return (
+    <label className='flex flex-wrap items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300'>
+      Parent work state
+      {readOnly ? (
+        <span
+          className={`rounded-full border px-2 py-1 ${stateCapsulePresentation[state] || stateCapsulePresentation.Active}`}
+        >
+          {state}
+        </span>
+      ) : (
+        <select
+          aria-label={`Parent work state for ${issue.key}`}
+          aria-busy={busy}
+          disabled={busy}
+          value={state}
+          onChange={async (event) => {
+            if (inFlight.current) return;
+            inFlight.current = true;
+            setBusy(true);
+            try {
+              await onChange(event.target.value.toLowerCase());
+            } finally {
+              inFlight.current = false;
+              setBusy(false);
+            }
+          }}
+          className={`min-h-11 rounded-full border px-2 text-sm sm:min-h-8 sm:text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] disabled:opacity-70 ${stateCapsulePresentation[state] || stateCapsulePresentation.Active}`}
+        >
+          {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((option) => (
+            <option
+              key={option}
+              value={option}
+              className='bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100'
+            >
+              {option}
+            </option>
+          ))}
+        </select>
+      )}
+      {busy && <span role='status'>Saving…</span>}
+    </label>
   );
 };
 
@@ -3641,42 +3982,16 @@ const ParentIssueCard = ({
   readOnly = false
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const [stateMenuOpen, setStateMenuOpen] = useState(false);
-  const [stateBusy, setStateBusy] = useState(false);
-  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount, issue.checklistLinkedItems);
   const checklistItems = checklist.items;
-  const stateMenuRef = useRef(null);
-  const isStatusDone = issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done';
-  const workState = isStatusDone ? 'Done' : issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
+  const workState = boardParentWorkState(issue);
 
-  useEffect(() => {
-    if (!stateMenuOpen) return;
-    const handleOutsideClick = (e) => {
-      if (stateMenuRef.current && !stateMenuRef.current.contains(e.target)) {
-        setStateMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setStateMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', handleOutsideClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutsideClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [stateMenuOpen]);
-
-  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
-  const checklistTotal = checklistItems?.length ?? 0;
+  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? issue.checklistCompletedCount;
+  const checklistTotal = checklistItems?.length ?? issue.checklistItemCount;
   const checklistPct = checklistTotal > 0 ? Math.round((checklistDone / checklistTotal) * 100) : 0;
 
   return (
-    <article
-      className={`relative border-l-2 p-2 transition-colors duration-150 ${
-        stateMenuOpen ? 'z-50' : ''
-      } ${workStateClass(workState)}`}
-    >
+    <article className={`relative border-l-2 p-2 transition-colors duration-150 ${workStateClass(workState)}`}>
       <div className='flex items-start justify-between gap-2'>
         <IssueLink issue={issue} returnTo={returnTo} className='min-w-0 flex-1'>
           <div className='flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-400'>
@@ -3686,67 +4001,15 @@ const ParentIssueCard = ({
           <h2 className='mt-1.5 text-sm font-semibold leading-snug hover:text-emerald-600 dark:hover:text-emerald-400 transition cursor-pointer'>
             {issue.title}
           </h2>
+          {issue.parentKey && (
+            <p className='mt-1 text-xs text-slate-600 dark:text-slate-300'>Under {issue.parentKey}</p>
+          )}
         </IssueLink>
         <SeverityCapsule priority={issue.priority} />
       </div>
 
-      <div ref={stateMenuRef} className='relative mt-1 inline-flex flex-wrap items-center gap-1'>
-        <span className='text-xs font-semibold text-slate-600 dark:text-slate-400'>Parent work state</span>
-        <button
-          type='button'
-          onClick={() => setStateMenuOpen((open) => !open)}
-          disabled={stateBusy || readOnly}
-          aria-label={`State for ${issue.key}`}
-          aria-haspopup='listbox'
-          aria-expanded={stateMenuOpen}
-          className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-2 text-xs font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 disabled:opacity-60 ${
-            stateCapsulePresentation[workState] || stateCapsulePresentation.Active
-          }`}
-        >
-          <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-amber-600'}`} aria-hidden='true' />
-          <span>{workState}</span>
-          <FiChevronDown
-            className={`ml-0.5 size-2.5 transition duration-150 ${stateMenuOpen ? 'rotate-180' : ''}`}
-            aria-hidden='true'
-          />
-        </button>
-        {stateMenuOpen && !readOnly && (
-          <div
-            role='listbox'
-            aria-label={`Choose state for ${issue.key}`}
-            className='absolute left-0 top-6 z-[60] w-32 rounded-xl border border-slate-200 bg-white p-1 shadow-xl dark:border-slate-800 dark:bg-slate-900'
-          >
-            {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((state) => (
-              <button
-                key={state}
-                type='button'
-                role='option'
-                aria-selected={workState === state}
-                onClick={async () => {
-                  setStateMenuOpen(false);
-                  if (state === workState) return;
-                  setStateBusy(true);
-                  try {
-                    await onStateChange(state.toLowerCase());
-                  } finally {
-                    setStateBusy(false);
-                  }
-                }}
-                className={`flex h-7 w-full items-center gap-2 rounded-lg px-2 text-left text-[11px] font-semibold transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
-                  workState === state
-                    ? 'bg-slate-100 text-slate-950 dark:bg-slate-800 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300'
-                }`}
-              >
-                <span
-                  className={`size-1.5 rounded-full ${stateDotClass[state] || 'bg-slate-400'}`}
-                  aria-hidden='true'
-                />
-                <span>{state}</span>
-              </button>
-            ))}
-          </div>
-        )}
+      <div className='mt-1'>
+        <ParentWorkStateSelect issue={issue} readOnly={readOnly} onChange={onStateChange} />
       </div>
 
       {issue.checklistCount > 0 && (
@@ -3754,6 +4017,7 @@ const ParentIssueCard = ({
           <button
             type='button'
             aria-expanded={checklistOpen}
+            disabled={checklist.busy}
             aria-controls={`board-checklist-${issue.key}`}
             onClick={() => {
               const nextOpen = !checklistOpen;
@@ -3765,7 +4029,7 @@ const ParentIssueCard = ({
             <span className='flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300'>
               <FiCheckSquare className='size-3.5 shrink-0' />
               <span>Checklist</span>
-              {checklistItems !== null && (
+              {Number.isFinite(checklistTotal) && Number.isFinite(checklistDone) && (
                 <span className='font-mono'>
                   {checklistDone}/{checklistTotal}
                 </span>
@@ -3780,6 +4044,11 @@ const ParentIssueCard = ({
                   Loading checklist…
                 </p>
               )}
+              {checklist.busy && (
+                <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
+                  Saving checklist…
+                </p>
+              )}
               {checklist.error && (
                 <div
                   role='alert'
@@ -3794,7 +4063,7 @@ const ParentIssueCard = ({
               {checklistItems?.length === 0 && !checklist.loading && !checklist.error && (
                 <p className='text-xs text-slate-600 dark:text-slate-400'>No checklist items yet.</p>
               )}
-              {checklistTotal > 0 && (
+              {checklistItems?.length > 0 && (
                 <>
                   <div className='h-1 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800'>
                     <div className='h-full rounded-full bg-emerald-600' style={{ width: `${checklistPct}%` }} />
@@ -3811,7 +4080,7 @@ const ParentIssueCard = ({
                               event.stopPropagation();
                               if (!readOnly) checklist.toggle(item);
                             }}
-                            className='size-4 shrink-0 rounded border-slate-400 text-emerald-700 focus:ring-emerald-600'
+                            className='size-4 shrink-0 rounded border-slate-600 text-emerald-700 focus:ring-emerald-600 dark:border-slate-400'
                           />
                           <span className={item.isComplete ? 'line-through text-slate-500' : ''}>{item.body}</span>
                         </label>
@@ -3860,6 +4129,8 @@ const StoryPod = ({
   dragIssueKey,
   setDragIssueKey,
   onMoveSubtask,
+  moveFailures = {},
+  onRefreshIssue,
   quickCreateParent,
   setQuickCreateParent,
   quickTitle,
@@ -3877,36 +4148,14 @@ const StoryPod = ({
   onSelectIssue = () => {}
 }) => {
   const [checklistOpen, setChecklistOpen] = useState(false);
-  const checklist = useBoardChecklist(issue.key, issue.checklistCount);
+  const checklist = useBoardChecklist(issue.key, issue.checklistCount, issue.checklistLinkedItems);
   const checklistItems = checklist.items;
   const checklistError = checklist.error;
-  const [stateMenuOpen, setStateMenuOpen] = useState(false);
-  const stateMenuRef = useRef(null);
 
-  const isBlocked = issue.workState === 'Blocked';
-  const isStatusDone = issue.statusCategory === 'done' || String(issue.status || '').toLowerCase() === 'done';
-  const workState = isStatusDone ? 'Done' : issue.workState === 'Normal' ? 'Active' : issue.workState || 'Active';
+  const isBlocked = boardParentWorkState(issue) === 'Blocked';
 
-  useEffect(() => {
-    if (!stateMenuOpen) return;
-    const handleOutsideClick = (e) => {
-      if (stateMenuRef.current && !stateMenuRef.current.contains(e.target)) {
-        setStateMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') setStateMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', handleOutsideClick);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', handleOutsideClick);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [stateMenuOpen]);
-
-  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? 0;
-  const checklistTotal = checklistItems?.length ?? 0;
+  const checklistDone = checklistItems?.filter((item) => item.isComplete).length ?? issue.checklistCompletedCount;
+  const checklistTotal = checklistItems?.length ?? issue.checklistItemCount;
 
   const toggleChecklistItem = (event, item) => {
     event.stopPropagation();
@@ -3915,7 +4164,7 @@ const StoryPod = ({
 
   return (
     <section
-      className={`relative rounded-2xl border transition-all duration-200 shadow-sm ${stateMenuOpen ? 'z-50' : ''} ${
+      className={`relative rounded-2xl border transition-colors duration-200 ${
         isBlocked
           ? 'border-rose-300 bg-[#fcf8ef] dark:border-rose-800 dark:bg-[#21221f]'
           : 'border-[#dfd7c8] bg-[#fcf8ef] dark:border-[#463f37] dark:bg-[#21221f]'
@@ -3923,7 +4172,7 @@ const StoryPod = ({
     >
       {/* Pod Header Bar with distinctly darker / accent background */}
       <header
-        className={`flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-t-2xl border-b transition-colors ${
+        className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-t-2xl border-b transition-colors ${
           isCollapsed ? 'rounded-b-2xl border-b-0' : ''
         } ${
           isBlocked
@@ -3931,17 +4180,19 @@ const StoryPod = ({
             : 'border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
         }`}
       >
-        <div className='flex items-center gap-3 min-w-0'>
-          <button
-            type='button'
-            onClick={onToggleCollapse}
-            className='min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:size-7 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] text-xs font-bold text-[#302821] shadow-sm hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] grid place-items-center transition shrink-0'
-            title={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
-            aria-expanded={!isCollapsed}
-            aria-label={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
-          >
-            {isCollapsed ? '+' : '−'}
-          </button>
+        <div className='flex items-start gap-2 min-w-0'>
+          {parentSubtasks.length > 0 && (
+            <button
+              type='button'
+              onClick={onToggleCollapse}
+              className='min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:size-7 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] text-xs font-bold text-[#302821] shadow-sm hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] grid place-items-center transition shrink-0'
+              title={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
+              aria-expanded={!isCollapsed}
+              aria-label={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
+            >
+              {isCollapsed ? '+' : '−'}
+            </button>
+          )}
 
           <div className='min-w-0'>
             <div className='flex items-center gap-2 flex-wrap'>
@@ -3958,15 +4209,19 @@ const StoryPod = ({
                 returnTo={returnTo}
                 className='min-w-0 hover:text-[#145b43] hover:underline dark:hover:text-[#88dbb6] transition'
               >
-                <h2 className='text-sm font-bold text-[#302821] dark:text-[#faf3e6] break-words'>{issue.title}</h2>
+                <h2 className='text-sm font-bold text-balance text-[#302821] dark:text-[#faf3e6] break-words'>
+                  {issue.title}
+                </h2>
+                {issue.parentKey && (
+                  <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>Under {issue.parentKey}</p>
+                )}
               </IssueLink>
             </div>
             <div className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa] mt-1 flex-wrap'>
               <details>
-                <summary className='cursor-pointer py-2'>Details</summary>
+                <summary className='cursor-pointer min-h-11 content-center sm:min-h-8'>Details</summary>
                 <div className='flex items-center gap-2'>
-                  {' '}
-                  <span className='text-[11px] font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
+                  <span className='text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
                   <AssigneeDropdown
                     currentAssignee={issue.assignee}
                     readOnly={readOnly}
@@ -3983,6 +4238,19 @@ const StoryPod = ({
               <span className='font-medium'>
                 · {parentSubtasks.length} {parentSubtasks.length === 1 ? 'subtask' : 'subtasks'}
               </span>
+              {!readOnly && quickCreateParent !== issue.key && (
+                <button
+                  type='button'
+                  disabled={quickCreateBusy}
+                  onClick={() => {
+                    setQuickTitle('');
+                    setQuickCreateParent(issue.key);
+                  }}
+                  className='min-h-11 rounded-md px-1 text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] disabled:opacity-50 dark:text-[#88dbb6]'
+                >
+                  + Add subtask
+                </button>
+              )}
               {issue.checklistCount > 0 && (
                 <button
                   type='button'
@@ -3992,11 +4260,16 @@ const StoryPod = ({
                     if (nextOpen && checklistItems === null) checklist.load();
                   }}
                   aria-expanded={checklistOpen}
+                  disabled={checklist.busy}
                   className='inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-100/90 dark:bg-emerald-950/80 dark:text-emerald-300 px-2.5 sm:px-2 py-0.5 rounded-md hover:bg-emerald-200/90 dark:hover:bg-emerald-900/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition shadow-xs'
                   title={checklistOpen ? 'Hide checklist' : 'Show checklist'}
                 >
                   <FiCheckSquare className='size-3 shrink-0' />
-                  <span>{checklistItems ? `Checklist ${checklistDone}/${checklistTotal}` : 'Checklist'}</span>
+                  <span>
+                    {Number.isFinite(checklistTotal) && Number.isFinite(checklistDone)
+                      ? `Checklist ${checklistDone}/${checklistTotal}`
+                      : 'Checklist'}
+                  </span>
                   <FiChevronDown className={`size-2.5 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
                 </button>
               )}
@@ -4008,56 +4281,7 @@ const StoryPod = ({
         {/* State and Priority Capsules: Vertically Centered on exact same center line */}
         <div className='flex items-center self-center gap-2 shrink-0'>
           {/* Parent State Dropdown with click outside handler */}
-          <div ref={stateMenuRef} className='relative inline-flex items-center gap-1.5'>
-            <span className='text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Parent work state</span>
-            <button
-              type='button'
-              onClick={() => setStateMenuOpen((open) => !open)}
-              disabled={readOnly}
-              aria-haspopup='listbox'
-              aria-expanded={stateMenuOpen}
-              aria-label={`State for ${issue.key}`}
-              className={`inline-flex min-h-[44px] sm:min-h-0 sm:h-5 items-center gap-1 rounded-full border px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d38b30] ${
-                stateCapsulePresentation[workState] || stateCapsulePresentation.Active
-              }`}
-            >
-              <span className={`size-1.5 rounded-full ${stateDotClass[workState] || 'bg-amber-600'}`} />
-              <span>{workState}</span>
-              <FiChevronDown
-                className={`ml-0.5 size-2.5 transition duration-150 ${stateMenuOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-            {stateMenuOpen && !readOnly && (
-              <div
-                role='listbox'
-                aria-label={`Work state options for ${issue.key}`}
-                className='absolute right-0 top-12 sm:top-7 z-[60] w-36 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
-              >
-                {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((st) => (
-                  <button
-                    key={st}
-                    type='button'
-                    role='option'
-                    aria-selected={workState === st}
-                    onClick={async () => {
-                      setStateMenuOpen(false);
-                      if (st.toLowerCase() === workState.toLowerCase()) return;
-                      await onStateChange(issue, st.toLowerCase());
-                    }}
-                    className={`flex min-h-[44px] sm:min-h-[36px] w-full items-center gap-2 rounded-lg px-2 text-left text-xs font-semibold transition hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b] ${
-                      workState === st
-                        ? 'bg-[#f7f1e3] text-[#145b43] dark:bg-[#2f302b] dark:text-[#88dbb6]'
-                        : 'text-[#635648] dark:text-[#c9bbaa]'
-                    }`}
-                  >
-                    <span className={`size-1.5 rounded-full ${stateDotClass[st] || 'bg-stone-400'}`} />
-                    <span>{st}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
+          <ParentWorkStateSelect issue={issue} readOnly={readOnly} onChange={(state) => onStateChange(issue, state)} />
           <SeverityCapsule priority={issue.priority} />
         </div>
       </header>
@@ -4066,13 +4290,21 @@ const StoryPod = ({
       {checklistOpen && (
         <div className='border-b border-[#dfd7c8] bg-[#f7f1e3]/70 dark:border-[#463f37] dark:bg-[#191a18]/70 px-4 py-2.5'>
           <div className='flex items-center justify-between mb-1.5'>
-            <span className='text-[10px] font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
-              Parent checklist {checklistItems ? `(${checklistDone}/${checklistTotal})` : ''}
+            <span className='text-xs font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
+              Parent checklist{' '}
+              {Number.isFinite(checklistTotal) && Number.isFinite(checklistDone)
+                ? `(${checklistDone}/${checklistTotal})`
+                : ''}
             </span>
           </div>
           {checklist.loading && (
             <p role='status' className='py-2 text-sm text-[#635648] dark:text-[#c9bbaa]'>
               Loading checklist…
+            </p>
+          )}
+          {checklist.busy && (
+            <p role='status' className='text-xs text-slate-600 dark:text-slate-300'>
+              Saving checklist…
             </p>
           )}
           {checklistError && (
@@ -4097,7 +4329,7 @@ const StoryPod = ({
                     aria-label={item.body}
                     onChange={(e) => toggleChecklistItem(e, item)}
                     onClick={(e) => e.stopPropagation()}
-                    className='size-4 rounded border-slate-400 text-emerald-600 focus:ring-emerald-500 cursor-pointer shrink-0'
+                    className='size-4 rounded border-slate-600 text-emerald-600 focus:ring-emerald-500 dark:border-slate-400 cursor-pointer shrink-0'
                   />
                   <span className='font-mono text-xs text-slate-500 dark:text-slate-400 shrink-0 select-none'>
                     {idx + 1}.
@@ -4114,52 +4346,42 @@ const StoryPod = ({
         </div>
       )}
 
-      <div className='px-3 pb-2'>
-        {!readOnly &&
-          (quickCreateParent === issue.key ? (
-            <form
-              className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
-              onSubmit={(event) => onCreateSubtask(event, issue)}
-            >
-              <span className='text-xs'>New subtask in {availableStatuses[0]?.name}</span>
-              <input
-                autoFocus
-                value={quickTitle}
-                onChange={(event) => setQuickTitle(event.target.value)}
-                className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
-                aria-label='Subtask title'
-                placeholder='Subtask title'
-              />
-              <div className='mt-2 flex justify-end gap-1.5'>
-                <button
-                  type='button'
-                  className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
-                  onClick={() => setQuickCreateParent(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type='submit'
-                  disabled={quickCreateBusy || !quickTitle.trim()}
-                  className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
-                >
-                  {quickCreateBusy ? 'Adding…' : 'Add'}
-                </button>
-              </div>
-            </form>
-          ) : (
-            <button
-              type='button'
-              onClick={() => {
-                setQuickTitle('');
-                setQuickCreateParent(issue.key);
-              }}
-              className='mt-1 min-h-11 w-full rounded-lg border border-dashed border-slate-300 py-1.5 text-center text-xs font-semibold text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-500'
-            >
-              + Add subtask
-            </button>
-          ))}
-      </div>
+      {!readOnly && quickCreateParent === issue.key && (
+        <div className='px-3 pb-2'>
+          <form
+            className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
+            onSubmit={(event) => onCreateSubtask(event, issue)}
+          >
+            <span className='text-xs'>New subtask in {availableStatuses[0]?.name}</span>
+            <input
+              autoFocus
+              disabled={quickCreateBusy}
+              value={quickTitle}
+              onChange={(event) => setQuickTitle(event.target.value)}
+              className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+              aria-label='Subtask title'
+              placeholder='Subtask title'
+            />
+            <div className='mt-2 flex justify-end gap-1.5'>
+              <button
+                type='button'
+                className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs leading-none text-[#635648] dark:text-[#c9bbaa]'
+                disabled={quickCreateBusy}
+                onClick={() => setQuickCreateParent(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={quickCreateBusy || !quickTitle.trim()}
+                className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+              >
+                {quickCreateBusy ? 'Adding…' : 'Add'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
       {/* Pod Body: Active Columns */}
       {!isCollapsed && parentSubtasks.length > 0 && (
         <div onScroll={handleBoardScroll} className='sprint-board-scroll p-4 bg-slate-50/40 dark:bg-slate-950/40'>
@@ -4175,13 +4397,24 @@ const StoryPod = ({
               return (
                 <div
                   key={columnStatus.id}
-                  className='min-h-11 border-b border-slate-200 py-3 last:border-b-0 dark:border-slate-800'
+                  className={`min-h-11 border-b border-slate-200 py-3 last:border-b-0 dark:border-slate-800 ${dragIssueKey && parentSubtasks.some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''}`}
                   onDragOver={(event) => {
-                    if (!readOnly) event.preventDefault();
+                    if (
+                      !readOnly &&
+                      dragIssueKey &&
+                      parentSubtasks.some((task) => task.key === dragIssueKey) &&
+                      event.dataTransfer.types.includes(BOARD_DRAG_TYPE)
+                    )
+                      event.preventDefault();
                   }}
-                  onDrop={() => {
-                    if (readOnly) return;
-                    const subtask = parentSubtasks.find((entry) => entry.key === dragIssueKey);
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const droppedKey = event.dataTransfer.getData(BOARD_DRAG_TYPE);
+                    if (readOnly || !droppedKey || droppedKey !== dragIssueKey) {
+                      setDragIssueKey(null);
+                      return;
+                    }
+                    const subtask = parentSubtasks.find((entry) => entry.key === droppedKey);
                     if (subtask) onMoveSubtask(subtask, columnStatus.id);
                     setDragIssueKey(null);
                   }}
@@ -4198,7 +4431,10 @@ const StoryPod = ({
                       key={subtask.key}
                       issue={toDisplayIssue(subtask)}
                       returnTo={returnTo}
-                      onDragStart={() => setDragIssueKey(subtask.key)}
+                      onDragStart={setDragIssueKey}
+                      onDragEnd={() => setDragIssueKey(null)}
+                      moveFailure={moveFailures[subtask.key]}
+                      onRefresh={() => onRefreshIssue(subtask.key)}
                       readOnly={readOnly}
                       movePending={pendingMoves.has(subtask.key)}
                       statuses={availableStatuses}
@@ -4231,7 +4467,23 @@ const Board = ({
 }) => {
   const { status, issues, statuses, sprints, error, project, createIssue, moveIssueSprint } = data;
   const [moveError, setMoveError] = useState(null);
+  const [undoConflict, setUndoConflict] = useState('');
+  const [moveFailures, setMoveFailures] = useState({});
+  const [moveDestination, setMoveDestination] = useState(null);
+  const [destinationFocus, setDestinationFocus] = useState(null);
   const [moveNotice, setMoveNotice] = useState('');
+  const noticeRef = useRef(null);
+  const focusAfterMove = useRef(null);
+  useEffect(() => {
+    if (!moveNotice || !focusAfterMove.current) return;
+    const { source, label } = focusAfterMove.current;
+    focusAfterMove.current = null;
+    if (document.activeElement !== document.body && document.activeElement !== source) return;
+    const target = Array.from(document.querySelectorAll('select')).find(
+      (element) => element.getAttribute('aria-label') === label
+    );
+    (target || noticeRef.current)?.focus();
+  }, [moveNotice]);
   const [undoMove, setUndoMove] = useState(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedIssueKeys, setSelectedIssueKeys] = useState(new Set());
@@ -4266,6 +4518,19 @@ const Board = ({
   }, [boardPodsStorageKey]);
   const [narrow, setNarrow] = useState(null);
   const [mobileStatus, setMobileStatus] = useState('');
+  useEffect(() => {
+    if (!destinationFocus) return;
+    const card = Array.from(document.querySelectorAll('[data-board-issue]')).find(
+      (el) => el.dataset.boardIssue === destinationFocus.key
+    );
+    if (card) {
+      card.scrollIntoView({ block: 'center', inline: 'nearest' });
+      card.querySelector('select, a')?.focus({ preventScroll: true });
+    } else {
+      noticeRef.current?.focus();
+    }
+  }, [destinationFocus, mobileStatus]);
+
   useEffect(() => {
     const media = window.matchMedia('(max-width: 767px)');
     const update = () => setNarrow(media.matches);
@@ -4355,16 +4620,23 @@ const Board = ({
   const activeIssues = targetSprint
     ? issues.filter((issue) => !issue.archivedAt && issue.sprintId === targetSprint.id)
     : [];
-  const activeIds = new Set(activeIssues.map((issue) => issue.id));
-  const allParentIssues = [];
-  const subtasksByParent = {};
-  for (const issue of activeIssues) {
-    if (issue.parentIssueId && activeIds.has(issue.parentIssueId)) {
-      (subtasksByParent[issue.parentIssueId] ||= []).push(issue);
-    } else {
-      allParentIssues.push(issue);
-    }
-  }
+  // The board has two visual levels. Give every issue with children its own
+  // parent row so deeper hierarchies remain reachable without duplicating cards.
+  const { roots, childrenByParentId } = groupIssuesByParent(activeIssues);
+  const rootIds = new Set(roots.map((issue) => issue.id));
+  const allParentIssues = activeIssues.filter((issue) => rootIds.has(issue.id) || childrenByParentId.has(issue.id));
+  const parentIds = new Set(allParentIssues.map((issue) => issue.id));
+  const subtasksByParent = Object.fromEntries(
+    allParentIssues.map((issue) => [
+      issue.id,
+      (childrenByParentId.get(issue.id) || []).filter((child) => !parentIds.has(child.id))
+    ])
+  );
+  const activeById = new Map(activeIssues.map((issue) => [issue.id, issue]));
+  const displayParent = (issue) => ({
+    ...toDisplayIssue(issue),
+    parentKey: activeById.get(issue.parentIssueId)?.key
+  });
   const clearBoardFilters = () => {
     setSearch('');
     setTypeFilter('');
@@ -4394,12 +4666,26 @@ const Board = ({
     setMoveError(null);
     try {
       await setIssueWorkState(issue, workState);
+      setMoveDestination(null);
+      setMoveNotice(`${issue.key} work state updated to ${capitalize(workState)}.`);
     } catch (err) {
       setMoveError(err.message || 'Could not change work state.');
     }
   };
+  const refreshBoardIssue = async (issueKey) => {
+    try {
+      await data.refreshIssue(issueKey);
+    } catch {
+      setMoveError(`Could not refresh ${issueKey}. Try again.`);
+      throw new Error('Refresh failed');
+    }
+  };
   const move = async (issue, statusId) => {
-    if (statusId === issue.status?.id || movingKeys.current.has(issue.key)) return;
+    if (movingKeys.current.has(issue.key)) return;
+    if (statusId === issue.status?.id) {
+      setMoveFailures((current) => ({ ...current, [issue.key]: null }));
+      return;
+    }
     if (isClosedSprint) {
       setMoveError('Completed sprints are read-only historical archives. Issues cannot be moved.');
       return;
@@ -4407,17 +4693,32 @@ const Board = ({
     movingKeys.current.add(issue.key);
     setPendingMoves(new Set(movingKeys.current));
     setMoveError(null);
-    setMoveNotice('');
-    setUndoMove(null);
+    setMoveFailures((current) => ({ ...current, [issue.key]: null }));
     const previousStatusId = issue.status?.id;
+    const source = document.activeElement;
+    const label = `Move ${issue.key} to status`;
     try {
       const movedIssue = await moveIssueStatus(issue, statusId);
+      if (source?.getAttribute('aria-label') === label) focusAfterMove.current = { source, label };
       setMoveNotice(
         `${issue.key} moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
       );
-      setUndoMove({ issue: movedIssue, statusId: previousStatusId });
+      setUndoMove([{ issue: movedIssue, statusId: previousStatusId }]);
+      setMoveDestination({
+        issueKey: issue.key,
+        parentKey: activeById.get(issue.parentIssueId)?.key,
+        statusId,
+        statusName: statuses.find((entry) => entry.id === statusId)?.name || 'destination'
+      });
     } catch (moveErr) {
-      setMoveError(`${issue.key}: ${moveErr.message || 'Status update failed.'}`);
+      setMoveFailures((current) => ({
+        ...current,
+        [issue.key]: {
+          statusId,
+          statusName: statuses.find((entry) => entry.id === statusId)?.name || 'selected status'
+        }
+      }));
+      setMoveError(`Could not move ${issue.key}. Retry on its card, or refresh the issue if it changed.`);
     } finally {
       movingKeys.current.delete(issue.key);
       setPendingMoves(new Set(movingKeys.current));
@@ -4425,16 +4726,52 @@ const Board = ({
   };
 
   const undoLastMove = async () => {
-    if (!undoMove?.statusId) return;
-    const previousMove = undoMove;
+    if (!undoMove?.length || movingKeys.current.size || isClosedSprint) return;
+    const previousMoves = undoMove;
+    previousMoves.forEach(({ issue }) => movingKeys.current.add(issue.key));
+    setPendingMoves(new Set(movingKeys.current));
     setUndoMove(null);
     setMoveError(null);
+    setMoveNotice('Undoing status changes…');
+    setUndoConflict('');
+    setMoveDestination(null);
     try {
-      await moveIssueStatus(previousMove.issue, previousMove.statusId);
-      setMoveNotice(`${previousMove.issue.key} move undone.`);
-    } catch (undoError) {
-      setMoveError(`Could not undo move: ${undoError.message || 'Status update failed.'}`);
-      setUndoMove(previousMove);
+      const results = await Promise.allSettled(
+        previousMoves.map(async ({ issue, statusId }) => {
+          // Undo only the recorded status change. Use the latest metadata/version
+          // so a later assignment or title edit is preserved.
+          const current = await data.refreshIssue(issue.key);
+          if (current.status?.id === statusId) return current;
+          if (current.status?.id !== issue.status?.id)
+            return { undoConflict: current.status?.name || 'a different status' };
+          return moveIssueStatus(current, statusId);
+        })
+      );
+      const failed = previousMoves.filter((_, index) => results[index].status === 'rejected');
+      const conflicts = results.flatMap((result, index) =>
+        result.status === 'fulfilled' && result.value?.undoConflict
+          ? [`${previousMoves[index].issue.key} (${result.value.undoConflict})`]
+          : []
+      );
+      const restored = previousMoves.length - failed.length - conflicts.length;
+      setMoveNotice(
+        previousMoves.length === 1 && restored
+          ? `${previousMoves[0].issue.key} move undone.`
+          : `${restored} status changes undone.`
+      );
+      if (conflicts.length)
+        setUndoConflict(
+          `Undo skipped for ${conflicts.join(', ')} because the workflow status has changed since your move.`
+        );
+      if (failed.length) {
+        setMoveError(
+          `Could not undo ${failed.map(({ issue }) => issue.key).join(', ')}. Retry Undo to check the latest issue state.`
+        );
+        setUndoMove(failed);
+      }
+    } finally {
+      previousMoves.forEach(({ issue }) => movingKeys.current.delete(issue.key));
+      setPendingMoves(new Set(movingKeys.current));
     }
   };
 
@@ -4454,22 +4791,44 @@ const Board = ({
     selected.forEach((issue) => movingKeys.current.add(issue.key));
     setPendingMoves(new Set(movingKeys.current));
     setMoveError(null);
-    setUndoMove(null);
     setMoveNotice('Moving selected subtasks…');
-    const results = await Promise.allSettled(selected.map((issue) => moveIssueStatus(issue, statusId)));
+    setMoveDestination(null);
+    const results = await Promise.allSettled(
+      selected.map((issue) =>
+        issue.status?.id === statusId ? Promise.resolve(issue) : moveIssueStatus(issue, statusId)
+      )
+    );
     selected.forEach((issue) => movingKeys.current.delete(issue.key));
     setPendingMoves(new Set(movingKeys.current));
+    const completedMoves = results.flatMap((result, index) =>
+      result.status === 'fulfilled' && selected[index].status?.id !== statusId
+        ? [{ issue: result.value, statusId: selected[index].status?.id }]
+        : []
+    );
+    if (completedMoves.length) setUndoMove(completedMoves);
     const failedKeys = selected.filter((_, index) => results[index].status === 'rejected').map((issue) => issue.key);
+    setMoveFailures((current) => {
+      const next = { ...current };
+      selected.forEach((issue, index) => {
+        if (results[index].status === 'fulfilled') delete next[issue.key];
+        else
+          next[issue.key] = {
+            statusId,
+            statusName: statuses.find((entry) => entry.id === statusId)?.name || 'selected status'
+          };
+      });
+      return next;
+    });
+    const alreadyThere = selected.filter((issue) => issue.status?.id === statusId).length;
+    const destination = statuses.find((entry) => entry.id === statusId)?.name || 'the selected status';
+    const summary = `${completedMoves.length} moved to ${destination}.${alreadyThere ? ` ${alreadyThere} already there.` : ''}`;
+    setMoveNotice(summary);
     if (failedKeys.length) {
       setSelectedIssueKeys(new Set(failedKeys));
-      setMoveNotice('');
       setMoveError(
         `Could not move ${failedKeys.join(', ')}. Only these subtasks remain selected. Choose a status to retry.`
       );
     } else {
-      setMoveNotice(
-        `${selected.length} subtasks moved to ${statuses.find((entry) => entry.id === statusId)?.name || 'the selected status'}.`
-      );
       setSelectedIssueKeys(new Set());
       setSelectionMode(false);
     }
@@ -4500,6 +4859,8 @@ const Board = ({
         try {
           await moveIssueSprint(subtask, targetSprint.id);
           setSprintAssignmentRetry(null);
+          setMoveDestination(null);
+          setMoveNotice(`${subtask.key} added to ${targetSprint.name}.`);
         } catch (err) {
           setSprintAssignmentRetry({ issue: subtask, sprintId: targetSprint.id });
           setMoveError(`${subtask.key} was created, but sprint assignment failed: ${err.message || 'Unknown error.'}`);
@@ -4512,7 +4873,7 @@ const Board = ({
     }
   };
 
-  return (
+  const content = (
     <div className='flex flex-1 flex-col min-h-0 h-full overflow-hidden'>
       <div className='shrink-0 mb-1'>
         {/* Filters row: search row + priority + type + Assignee */}
@@ -4530,16 +4891,51 @@ const Board = ({
 
         {moveNotice && (
           <p
+            ref={noticeRef}
+            tabIndex={-1}
             role='status'
             className='mb-2 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300'
           >
             <span>{moveNotice}</span>
+            {narrow && moveDestination && (
+              <button
+                type='button'
+                className='min-h-11 font-semibold underline underline-offset-2'
+                onClick={() => {
+                  setMobileStatus(moveDestination.statusId);
+                  if (moveDestination.parentKey)
+                    setCollapsedPods((current) => ({ ...current, [moveDestination.parentKey]: false }));
+                  setDestinationFocus({ key: moveDestination.issueKey });
+                }}
+              >
+                View in {moveDestination.statusName}
+              </button>
+            )}
+
             {undoMove && (
-              <button type='button' onClick={undoLastMove} className='font-semibold underline underline-offset-2'>
-                Undo
+              <button
+                type='button'
+                disabled={pendingMoves.size > 0}
+                onClick={undoLastMove}
+                title={`Undo changes to ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
+                aria-label={`Undo move for ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
+                className='min-h-11 font-semibold underline underline-offset-2'
+              >
+                Undo {undoMove.length === 1 ? undoMove[0].issue.key : `${undoMove.length} moves`}
               </button>
             )}
           </p>
+        )}
+        {undoConflict && (
+          <div
+            role='alert'
+            className='mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+          >
+            <span>{undoConflict}</span>
+            <button type='button' onClick={() => setUndoConflict('')} className='min-h-11 font-semibold underline'>
+              Dismiss
+            </button>
+          </div>
         )}
         {moveError && (
           <p
@@ -4624,29 +5020,62 @@ const Board = ({
         )}
       </div>
 
-      {!isClosedSprint && hasSubtasks && (
-        <p className='mb-2 shrink-0 text-xs text-slate-600 dark:text-slate-400'>
-          {narrow
-            ? 'Use Move to on a subtask to change its status.'
-            : 'Drag a subtask or choose its next status under Move to.'}
-        </p>
-      )}
-      {!isClosedSprint && hasSubtasks && (
+      {!isClosedSprint && parentIssues.length > 0 && (
         <div className='mb-3 flex flex-wrap items-center gap-2'>
-          <button
-            type='button'
-            disabled={pendingMoves.size > 0}
-            aria-pressed={selectionMode}
-            onClick={() => {
-              setSelectionMode((enabled) => !enabled);
-              setSelectedIssueKeys(new Set());
-            }}
-            className='min-h-11 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#faf3e6] dark:hover:bg-[#21221f]'
-          >
-            {selectionMode ? 'Cancel selection' : 'Select subtasks'}
-          </button>
+          {(hasSubtasks || selectionMode) && (
+            <button
+              type='button'
+              disabled={pendingMoves.size > 0}
+              aria-pressed={selectionMode}
+              onClick={() => {
+                setSelectionMode((enabled) => !enabled);
+                setSelectedIssueKeys(new Set());
+              }}
+              className='min-h-11 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#faf3e6] dark:hover:bg-[#21221f]'
+            >
+              {selectionMode ? 'Cancel selection' : 'Select subtasks'}
+            </button>
+          )}
+          {!selectionMode && (
+            <>
+              <p className='min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300 text-pretty'>
+                {hasSubtasks
+                  ? narrow
+                    ? 'Choose a new status on each subtask.'
+                    : 'Drag by the handle or choose a status on the card.'
+                  : 'Add subtasks beneath a parent issue.'}
+              </p>
+              <Popover className='relative'>
+                <PopoverButton
+                  aria-label='Sprint board help'
+                  className='grid size-11 place-items-center rounded-lg border border-[#dfd7c8] text-[#635648] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#c9bbaa]'
+                >
+                  <FiInfo aria-hidden='true' className='size-4' />
+                </PopoverButton>
+                <PopoverPanel
+                  anchor='bottom end'
+                  className='z-[70] w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-4 text-sm text-[#302821] shadow-lg dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                >
+                  <h2 className='font-semibold'>Using the sprint board</h2>
+                  <p>Parent work state describes the parent issue. Workflow lanes track its subtasks.</p>
+                  <p>With a subtask title focused, press M to focus status or C to open its checklist.</p>
+                  <p>
+                    Select subtasks across lanes to move them together. Undo reverses your last successful move or
+                    batch.
+                  </p>
+                  <p>
+                    On mobile, choose a lane to see its subtasks. On desktop, scroll the board horizontally to reach
+                    other lanes.
+                  </p>
+                  <p>Completed sprints are read-only. Complete the active sprint from its sprint menu on mobile.</p>
+                </PopoverPanel>
+              </Popover>
+            </>
+          )}
           {selectionMode && (
-            <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>{selectedIssueKeys.size} selected</span>
+            <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              {selectedIssueKeys.size} selected across lanes
+            </span>
           )}
           {selectionMode && selectedIssueKeys.size > 0 && (
             <label className='flex min-h-11 items-center gap-2 text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
@@ -4673,7 +5102,7 @@ const Board = ({
           )}
         </div>
       )}
-      {narrow && (
+      {narrow && hasSubtasks && (
         <div
           role='group'
           aria-label='Filter board status'
@@ -4703,9 +5132,9 @@ const Board = ({
           })}
         </div>
       )}
-      {narrow && (
+      {narrow && hasSubtasks && (
         <p role='status' aria-live='polite' className='mb-3 shrink-0 text-xs text-[#635648] dark:text-[#c9bbaa]'>
-          Showing {visibleStatuses[0]?.name || 'selected'} subtasks. Parent issues stay visible for context.
+          {visibleStatuses[0]?.name || 'Selected'} subtasks · Parent issues remain visible.
         </p>
       )}
       {/* ========================================================================= */}
@@ -4715,7 +5144,10 @@ const Board = ({
         <div
           onScroll={handleBoardScroll}
           data-board-scroll
-          className='flex-1 min-h-0 sprint-board-scroll rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm'
+          tabIndex={0}
+          role='region'
+          aria-label='Scrollable sprint swimlanes'
+          className='flex-1 min-h-0 sprint-board-scroll focus-visible:outline-2 focus-visible:outline-[#d38b30] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm'
         >
           <div className='px-3' style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
             <div
@@ -4724,7 +5156,7 @@ const Board = ({
             >
               <header className='sticky left-3 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
                 <strong className='text-sm font-semibold'>Parent issue</strong>
-                <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
+                <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
                   {parentIssues.length}
                 </span>
               </header>
@@ -4734,7 +5166,7 @@ const Board = ({
                   className='flex items-center justify-between border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'
                 >
                   <strong className='text-sm font-semibold'>{columnStatus.name}</strong>
-                  <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-[10px] leading-none dark:bg-slate-800 font-bold'>
+                  <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
                     {
                       parentIssues
                         .flatMap((parent) => visibleChildren[parent.id] || [])
@@ -4785,7 +5217,7 @@ const Board = ({
                   >
                     <div className='sticky left-3 z-10 border-r border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900'>
                       <ParentIssueCard
-                        issue={toDisplayIssue(issue)}
+                        issue={displayParent(issue)}
                         returnTo={returnTo}
                         readOnly={isClosedSprint}
                         onStateChange={(workState) => updateWorkState(issue, workState)}
@@ -4802,16 +5234,24 @@ const Board = ({
                       return (
                         <div
                           key={columnStatus.id}
-                          className='min-h-12 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800'
+                          className={`min-h-12 border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 ${dragIssueKey && (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-emerald-50/60 dark:bg-emerald-950/30' : ''}`}
                           onDragOver={(event) => {
-                            if (!isClosedSprint) event.preventDefault();
+                            if (
+                              !isClosedSprint &&
+                              dragIssueKey &&
+                              (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey) &&
+                              event.dataTransfer.types.includes(BOARD_DRAG_TYPE)
+                            )
+                              event.preventDefault();
                           }}
-                          onDrop={() => {
-                            if (isClosedSprint) return;
-                            const subtask = (visibleChildren[issue.id] || []).find(
-                              (entry) => entry.key === dragIssueKey
-                            );
-                            // eslint-disable-next-line react-hooks/refs -- invoked only inside the onDrop event handler
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            const droppedKey = event.dataTransfer.getData(BOARD_DRAG_TYPE);
+                            if (isClosedSprint || !droppedKey || droppedKey !== dragIssueKey) {
+                              setDragIssueKey(null);
+                              return;
+                            }
+                            const subtask = (visibleChildren[issue.id] || []).find((entry) => entry.key === droppedKey);
                             if (subtask) move(subtask, columnStatus.id);
                             setDragIssueKey(null);
                           }}
@@ -4821,7 +5261,10 @@ const Board = ({
                               key={subtask.key}
                               issue={toDisplayIssue(subtask)}
                               returnTo={returnTo}
-                              onDragStart={() => setDragIssueKey(subtask.key)}
+                              onDragStart={setDragIssueKey}
+                              onDragEnd={() => setDragIssueKey(null)}
+                              moveFailure={moveFailures[subtask.key]}
+                              onRefresh={() => refreshBoardIssue(subtask.key)}
                               readOnly={isClosedSprint}
                               movePending={pendingMoves.has(subtask.key)}
                               statuses={sprintStatuses}
@@ -4844,15 +5287,18 @@ const Board = ({
                               >
                                 <input
                                   autoFocus
+                                  disabled={quickCreateBusy}
                                   value={quickTitle}
                                   onChange={(event) => setQuickTitle(event.target.value)}
                                   className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+                                  aria-label='Subtask title'
                                   placeholder='Subtask title'
                                 />
                                 <div className='mt-2 flex justify-end gap-1.5'>
                                   <button
                                     type='button'
-                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs sm:text-[10px] leading-none text-[#635648] dark:text-[#c9bbaa]'
+                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs leading-none text-[#635648] dark:text-[#c9bbaa]'
+                                    disabled={quickCreateBusy}
                                     onClick={() => setQuickCreateParent(null)}
                                   >
                                     Cancel
@@ -4860,7 +5306,7 @@ const Board = ({
                                   <button
                                     type='submit'
                                     disabled={quickCreateBusy || !quickTitle.trim()}
-                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs sm:text-[10px] font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
                                   >
                                     Create
                                   </button>
@@ -4873,9 +5319,10 @@ const Board = ({
                                   setQuickTitle('');
                                   setQuickCreateParent(issue.key);
                                 }}
+                                disabled={quickCreateBusy}
                                 title={`Add subtask to ${issue.key}`}
                                 aria-label={`Add subtask to ${issue.key}`}
-                                className='mt-2 inline-flex min-h-8 px-2 text-xs items-center justify-center rounded-lg border border-dashed border-slate-300 text-base leading-none text-slate-500 hover:border-emerald-500 hover:text-emerald-700 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
+                                className='mt-2 inline-flex min-h-8 px-2 text-xs items-center justify-center rounded-lg border border-dashed border-slate-300 leading-none text-slate-600 hover:border-emerald-500 hover:text-emerald-700 dark:text-slate-300 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
                               >
                                 + Add subtask
                               </button>
@@ -4898,7 +5345,10 @@ const Board = ({
         <div
           onScroll={handleBoardScroll}
           data-board-scroll
-          className='flex-1 min-h-0 sprint-board-scroll space-y-4 pr-1.5'
+          tabIndex={0}
+          role='region'
+          aria-label='Scrollable sprint issue groups'
+          className='flex-1 min-h-0 sprint-board-scroll focus-visible:outline-2 focus-visible:outline-[#d38b30] space-y-4 pr-1.5'
         >
           {parentIssues.length === 0 ? (
             <p className='rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900'>
@@ -4931,9 +5381,9 @@ const Board = ({
             parentIssues.map((issue) => (
               <StoryPod
                 key={issue.key}
-                issue={toDisplayIssue(issue)}
+                issue={displayParent(issue)}
                 returnTo={returnTo}
-                isCollapsed={Boolean(collapsedPods[issue.key])}
+                isCollapsed={!filtersActive && !selectionMode && Boolean(collapsedPods[issue.key])}
                 onToggleCollapse={() => togglePod(issue.key)}
                 parentSubtasks={visibleChildren[issue.id] || []}
                 sprintStatuses={visibleStatuses}
@@ -4943,6 +5393,8 @@ const Board = ({
                 dragIssueKey={dragIssueKey}
                 setDragIssueKey={setDragIssueKey}
                 onMoveSubtask={move}
+                moveFailures={moveFailures}
+                onRefreshIssue={refreshBoardIssue}
                 quickCreateParent={quickCreateParent}
                 setQuickCreateParent={setQuickCreateParent}
                 quickTitle={quickTitle}
@@ -4962,6 +5414,7 @@ const Board = ({
       )}
     </div>
   );
+  return <BoardChecklistContext.Provider value={data}>{content}</BoardChecklistContext.Provider>;
 };
 
 const CalendarView = ({ data, returnTo }) => {
@@ -5984,7 +6437,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               type='button'
               onClick={() => setCompleteTarget(currentBoardSprint)}
               disabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
-              className='flex min-h-[44px] sm:min-h-9 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+              className='hidden sm:flex min-h-[44px] sm:min-h-9 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
               title='Complete Sprint'
               aria-label='Complete Sprint'
             >
@@ -6182,6 +6635,8 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               currentSprintId={currentBoardSprint?.id}
               issues={data.issues || []}
               onSelectSprint={handleSelectSprint}
+              onComplete={setCompleteTarget}
+              completeDisabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
             />
           ) : null
         }

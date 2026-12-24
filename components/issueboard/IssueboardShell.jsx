@@ -380,7 +380,9 @@ const IssueboardShell = ({
             </div>
 
             {headerActions && (
-              <div className='order-last flex w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto'>
+              <div
+                className={`order-last w-full flex-wrap items-center gap-2 lg:order-none lg:w-auto ${currentView === 'board' ? 'hidden sm:flex' : 'flex'}`}
+              >
                 {headerActions}
               </div>
             )}

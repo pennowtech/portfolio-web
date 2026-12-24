@@ -799,3 +799,11 @@ li > .code-block {
 html.dark body:has(.reading-surface) {
   background-color: #0b100e;
 }
+
+/* Keep the board scroll extent discoverable, including before keyboard focus. */
+.sprint-board-scroll[data-board-scroll] {
+  scrollbar-color: #64748b transparent;
+}
+.dark .sprint-board-scroll[data-board-scroll] {
+  scrollbar-color: #94a3b8 transparent;
+}

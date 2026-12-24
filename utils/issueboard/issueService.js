@@ -76,23 +76,46 @@ export const listIssues = async ({ projectKey, includeArchived = false, includeC
   if (error) throw error;
   if (!includeChecklistCounts || data.length === 0) return data.map(toIssue(project.key));
 
-  const { data: checklists, error: checklistError } = await getIssueboardSupabaseAdmin()
-    .from('issueboard_checklists')
-    .select('issue_id')
-    .in(
-      'issue_id',
-      data.map((issue) => issue.id)
-    );
-  if (checklistError) throw checklistError;
-
-  const checklistCounts = new Map();
-  checklists.forEach(({ issue_id: issueId }) => {
-    checklistCounts.set(issueId, (checklistCounts.get(issueId) || 0) + 1);
-  });
-
+  const checklistSummaries = new Map();
+  // Fetch only the fields needed for board progress, in bounded batches.
+  for (let offset = 0; offset < data.length; offset += 100) {
+    const { data: checklists, error: checklistError } = await getIssueboardSupabaseAdmin()
+      .from('issueboard_checklists')
+      .select('issue_id,issueboard_checklist_items(id,is_complete,linked_subtask_id)')
+      .in(
+        'issue_id',
+        data.slice(offset, offset + 100).map((issue) => issue.id)
+      );
+    if (checklistError) throw checklistError;
+    for (const checklist of checklists) {
+      const summary = checklistSummaries.get(checklist.issue_id) || {
+        checklistCount: 0,
+        checklistItemCount: 0,
+        checklistCompletedCount: 0,
+        checklistLinkedItems: []
+      };
+      summary.checklistCount += 1;
+      for (const item of checklist.issueboard_checklist_items || []) {
+        summary.checklistItemCount += 1;
+        if (item.is_complete) summary.checklistCompletedCount += 1;
+        if (item.linked_subtask_id)
+          summary.checklistLinkedItems.push({
+            id: item.id,
+            linkedSubtaskId: item.linked_subtask_id,
+            isComplete: item.is_complete
+          });
+      }
+      checklistSummaries.set(checklist.issue_id, summary);
+    }
+  }
   return data.map((row) => ({
     ...toIssue(project.key)(row),
-    checklistCount: checklistCounts.get(row.id) || 0
+    ...(checklistSummaries.get(row.id) || {
+      checklistCount: 0,
+      checklistItemCount: 0,
+      checklistCompletedCount: 0,
+      checklistLinkedItems: []
+    })
   }));
 };
 
