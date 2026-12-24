@@ -51,7 +51,7 @@ const SECONDARY_NAV = [
 ];
 
 export const FOCUS_RING =
-  'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#d38b30] focus-visible:outline-offset-2';
+  'focus-visible:outline focus-visible:outline-3 focus-visible:outline-[#9a5a08] focus-visible:outline-offset-2 dark:focus-visible:outline-[#d38b30]';
 
 // A 44px icon button; the label names the theme it switches to.
 const ThemeButton = () => {
@@ -308,7 +308,7 @@ const IssueboardShell = ({
       <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
         <a
           href='#issueboard-main'
-          className='fixed left-3 top-3 z-[80] -translate-y-[200%] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:translate-y-0 focus:outline focus:outline-3 focus:outline-[#d38b30]'
+          className='fixed left-3 top-3 z-[80] -translate-y-[200%] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:translate-y-0 focus:outline focus:outline-3 focus:outline-[#9a5a08] dark:focus:outline-[#d38b30]'
         >
           Skip to content
         </a>
@@ -346,14 +346,20 @@ const IssueboardShell = ({
         </Dialog>
 
         <div className='flex h-dvh min-w-0 flex-1 flex-col overflow-hidden lg:pl-[17rem]'>
-          <header className='z-30 flex min-h-16 shrink-0 flex-wrap items-center gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] bg-[#fcf8ef] px-4 py-2 dark:border-[#463f37] dark:bg-[#21221f] md:px-7'>
+          <header
+            className={`z-30 flex min-h-14 shrink-0 items-center bg-[#fcf8ef] py-1.5 dark:bg-[#21221f] sm:min-h-16 sm:border-b sm:border-[#dfd7c8] sm:py-2 dark:sm:border-[#463f37] md:px-7 ${
+              currentView === 'board'
+                ? 'flex-nowrap gap-x-2 border-b-0 px-3 sm:flex-wrap sm:gap-x-2.5 sm:gap-y-2 sm:px-4'
+                : 'flex-wrap gap-x-2.5 gap-y-2 border-b border-[#dfd7c8] px-4 dark:border-[#463f37]'
+            }`}
+          >
             <button
               type='button'
               aria-label='Open issueboard views'
               onClick={() => setMenuOpen(true)}
-              className={`grid min-h-[44px] min-w-[44px] place-items-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] lg:hidden dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+              className={`grid size-[44px] shrink-0 place-items-center rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] text-[#302821] hover:bg-[#e5dccb]/60 lg:hidden dark:border-[#7a6e5f]/70 dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
             >
-              <FiMenu aria-hidden='true' />
+              <FiMenu aria-hidden='true' className='size-5' />
             </button>
             <div className='min-w-0 flex-1'>
               <span className='hidden text-xs text-[#635648] dark:text-[#c9bbaa] sm:block'>
@@ -389,12 +395,24 @@ const IssueboardShell = ({
 
             <button
               type='button'
-              onClick={openAdminSearch}
-              aria-label='Search all workspace content'
+              onClick={() => {
+                if (currentView === 'board' && window.matchMedia('(max-width: 767px)').matches) {
+                  window.dispatchEvent(new CustomEvent('issueboard:open-board-filter'));
+                  return;
+                }
+                openAdminSearch();
+              }}
+              aria-label={currentView === 'board' ? 'Search or filter sprint issues' : 'Search all workspace content'}
               aria-keyshortcuts='Control+K Meta+K'
-              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] text-sm font-semibold text-[#302821] md:flex-row md:gap-2 md:px-3 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${currentView === 'backlog' ? 'flex-col gap-0.5 px-1' : 'gap-2'} ${FOCUS_RING}`}
+              className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center text-sm font-semibold text-[#302821] transition hover:bg-[#f7f1e3] md:flex-row md:gap-2 md:rounded-xl md:border md:border-[#8c7d68]/70 md:bg-[#f7f1e3] md:px-3 dark:text-[#faf3e6] dark:hover:bg-[#2f302b] dark:md:border-[#7a6e5f]/70 dark:md:bg-[#191a18] ${
+                currentView === 'board'
+                  ? 'rounded-full gap-2'
+                  : currentView === 'backlog'
+                    ? 'flex-col gap-0.5 rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] px-1 dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
+                    : 'gap-2 rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
+              } ${FOCUS_RING}`}
             >
-              <FiSearch aria-hidden='true' />
+              <FiSearch aria-hidden='true' className={currentView === 'board' ? 'size-5 md:size-4' : ''} />
               {currentView === 'backlog' && <span className='text-[11px] leading-none md:hidden'>All</span>}
               <span className='hidden md:inline'>Search</span>
               <kbd
@@ -410,13 +428,17 @@ const IssueboardShell = ({
               onClick={handleOpenAi}
               aria-label='Ask AI'
               title='Ask AI — create/update tasks, checklists, and subtasks'
-              className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#dfd7c8] bg-[#f7f1e3] px-3 text-sm font-semibold text-[#145b43] transition hover:border-[#145b43]/40 hover:bg-[#145b43]/10 dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 ${FOCUS_RING}`}
+              className={`relative inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 px-0 text-sm font-semibold text-[#145b43] transition hover:bg-[#145b43]/10 sm:rounded-xl sm:border sm:border-[#8c7d68]/70 sm:bg-[#f7f1e3] sm:px-3 dark:text-[#88dbb6] dark:hover:bg-[#88dbb6]/10 dark:sm:border-[#7a6e5f]/70 dark:sm:bg-[#191a18] ${
+                currentView === 'board'
+                  ? 'rounded-full'
+                  : 'rounded-xl border border-[#8c7d68]/70 bg-[#f7f1e3] dark:border-[#7a6e5f]/70 dark:bg-[#191a18]'
+              } ${FOCUS_RING}`}
             >
-              <LuSparkles aria-hidden='true' className='size-4' />
+              <LuSparkles aria-hidden='true' className='size-5 sm:size-4' />
               <span className='hidden sm:inline'>Ask AI</span>
               {attention && (
                 <span
-                  className={`absolute right-1.5 top-1.5 size-2 rounded-full ${attention === 'ask' ? 'bg-[#d38b30]' : 'bg-[#145b43] motion-safe:animate-pulse dark:bg-[#88dbb6]'}`}
+                  className={`absolute right-1.5 top-1.5 size-2 rounded-full ${attention === 'ask' ? 'bg-[#9a5a08] dark:bg-[#f0b35e]' : 'bg-[#145b43] motion-safe:animate-pulse dark:bg-[#88dbb6]'}`}
                 />
               )}
             </button>
@@ -428,10 +450,12 @@ const IssueboardShell = ({
                 disabled={createDisabled}
                 aria-label='Create issue'
                 title={createDisabled ? 'Issue creation is unavailable in this view' : 'Create issue'}
-                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl bg-[#145b43] px-3.5 text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`}
+                className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 bg-[#145b43] text-sm font-semibold text-white transition hover:bg-[#104a36] disabled:cursor-not-allowed disabled:opacity-50 ${
+                  currentView === 'board' ? 'rounded-full px-0 sm:rounded-xl sm:px-3.5' : 'rounded-xl px-3.5'
+                } ${FOCUS_RING}`}
               >
-                <FiPlus aria-hidden='true' />
-                <span>
+                <FiPlus aria-hidden='true' className={currentView === 'board' ? 'size-5 sm:size-4' : ''} />
+                <span className={currentView === 'board' ? 'hidden sm:inline' : ''}>
                   Create<span className='hidden sm:inline'> issue</span>
                 </span>
               </button>
@@ -441,8 +465,10 @@ const IssueboardShell = ({
           <main
             id='issueboard-main'
             tabIndex={-1}
-            className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 p-4 focus:outline-none pb-[calc(88px+env(safe-area-inset-bottom))] md:p-6 md:pb-6 ${
-              currentView === 'board' ? 'flex flex-col overflow-hidden' : 'overflow-y-auto'
+            className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 focus:outline-none md:p-6 md:pb-6 ${
+              currentView === 'board'
+                ? 'flex flex-col overflow-hidden pb-[calc(65px+env(safe-area-inset-bottom))] md:px-6 md:pt-6'
+                : 'overflow-y-auto p-4 pb-[calc(88px+env(safe-area-inset-bottom))]'
             }`}
           >
             {children}

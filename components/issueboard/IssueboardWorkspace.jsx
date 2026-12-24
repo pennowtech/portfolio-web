@@ -14,9 +14,11 @@ import {
   FiChevronDown,
   FiChevronRight,
   FiChevronUp,
+  FiClock,
   FiColumns,
   FiEdit2,
   FiExternalLink,
+  FiFlag,
   FiGitBranch,
   FiImage,
   FiInfo,
@@ -32,6 +34,7 @@ import {
 import { FaBug } from 'react-icons/fa';
 import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
 import IssueDetailModal from './IssueDetailModal';
+import MobileSprintBoard from './MobileSprintBoard';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -292,7 +295,7 @@ const AssigneeDropdown = ({
             >
               <span
                 aria-hidden='true'
-                className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold leading-none ${currentAssignee ? 'bg-[#302821] text-[#faf3e6] dark:bg-[#145b43] dark:text-[#faf3e6]' : 'border border-dashed border-[#635648]/60 text-[#635648] dark:border-[#c9bbaa]/60 dark:text-[#c9bbaa]'}`}
+                className={`grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold leading-none ${currentAssignee ? 'bg-[#302821] text-[#faf3e6] dark:bg-[#145b43] dark:text-[#faf3e6]' : 'border border-dashed border-[#756757] text-[#635648] dark:border-[#8f8272] dark:text-[#c9bbaa]'}`}
               >
                 {currentAssignee ? initialsFromName(currentAssignee) : '×'}
               </span>
@@ -836,8 +839,8 @@ const BacklogPicker = ({
             disabled={isDisabled}
             aria-busy={busy}
             aria-label={`${label}: ${resolvedLabel}`}
-            className={`flex max-w-full items-center rounded-lg outline-none focus:outline-none focus-visible:bg-[#302821]/8 disabled:cursor-default dark:focus-visible:bg-[#faf3e6]/12 ${
-              isText ? 'min-h-7 sm:min-h-6' : 'min-h-10 sm:min-h-9'
+            className={`flex max-w-full items-center rounded-lg outline-none focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5a08] disabled:cursor-default dark:focus-visible:outline-[#d38b30] ${
+              isText ? 'min-h-7 sm:min-h-6' : 'min-h-11 sm:min-h-9'
             }`}
           >
             <span
@@ -851,14 +854,14 @@ const BacklogPicker = ({
                             open ? 'bg-[#302821]/6 dark:bg-[#faf3e6]/10' : ''
                           } ${textClassName || 'text-[#302821] dark:text-[#faf3e6]'}`
                     }`
-                  : `inline-flex h-7 max-w-full items-center gap-1 border px-2 text-xs font-semibold transition ${
+                  : `inline-flex h-9 sm:h-7 max-w-full items-center gap-1 border px-2.5 sm:px-2 text-xs font-semibold transition ${
                       isDisabled
                         ? 'text-[#635648] bg-[#f7f1e3] dark:text-[#c9bbaa] dark:bg-[#191a18]'
                         : selectedStyle
                           ? ''
                           : 'text-[#302821] dark:text-[#faf3e6] bg-[#fcf8ef] dark:bg-[#191a18]'
                     } ${capsule ? 'rounded-full' : 'rounded-lg'} ${
-                      open ? 'border-[#bfb3a0] dark:border-[#635648]' : 'border-[#dfd7c8] dark:border-[#463f37]'
+                      open ? 'border-[#302821] dark:border-[#c9bbaa]' : 'border-[#8c7d68] dark:border-[#7a6e5f]'
                     }`
               }
             >
@@ -969,10 +972,10 @@ const Filters = ({
               value={search}
               aria-invalid={filterError ? 'true' : undefined}
               onChange={(event) => onSearchChange?.(event.target.value)}
-              className={`min-h-[44px] w-full rounded-lg border bg-[#fcf8ef] py-2 pl-9 pr-3 text-base outline-none focus:ring-2 focus:ring-[#d38b30] sm:min-h-[38px] sm:text-sm dark:bg-[#191a18] ${
+              className={`min-h-[44px] w-full rounded-lg border bg-[#fcf8ef] py-2 pl-9 pr-3 text-base outline-none focus:ring-2 focus:ring-[#9a5a08] sm:min-h-[38px] sm:text-sm dark:bg-[#191a18] dark:focus:ring-[#d38b30] ${
                 filterError
                   ? 'border-rose-500 focus:border-rose-500 dark:border-rose-400'
-                  : 'border-[#dfd7c8] focus:border-[#145b43] dark:border-[#463f37]'
+                  : 'border-[#8c7d68] focus:border-[#145b43] dark:border-[#7a6e5f]'
               }`}
               aria-label='Search issues or enter a filter expression'
               placeholder={expressionHelp ? 'Filter or search…' : 'Search issues…'}
@@ -1054,14 +1057,14 @@ const Filters = ({
           aria-expanded={filtersOpen}
           aria-controls='issue-filter-options'
           onClick={() => setFiltersOpen((open) => !open)}
-          className='flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-3 text-sm font-semibold sm:hidden dark:border-[#463f37] dark:bg-[#191a18]'
+          className={`flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border border-[#8c7d68] bg-[#fcf8ef] px-3 text-sm font-semibold sm:hidden dark:border-[#7a6e5f] dark:bg-[#191a18] ${FOCUS_RING}`}
         >
           Filters{count > 0 ? ` (${count})` : ''}
-          <FiChevronDown className={filtersOpen ? 'rotate-180' : ''} />
+          <FiChevronDown aria-hidden='true' className={filtersOpen ? 'rotate-180' : ''} />
         </button>
         <div
           id='issue-filter-options'
-          className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap items-center gap-x-2 gap-y-0.5 sm:contents`}
+          className={`${filtersOpen ? 'flex' : 'hidden'} basis-full flex-wrap items-center gap-x-2 gap-y-2 sm:contents`}
         >
           <BacklogPicker
             label='Filter by type'
@@ -2154,28 +2157,6 @@ const SprintSwitcherDropdown = ({
   onComplete,
   completeDisabled = false
 }) => {
-  const [open, setOpen] = useState(false);
-  const dropdownRef = useRef(null);
-
-  useEffect(() => {
-    const handleEscape = (event) => {
-      if (event.key === 'Escape') setOpen(false);
-    };
-    const handleOutsideClick = (e) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-        setOpen(false);
-      }
-    };
-    if (open) {
-      document.addEventListener('mousedown', handleOutsideClick);
-      document.addEventListener('keydown', handleEscape);
-    }
-    return () => {
-      document.removeEventListener('mousedown', handleOutsideClick);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [open]);
-
   const activeSprints = sprints.filter((s) => s.state === 'active');
   const plannedSprints = sprints.filter((s) => s.state === 'planned');
   const closedSprints = sprints.filter((s) => isClosedSprintState(s.state));
@@ -2196,199 +2177,224 @@ const SprintSwitcherDropdown = ({
   if (!currentSprint && sprints.length === 0) return null;
 
   return (
-    <div className='relative' ref={dropdownRef}>
-      <button
-        type='button'
-        onClick={() => setOpen((prev) => !prev)}
-        className='flex min-h-[44px] sm:min-h-0 items-center gap-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] px-3 py-1.5 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] shadow-2xs transition'
-        aria-haspopup='true'
-        aria-expanded={open}
-      >
-        <span className='flex items-center gap-1.5'>
-          {currentSprint?.state === 'active' && <span className='size-2 rounded-full bg-emerald-600' />}
-          {currentSprint?.state === 'planned' && <span className='size-2 rounded-full bg-amber-500' />}
-          {isClosedSprintState(currentSprint?.state) && <span className='size-2 rounded-full bg-stone-500' />}
-          <span className='font-bold text-[#302821] dark:text-[#faf3e6] max-w-[9rem] truncate'>
-            {currentSprint?.name || 'Select Sprint'}
-          </span>
-        </span>
+    <Popover className='relative min-w-0 max-w-full'>
+      {({ open, close }) => (
+        <>
+          <PopoverButton
+            type='button'
+            className={`flex min-h-[44px] w-full max-w-full min-w-0 items-center justify-start gap-1.5 rounded-xl px-1.5 py-1.5 text-sm font-semibold text-[#302821] transition hover:bg-[#f7f1e3] sm:min-h-0 sm:w-auto sm:justify-between sm:gap-2 sm:border sm:border-[#8c7d68]/80 sm:bg-[#fcf8ef] sm:px-3 sm:text-xs sm:shadow-2xs dark:text-[#faf3e6] dark:hover:bg-[#2f302b] dark:sm:border-[#7a6e5f]/80 dark:sm:bg-[#21221f] ${FOCUS_RING}`}
+          >
+            <span className='sr-only'>Sprint: </span>
+            <span className='flex min-w-0 items-center gap-1.5'>
+              {currentSprint?.state === 'active' && (
+                <span aria-hidden='true' className='size-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400' />
+              )}
+              {currentSprint?.state === 'planned' && (
+                <span aria-hidden='true' className='size-2 shrink-0 rounded-full bg-amber-600 dark:bg-amber-400' />
+              )}
+              {isClosedSprintState(currentSprint?.state) && (
+                <span aria-hidden='true' className='size-2 shrink-0 rounded-full bg-[#635648] dark:bg-[#c9bbaa]' />
+              )}
+              <span className='min-w-0 max-w-[11rem] truncate text-[17px] font-bold tracking-tight text-[#302821] sm:max-w-[9rem] sm:text-xs sm:tracking-normal dark:text-[#faf3e6]'>
+                {currentSprint?.name || 'Select Sprint'}
+              </span>
+            </span>
 
-        {currentSprint?.state === 'active' && currentSprint.endsAt && (
-          <span className='hidden sm:inline-block rounded-md bg-emerald-50 px-1.5 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 font-mono'>
-            {sprintTimeLabel(currentSprint.endsAt)}
-          </span>
-        )}
-        {currentSprint?.state === 'planned' && (
-          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
-            Planned
-          </span>
-        )}
-        {isClosedSprintState(currentSprint?.state) && (
-          <span className='hidden sm:inline-block rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800'>
-            Archived
-          </span>
-        )}
+            {currentSprint?.state === 'active' && currentSprint.endsAt && (
+              <span className='hidden shrink-0 rounded-md border border-emerald-700/30 bg-emerald-50 px-1.5 py-0.5 font-mono text-xs font-bold text-[#145b43] sm:inline-block dark:border-emerald-700 dark:bg-emerald-950/80 dark:text-[#88dbb6]'>
+                {sprintTimeLabel(currentSprint.endsAt)}
+              </span>
+            )}
+            {currentSprint?.state === 'planned' && (
+              <span className='hidden shrink-0 rounded-md border border-amber-700/30 bg-amber-50 px-1.5 py-0.5 text-xs font-bold text-amber-800 sm:inline-block dark:border-amber-700 dark:bg-amber-950/80 dark:text-amber-200'>
+                Planned
+              </span>
+            )}
+            {isClosedSprintState(currentSprint?.state) && (
+              <span className='hidden shrink-0 rounded-md border border-[#8c7d68]/60 bg-[#f7f1e3] px-1.5 py-0.5 text-xs font-bold text-[#635648] sm:inline-block dark:border-[#7a6e5f]/60 dark:bg-[#191a18] dark:text-[#c9bbaa]'>
+                Archived
+              </span>
+            )}
 
-        <FiChevronDown className={`size-3.5 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
-      </button>
+            <FiChevronDown
+              aria-hidden='true'
+              className={`size-3.5 shrink-0 text-[#635648] transition-transform dark:text-[#c9bbaa] ${open ? 'rotate-180' : ''}`}
+            />
+          </PopoverButton>
 
-      {open && (
-        <div className='absolute left-0 mt-1.5 w-72 sm:w-80 rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-50 dark:border-slate-800 dark:bg-slate-900 text-xs'>
-          <div className='max-h-80 overflow-y-auto space-y-2.5 custom-scrollbar pr-1'>
-            {/* Active Sprints */}
-            {activeSprints.length > 0 && (
-              <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider'>
-                  <span className='size-1.5 rounded-full bg-emerald-500' />
-                  <span>Active Sprint</span>
+          <PopoverPanel
+            anchor='bottom start'
+            portal
+            className='z-[70] w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border border-[#dfd7c8] bg-[#fffcf5] p-2 text-xs text-[#302821] shadow-xl [--anchor-gap:6px] [--anchor-padding:12px] sm:w-80 dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+          >
+            <div className='max-h-80 space-y-2.5 overflow-y-auto pr-1'>
+              {/* Active Sprints */}
+              {activeSprints.length > 0 && (
+                <div>
+                  <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold uppercase tracking-wider text-[#145b43] dark:text-[#88dbb6]'>
+                    <span aria-hidden='true' className='size-1.5 rounded-full bg-[#145b43] dark:bg-[#88dbb6]' />
+                    <span>Active Sprint</span>
+                  </div>
+                  {activeSprints.map((s) => {
+                    const isSelected = s.id === currentSprint?.id;
+                    const pts = getSprintPoints(s.id);
+                    const count = getSprintIssueCount(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type='button'
+                        onClick={() => {
+                          onSelectSprint(s.id);
+                          close();
+                        }}
+                        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl p-2 text-left transition ${FOCUS_RING} ${
+                          isSelected
+                            ? 'border border-[#145b43]/40 bg-[#145b43]/10 dark:border-[#88dbb6]/40 dark:bg-[#88dbb6]/12'
+                            : 'hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
+                        }`}
+                      >
+                        <div className='min-w-0'>
+                          <div className='flex items-center gap-1.5'>
+                            <span className='truncate font-bold text-[#302821] dark:text-[#faf3e6]'>{s.name}</span>
+                            {isSelected && (
+                              <span aria-hidden='true' className='text-xs font-bold text-[#145b43] dark:text-[#88dbb6]'>
+                                ✓
+                              </span>
+                            )}
+                          </div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                            {formatSprintDates(s.startsAt, s.endsAt)}
+                            {s.endsAt ? ` • ${sprintTimeLabel(s.endsAt)}` : ''}
+                          </div>
+                        </div>
+                        <div className='shrink-0 text-right'>
+                          <div className='font-mono font-bold text-[#302821] dark:text-[#faf3e6]'>{pts} pts</div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>{count} issues</div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                {activeSprints.map((s) => {
-                  const isSelected = s.id === currentSprint?.id;
-                  const pts = getSprintPoints(s.id);
-                  const count = getSprintIssueCount(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type='button'
-                      onClick={() => {
-                        onSelectSprint(s.id);
-                        setOpen(false);
-                      }}
-                      className={`w-full text-left rounded-xl p-2 transition flex items-center justify-between gap-2 ${
-                        isSelected
-                          ? 'bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/50 dark:border-emerald-800'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <div className='min-w-0'>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-xs text-emerald-600 font-bold'>✓</span>}
-                        </div>
-                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
-                          {formatSprintDates(s.startsAt, s.endsAt)}
-                          {s.endsAt ? ` • ${sprintTimeLabel(s.endsAt)}` : ''}
-                        </div>
-                      </div>
-                      <div className='text-right shrink-0'>
-                        <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              )}
 
-            {/* Planned Sprints */}
-            {plannedSprints.length > 0 && (
-              <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
-                  <span className='size-1.5 rounded-full bg-amber-500' />
-                  <span>Upcoming / Planned ({plannedSprints.length})</span>
+              {/* Planned Sprints */}
+              {plannedSprints.length > 0 && (
+                <div>
+                  <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold uppercase tracking-wider text-[#8d422b] dark:text-[#f5c5a3]'>
+                    <span aria-hidden='true' className='size-1.5 rounded-full bg-[#8d422b] dark:bg-[#f5c5a3]' />
+                    <span>Upcoming / Planned ({plannedSprints.length})</span>
+                  </div>
+                  {plannedSprints.map((s) => {
+                    const isSelected = s.id === currentSprint?.id;
+                    const pts = getSprintPoints(s.id);
+                    const count = getSprintIssueCount(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type='button'
+                        onClick={() => {
+                          onSelectSprint(s.id);
+                          close();
+                        }}
+                        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl p-2 text-left transition ${FOCUS_RING} ${
+                          isSelected
+                            ? 'border border-amber-700/40 bg-amber-50 dark:border-amber-600/50 dark:bg-amber-950/50'
+                            : 'hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
+                        }`}
+                      >
+                        <div className='min-w-0'>
+                          <div className='flex items-center gap-1.5'>
+                            <span className='truncate font-bold text-[#302821] dark:text-[#faf3e6]'>{s.name}</span>
+                            {isSelected && (
+                              <span aria-hidden='true' className='text-xs font-bold text-amber-800 dark:text-amber-300'>
+                                ✓
+                              </span>
+                            )}
+                          </div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                            {formatSprintDates(s.startsAt, s.endsAt)}
+                          </div>
+                        </div>
+                        <div className='shrink-0 text-right'>
+                          <div className='font-mono font-bold text-[#302821] dark:text-[#faf3e6]'>{pts} pts</div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>{count} issues</div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                {plannedSprints.map((s) => {
-                  const isSelected = s.id === currentSprint?.id;
-                  const pts = getSprintPoints(s.id);
-                  const count = getSprintIssueCount(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type='button'
-                      onClick={() => {
-                        onSelectSprint(s.id);
-                        setOpen(false);
-                      }}
-                      className={`w-full text-left rounded-xl p-2 transition flex items-center justify-between gap-2 ${
-                        isSelected
-                          ? 'bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-800'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <div className='min-w-0'>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-xs text-amber-600 font-bold'>✓</span>}
-                        </div>
-                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
-                          {formatSprintDates(s.startsAt, s.endsAt)}
-                        </div>
-                      </div>
-                      <div className='text-right shrink-0'>
-                        <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+              )}
 
-            {/* Closed Sprints */}
-            {closedSprints.length > 0 && (
-              <div>
-                <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider'>
-                  <span className='size-1.5 rounded-full bg-amber-500' />
-                  <span>Completed Sprints ({closedSprints.length})</span>
+              {/* Closed Sprints */}
+              {closedSprints.length > 0 && (
+                <div>
+                  <div className='flex items-center gap-1.5 px-2 py-1 text-xs font-bold uppercase tracking-wider text-[#635648] dark:text-[#c9bbaa]'>
+                    <span aria-hidden='true' className='size-1.5 rounded-full bg-[#635648] dark:bg-[#c9bbaa]' />
+                    <span>Completed Sprints ({closedSprints.length})</span>
+                  </div>
+                  {closedSprints.map((s) => {
+                    const isSelected = s.id === currentSprint?.id;
+                    const pts = getSprintPoints(s.id);
+                    const count = getSprintIssueCount(s.id);
+                    return (
+                      <button
+                        key={s.id}
+                        type='button'
+                        onClick={() => {
+                          onSelectSprint(s.id);
+                          close();
+                        }}
+                        className={`flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl p-2 text-left transition ${FOCUS_RING} ${
+                          isSelected
+                            ? 'border border-[#8c7d68] bg-[#f7f1e3] dark:border-[#7a6e5f] dark:bg-[#191a18]'
+                            : 'hover:bg-[#f7f1e3] dark:hover:bg-[#2f302b]'
+                        }`}
+                      >
+                        <div className='min-w-0'>
+                          <div className='flex items-center gap-1.5'>
+                            <span className='truncate font-bold text-[#302821] dark:text-[#faf3e6]'>{s.name}</span>
+                            {isSelected && (
+                              <span aria-hidden='true' className='text-xs font-bold text-[#302821] dark:text-[#faf3e6]'>
+                                ✓
+                              </span>
+                            )}
+                            <span className='shrink-0 rounded bg-[#f7f1e3] px-1.5 py-0.5 text-xs font-semibold text-[#635648] dark:bg-[#191a18] dark:text-[#c9bbaa]'>
+                              Archived
+                            </span>
+                          </div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                            {formatSprintDates(s.startsAt, s.endsAt)}
+                          </div>
+                        </div>
+                        <div className='shrink-0 text-right'>
+                          <div className='font-mono font-bold text-[#302821] dark:text-[#faf3e6]'>{pts} pts</div>
+                          <div className='text-xs text-[#635648] dark:text-[#c9bbaa]'>{count} issues</div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
-                {closedSprints.map((s) => {
-                  const isSelected = s.id === currentSprint?.id;
-                  const pts = getSprintPoints(s.id);
-                  const count = getSprintIssueCount(s.id);
-                  return (
-                    <button
-                      key={s.id}
-                      type='button'
-                      onClick={() => {
-                        onSelectSprint(s.id);
-                        setOpen(false);
-                      }}
-                      className={`w-full text-left rounded-xl p-2 transition flex items-center justify-between gap-2 ${
-                        isSelected
-                          ? 'bg-amber-50 border border-amber-300 dark:bg-amber-950/50 dark:border-amber-800'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
-                      }`}
-                    >
-                      <div className='min-w-0'>
-                        <div className='flex items-center gap-1.5'>
-                          <span className='font-bold text-slate-800 dark:text-slate-100 truncate'>{s.name}</span>
-                          {isSelected && <span className='text-xs text-amber-600 font-bold'>✓</span>}
-                          <span className='rounded bg-slate-100 dark:bg-slate-800 px-1 text-xs text-slate-500 font-medium'>
-                            Archived
-                          </span>
-                        </div>
-                        <div className='text-xs text-slate-500 dark:text-slate-600 dark:text-slate-300'>
-                          {formatSprintDates(s.startsAt, s.endsAt)}
-                        </div>
-                      </div>
-                      <div className='text-right shrink-0'>
-                        <div className='font-mono font-bold text-slate-700 dark:text-slate-300'>{pts} pts</div>
-                        <div className='text-xs text-slate-600 dark:text-slate-300'>{count} issues</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-            {onComplete && currentSprint?.state === 'active' && (
-              <div className='mt-2 border-t border-slate-200 pt-2 dark:border-slate-700 sm:hidden'>
-                <button
-                  type='button'
-                  disabled={completeDisabled}
-                  onClick={() => {
-                    setOpen(false);
-                    onComplete(currentSprint);
-                  }}
-                  className='flex min-h-11 w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#145b43] hover:bg-slate-100 disabled:opacity-50 dark:text-[#88dbb6] dark:hover:bg-slate-800'
-                >
-                  <FiCheckCircle aria-hidden='true' /> Complete sprint
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+              )}
+              {onComplete && currentSprint?.state === 'active' && (
+                <div className='mt-2 border-t border-[#dfd7c8] pt-2 sm:hidden dark:border-[#463f37]'>
+                  <button
+                    type='button'
+                    disabled={completeDisabled}
+                    onClick={() => {
+                      close();
+                      onComplete(currentSprint);
+                    }}
+                    className={`flex min-h-[44px] w-full items-center gap-2 rounded-lg px-2 text-sm font-semibold text-[#145b43] hover:bg-[#f7f1e3] disabled:opacity-50 dark:text-[#88dbb6] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+                  >
+                    <FiCheckCircle aria-hidden='true' /> Complete sprint
+                  </button>
+                </div>
+              )}
+            </div>
+          </PopoverPanel>
+        </>
       )}
-    </div>
+    </Popover>
   );
 };
 
@@ -5028,14 +5034,11 @@ const BoardCard = ({
         }
         className={`group mt-2 flex min-h-11 sm:min-h-0 min-w-0 items-start gap-1.5 rounded-sm hover:opacity-90 ${issueTitleColorClass(issue.type, true)} ${FOCUS_RING}`}
       >
-        <h3 className='min-w-0 flex-1 break-words text-[15px] font-semibold leading-snug group-hover:underline group-focus-visible:underline'>
+        <h3 className='min-w-0 flex-1 break-words text-sm font-semibold leading-snug group-hover:underline group-focus-visible:underline'>
           {issue.title}
         </h3>
         <FiArrowUpRight aria-hidden='true' className='mt-0.5 size-3.5 shrink-0 text-[#635648] dark:text-[#c9bbaa]' />
       </IssueLink>
-      {issue.issueType !== 'subtask' && (
-        <p className='mt-0.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>{issue.type}</p>
-      )}
 
       {(issue.checklistCount > 0 || typeof issue.estimate === 'number') && (
         <div className='mt-1.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0'>
@@ -5079,7 +5082,7 @@ const BoardCard = ({
                           </span>
                         ) : null}
                       </span>
-                      <span className='font-mono text-[11px] text-[#635648] dark:text-[#c9bbaa]'>{issue.key}</span>
+                      <span className='font-mono text-xs text-[#635648] dark:text-[#c9bbaa]'>{issue.key}</span>
                     </div>
                     <span className='sr-only' role='status' aria-live='polite'>
                       {checklist.busy ? 'Saving checklist…' : checklist.notice}
@@ -5161,11 +5164,11 @@ const BoardCard = ({
         <div className='flex w-full min-w-0 items-center gap-1.5'>
           {!readOnly && statuses.length > 0 ? (
             <div
-              className={`relative inline-flex min-h-11 sm:min-h-8 min-w-0 flex-1 items-center rounded-full focus-within:outline focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#d38b30] ${moveBusy ? 'opacity-60' : ''}`}
+              className={`relative inline-flex min-h-11 sm:min-h-8 min-w-0 flex-1 items-center rounded-full focus-within:outline focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-[#9a5a08] dark:focus-within:outline-[#d38b30] ${moveBusy ? 'opacity-60' : ''}`}
             >
               <span
                 aria-hidden='true'
-                className='relative inline-flex h-8 w-full min-w-0 items-center rounded-full border border-[#bfb3a0] bg-[#f7f1e3] pl-3 pr-7 text-xs font-semibold text-[#302821] dark:border-[#5e554a] dark:bg-[#191a18] dark:text-[#faf3e6]'
+                className='relative inline-flex h-11 sm:h-8 w-full min-w-0 items-center rounded-full border border-[#8c7d68] bg-[#f7f1e3] pl-3.5 sm:pl-3 pr-8 sm:pr-7 text-xs font-semibold text-[#302821] dark:border-[#7a6e5f] dark:bg-[#191a18] dark:text-[#faf3e6]'
               >
                 <span className='truncate'>{movePending ? 'Moving…' : issue.status}</span>
                 <FiChevronDown
@@ -5202,7 +5205,7 @@ const BoardCard = ({
               onClick={() => onMove(nextStatus.id)}
               title={`Advance to ${nextStatus.name}`}
               aria-label={`Advance ${issue.key} to ${nextStatus.name}`}
-              className={`flex size-11 sm:size-8 shrink-0 items-center justify-center rounded-full border border-[#bfb3a0] bg-[#fcf8ef] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#5e554a] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
+              className={`flex size-11 sm:size-8 shrink-0 items-center justify-center rounded-full border border-[#8c7d68] bg-[#fcf8ef] text-[#302821] hover:border-[#145b43] hover:text-[#145b43] disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#7a6e5f] dark:bg-[#191a18] dark:text-[#faf3e6] dark:hover:border-[#88dbb6] dark:hover:text-[#88dbb6] ${FOCUS_RING}`}
             >
               <FiArrowRight className='size-3.5' aria-hidden='true' />
             </button>
@@ -5321,7 +5324,7 @@ const ParentWorkStateSelect = ({ issue, readOnly, onChange }) => {
               setBusy(false);
             }
           }}
-          className={`min-h-11 rounded-full border px-2 text-sm sm:min-h-8 sm:text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] disabled:opacity-70 ${stateCapsulePresentation[state] || stateCapsulePresentation.Active}`}
+          className={`min-h-11 rounded-full border px-2 text-base sm:min-h-8 sm:text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5a08] dark:focus-visible:outline-[#d38b30] disabled:opacity-70 ${stateCapsulePresentation[state] || stateCapsulePresentation.Active}`}
         >
           {['Active', 'Approved', 'Blocked', 'Done', 'Rejected'].map((option) => (
             <option
@@ -5539,7 +5542,7 @@ const StoryPod = ({
     >
       {/* Pod Header Bar with distinctly darker / accent background */}
       <header
-        className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-t-2xl border-b transition-colors ${
+        className={`flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 p-2.5 sm:p-3 rounded-t-2xl border-b transition-colors ${
           isCollapsed ? 'rounded-b-2xl border-b-0' : ''
         } ${
           isBlocked
@@ -5547,12 +5550,12 @@ const StoryPod = ({
             : 'border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6]'
         }`}
       >
-        <div className='flex items-start gap-2 min-w-0'>
+        <div className='flex min-w-0 flex-1 items-start gap-2'>
           {parentSubtasks.length > 0 && (
             <button
               type='button'
               onClick={onToggleCollapse}
-              className='min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:size-7 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] text-xs font-bold text-[#302821] shadow-sm hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6] grid place-items-center transition shrink-0'
+              className={`grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-lg border border-[#8c7d68]/80 bg-[#fcf8ef] text-xs font-bold text-[#302821] shadow-sm transition hover:bg-[#f7f1e3] sm:size-7 sm:min-h-0 sm:min-w-0 dark:border-[#7a6e5f]/80 dark:bg-[#21221f] dark:text-[#faf3e6] ${FOCUS_RING}`}
               title={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
               aria-expanded={!isCollapsed}
               aria-label={isCollapsed ? 'Expand issue group' : 'Collapse issue group'}
@@ -5561,33 +5564,34 @@ const StoryPod = ({
             </button>
           )}
 
-          <div className='min-w-0'>
-            <div className='flex items-center gap-2 flex-wrap'>
-              <TypeIcon type={issue.type} />
-              <IssueLink
-                issue={issue}
-                returnTo={returnTo}
-                className='font-mono text-xs font-bold text-[#145b43] dark:text-[#88dbb6] hover:underline'
-              >
-                {issue.key}
-              </IssueLink>
-              <IssueLink
-                issue={issue}
-                returnTo={returnTo}
-                className='min-w-0 hover:text-[#145b43] hover:underline dark:hover:text-[#88dbb6] transition'
-              >
-                <h2 className='text-sm font-bold text-balance text-[#302821] dark:text-[#faf3e6] break-words'>
-                  {issue.title}
-                </h2>
+          <div className='min-w-0 flex-1'>
+            <IssueLink
+              issue={issue}
+              returnTo={returnTo}
+              className={`group flex min-h-[44px] min-w-0 flex-col justify-center rounded-md sm:min-h-0 ${FOCUS_RING}`}
+            >
+              <span className='flex flex-wrap items-center gap-1.5'>
+                <TypeIcon type={issue.type} />
+                <span className='font-mono text-xs font-bold text-[#145b43] group-hover:underline dark:text-[#88dbb6]'>
+                  {issue.key}
+                </span>
                 {issue.parentKey && (
-                  <p className='text-xs text-[#635648] dark:text-[#c9bbaa]'>Under {issue.parentKey}</p>
+                  <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>· Under {issue.parentKey}</span>
                 )}
-              </IssueLink>
-            </div>
-            <div className='flex items-center gap-2 text-xs text-[#635648] dark:text-[#c9bbaa] mt-1 flex-wrap'>
-              <details>
-                <summary className='cursor-pointer min-h-11 content-center sm:min-h-8'>Details</summary>
-                <div className='flex items-center gap-2'>
+              </span>
+              <h2 className='mt-0.5 break-words text-[15px] font-bold leading-snug text-balance text-[#302821] group-hover:text-[#145b43] group-hover:underline sm:text-base dark:text-[#faf3e6] dark:group-hover:text-[#88dbb6]'>
+                {issue.title}
+              </h2>
+            </IssueLink>
+            <div className='mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              <details className='group'>
+                <summary
+                  className={`inline-flex min-h-[44px] cursor-pointer list-none items-center gap-1 rounded-md px-1 -ml-1 font-medium sm:min-h-8 ${FOCUS_RING}`}
+                >
+                  <span>Details</span>
+                  <FiChevronDown aria-hidden='true' className='size-3 transition-transform group-open:rotate-180' />
+                </summary>
+                <div className='mb-1 flex flex-wrap items-center gap-2 pt-1'>
                   <span className='text-xs font-semibold text-[#635648] dark:text-[#c9bbaa]'>Assignee:</span>
                   <AssigneeDropdown
                     currentAssignee={issue.assignee}
@@ -5598,11 +5602,11 @@ const StoryPod = ({
                     dropUp={false}
                   />
                   {typeof issue.estimate === 'number' && (
-                    <span className='font-mono font-medium'>· {issue.estimate} pts</span>
+                    <span className='font-mono font-medium tabular-nums'>· {issue.estimate} pts</span>
                   )}
                 </div>
               </details>{' '}
-              <span className='font-medium'>
+              <span className='font-medium tabular-nums'>
                 · {parentSubtasks.length} {parentSubtasks.length === 1 ? 'subtask' : 'subtasks'}
               </span>
               {!readOnly && quickCreateParent !== issue.key && (
@@ -5613,7 +5617,7 @@ const StoryPod = ({
                     setQuickTitle('');
                     setQuickCreateParent(issue.key);
                   }}
-                  className='min-h-11 rounded-md px-1 text-xs font-semibold text-[#145b43] hover:underline focus-visible:outline-2 focus-visible:outline-[#d38b30] disabled:opacity-50 dark:text-[#88dbb6]'
+                  className={`min-h-[44px] rounded-md px-1.5 text-xs font-semibold text-[#145b43] hover:underline disabled:opacity-50 sm:min-h-0 dark:text-[#88dbb6] ${FOCUS_RING}`}
                 >
                   + Add subtask
                 </button>
@@ -5628,19 +5632,22 @@ const StoryPod = ({
                   }}
                   aria-expanded={checklistOpen}
                   disabled={checklist.busy}
-                  className='inline-flex min-h-[44px] sm:min-h-0 items-center gap-1 font-mono text-[11px] font-bold text-emerald-800 bg-emerald-100/90 dark:bg-emerald-950/80 dark:text-emerald-300 px-2.5 sm:px-2 py-0.5 rounded-md hover:bg-emerald-200/90 dark:hover:bg-emerald-900/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition shadow-xs'
+                  className={`inline-flex min-h-[44px] items-center gap-1 rounded-md bg-emerald-100/90 px-2.5 py-0.5 font-mono text-xs font-bold text-emerald-800 shadow-xs transition hover:bg-emerald-200/90 sm:min-h-0 sm:px-2 dark:bg-emerald-950/80 dark:text-emerald-300 dark:hover:bg-emerald-900/60 ${FOCUS_RING}`}
                   title={checklistOpen ? 'Hide checklist' : 'Show checklist'}
                 >
-                  <FiCheckSquare className='size-3 shrink-0' />
+                  <FiCheckSquare aria-hidden='true' className='size-3 shrink-0' />
                   <span>
                     {Number.isFinite(checklistTotal) && Number.isFinite(checklistDone)
                       ? `Checklist ${checklistDone}/${checklistTotal}`
                       : 'Checklist'}
                   </span>
-                  <FiChevronDown className={`size-2.5 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`} />
+                  <FiChevronDown
+                    aria-hidden='true'
+                    className={`size-2.5 transition duration-150 ${checklistOpen ? 'rotate-180' : ''}`}
+                  />
                 </button>
               )}
-              {isBlocked && <span className='font-bold text-rose-600 dark:text-rose-400'>· Blocked</span>}
+              {isBlocked && <span className='font-bold text-[#9f1239] dark:text-[#fda4af]'>· Blocked</span>}
             </div>
           </div>
         </div>
@@ -5675,9 +5682,16 @@ const StoryPod = ({
             </p>
           )}
           {checklistError && (
-            <div role='alert' className='flex items-center gap-3 py-2 text-sm text-rose-800 dark:text-rose-300'>
+            <div
+              role='alert'
+              className='flex flex-wrap items-center gap-3 py-2 text-sm text-rose-800 dark:text-rose-300'
+            >
               <span>{checklistError}</span>
-              <button type='button' onClick={checklist.retry} className='font-bold underline'>
+              <button
+                type='button'
+                onClick={checklist.retry}
+                className={`min-h-[44px] rounded px-2 font-bold underline ${FOCUS_RING}`}
+              >
                 Retry
               </button>
             </div>
@@ -5696,13 +5710,13 @@ const StoryPod = ({
                     aria-label={item.body}
                     onChange={(e) => toggleChecklistItem(e, item)}
                     onClick={(e) => e.stopPropagation()}
-                    className='size-4 rounded border-slate-600 text-emerald-600 focus:ring-emerald-500 dark:border-slate-400 cursor-pointer shrink-0'
+                    className={`size-4 shrink-0 cursor-pointer rounded border-[#635648] accent-[#145b43] dark:border-[#c9bbaa] dark:accent-[#88dbb6] ${FOCUS_RING}`}
                   />
-                  <span className='font-mono text-xs text-slate-500 dark:text-slate-400 shrink-0 select-none'>
+                  <span className='shrink-0 select-none font-mono text-xs text-[#635648] dark:text-[#c9bbaa]'>
                     {idx + 1}.
                   </span>
                   <span
-                    className={`text-sm ${item.isComplete ? 'line-through text-slate-500 dark:text-slate-400' : 'text-slate-800 dark:text-slate-200 font-medium'}`}
+                    className={`text-sm ${item.isComplete ? 'line-through text-[#635648] dark:text-[#c9bbaa]' : 'font-medium text-[#302821] dark:text-[#faf3e6]'}`}
                   >
                     {item.body}
                   </span>
@@ -5725,14 +5739,14 @@ const StoryPod = ({
               disabled={quickCreateBusy}
               value={quickTitle}
               onChange={(event) => setQuickTitle(event.target.value)}
-              className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
+              className='w-full rounded bg-transparent px-1 py-1 text-base text-[#302821] placeholder:text-[#635648]/75 focus-visible:outline-2 focus-visible:outline-[#9a5a08] sm:text-xs dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/75 dark:focus-visible:outline-[#d38b30]'
               aria-label='Subtask title'
               placeholder='Subtask title'
             />
-            <div className='mt-2 flex justify-end gap-1.5'>
+            <div className='mt-2 flex justify-end gap-2'>
               <button
                 type='button'
-                className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs leading-none text-[#635648] dark:text-[#c9bbaa]'
+                className={`min-h-[44px] min-w-[44px] rounded px-3 text-xs leading-none text-[#635648] sm:min-h-0 sm:min-w-0 sm:h-6 sm:px-2 dark:text-[#c9bbaa] ${FOCUS_RING}`}
                 disabled={quickCreateBusy}
                 onClick={() => setQuickCreateParent(null)}
               >
@@ -5741,7 +5755,7 @@ const StoryPod = ({
               <button
                 type='submit'
                 disabled={quickCreateBusy || !quickTitle.trim()}
-                className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+                className={`min-h-[44px] min-w-[44px] rounded bg-[#145b43] px-3 text-xs font-bold leading-none text-white disabled:opacity-60 sm:min-h-0 sm:min-w-0 sm:h-6 sm:px-2 dark:bg-[#88dbb6] dark:text-[#191a18] ${FOCUS_RING}`}
               >
                 {quickCreateBusy ? 'Adding…' : 'Add'}
               </button>
@@ -5751,13 +5765,20 @@ const StoryPod = ({
       )}
       {/* Pod Body: Active Columns */}
       {!isCollapsed && parentSubtasks.length > 0 && (
-        <div onScroll={handleBoardScroll} className='sprint-board-scroll bg-[#f7f1e3]/55 p-4 dark:bg-[#191a18]'>
+        <div
+          onScroll={handleBoardScroll}
+          className='sprint-board-scroll rounded-b-2xl bg-[#f7f1e3]/55 p-2.5 sm:p-4 dark:bg-[#191a18]'
+        >
           <div
-            className='grid gap-4'
-            style={{
-              gridTemplateColumns: `repeat(${sprintStatuses.length}, minmax(15rem, 1fr))`,
-              minWidth: `${sprintStatuses.length * 15}rem`
-            }}
+            className='grid gap-3 sm:gap-4'
+            style={
+              sprintStatuses.length === 1
+                ? { gridTemplateColumns: 'minmax(0, 1fr)' }
+                : {
+                    gridTemplateColumns: `repeat(${sprintStatuses.length}, minmax(15rem, 1fr))`,
+                    minWidth: `${sprintStatuses.length * 15}rem`
+                  }
+            }
           >
             {sprintStatuses.map((columnStatus) => {
               const cellSubtasks = parentSubtasks.filter((subtask) => subtask.status?.id === columnStatus.id);
@@ -5832,7 +5853,8 @@ const Board = ({
   setIssueWorkState,
   boardLayout = 'swimlane',
   selectedSprint = null,
-  onSelectSprint = () => {}
+  onSelectSprint = () => {},
+  onCompleteSprint = null
 }) => {
   const { status, issues, statuses, sprints, error, project, createIssue, moveIssueSprint } = data;
   const [moveError, setMoveError] = useState(null);
@@ -5955,9 +5977,10 @@ const Board = ({
         to use the sprint board.
       </p>
     );
-  const visibleStatuses = narrow
-    ? [sprintStatuses.find((entry) => entry.id === mobileStatus) || sprintStatuses[0]].filter(Boolean)
-    : sprintStatuses;
+  const visibleStatuses =
+    narrow === false
+      ? sprintStatuses
+      : [sprintStatuses.find((entry) => entry.id === mobileStatus) || sprintStatuses[0]].filter(Boolean);
 
   const availableAssignees = [
     ...new Set(
@@ -6268,312 +6291,587 @@ const Board = ({
     }
   };
 
-  const content = (
-    <div className='flex flex-1 flex-col min-h-0 h-full overflow-hidden'>
-      <div className='shrink-0 mb-1'>
-        {/* Filters row: search row + priority + type + Assignee */}
-        <Filters
-          search={search}
-          onSearchChange={setSearch}
-          type={typeFilter}
-          onTypeChange={setTypeFilter}
-          priority={priorityFilter}
-          onPriorityChange={setPriorityFilter}
-          assignee={assigneeFilter}
-          onAssigneeChange={setAssigneeFilter}
-          availableAssignees={availableAssignees}
-        />
-
-        {moveNotice && (
-          <p
-            ref={noticeRef}
-            tabIndex={-1}
-            role='status'
-            className='mb-2 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300'
-          >
-            <span>{moveNotice}</span>
-            {narrow && moveDestination && (
-              <button
-                type='button'
-                className='min-h-11 font-semibold underline underline-offset-2'
-                onClick={() => {
-                  setMobileStatus(moveDestination.statusId);
-                  if (moveDestination.parentKey)
-                    setCollapsedPods((current) => ({ ...current, [moveDestination.parentKey]: false }));
-                  setDestinationFocus({ key: moveDestination.issueKey });
-                }}
-              >
-                View in {moveDestination.statusName}
-              </button>
-            )}
-
-            {undoMove && (
-              <button
-                type='button'
-                disabled={pendingMoves.size > 0}
-                onClick={undoLastMove}
-                title={`Undo changes to ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
-                aria-label={`Undo move for ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
-                className='min-h-11 font-semibold underline underline-offset-2'
-              >
-                Undo {undoMove.length === 1 ? undoMove[0].issue.key : `${undoMove.length} moves`}
-              </button>
-            )}
-          </p>
-        )}
-        {undoConflict && (
-          <div
-            role='alert'
-            className='mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
-          >
-            <span>{undoConflict}</span>
-            <button type='button' onClick={() => setUndoConflict('')} className='min-h-11 font-semibold underline'>
-              Dismiss
-            </button>
-          </div>
-        )}
-        {moveError && (
-          <p
-            role='alert'
-            className='my-2 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
-          >
-            <span>{moveError}</span>
-            {sprintAssignmentRetry && (
-              <button
-                type='button'
-                onClick={async () => {
-                  try {
-                    await moveIssueSprint(sprintAssignmentRetry.issue, sprintAssignmentRetry.sprintId);
-                    setMoveError(null);
-                    setSprintAssignmentRetry(null);
-                    setMoveNotice(`${sprintAssignmentRetry.issue.key} added to ${targetSprint?.name || 'the sprint'}.`);
-                  } catch (retryError) {
-                    setMoveError(
-                      `${sprintAssignmentRetry.issue.key} still could not be assigned: ${retryError.message || 'Unknown error.'}`
-                    );
-                  }
-                }}
-                className='font-bold underline underline-offset-2'
-              >
-                Retry sprint assignment
-              </button>
-            )}
-          </p>
-        )}
-
-        {/* Sprint Status Context Banner */}
-        {targetSprint && isClosedSprint && (
-          <div className='mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/30 dark:text-amber-200 shadow-2xs'>
-            <div className='flex items-center gap-2.5'>
-              <span className='size-6 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-xs shrink-0'>
-                🏁
-              </span>
-              <div>
-                <strong className='font-bold text-slate-900 dark:text-slate-100'>{targetSprint.name}</strong>
-                <span className='ml-2 text-[11px] text-slate-600 dark:text-slate-400'>
-                  Archived on{' '}
-                  {targetSprint.endsAt ? new Date(targetSprint.endsAt).toLocaleDateString() : 'earlier date'} •{' '}
-                  {activeIssues.length} issues • Read-only archive
-                </span>
-              </div>
-            </div>
-            {activeSprint && (
-              <button
-                type='button'
-                onClick={() => onSelectSprint(activeSprint.id)}
-                className='rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-100 border border-amber-300 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-300 transition shrink-0'
-              >
-                Switch to Active Sprint →
-              </button>
-            )}
-          </div>
-        )}
-
-        {targetSprint && isPlannedSprint && (
-          <div className='mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-200 shadow-2xs'>
-            <div className='flex items-center gap-2.5'>
-              <span className='size-6 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-300 font-bold grid place-items-center text-xs shrink-0'>
-                ⏳
-              </span>
-              <div>
-                <strong className='font-bold text-slate-900 dark:text-slate-100'>{targetSprint.name} (Upcoming)</strong>
-                <span className='ml-2 text-[11px] text-slate-600 dark:text-slate-400'>
-                  {activeIssues.length} issues committed •{' '}
-                  {formatSprintDates(targetSprint.startsAt, targetSprint.endsAt)}
-                </span>
-              </div>
-            </div>
-            <div className='flex items-center gap-2 shrink-0'>
-              <Link
-                href={`/admin/issues?project=${project?.key}&view=backlog`}
-                className='inline-flex min-h-[44px] sm:min-h-0 items-center rounded-lg bg-[#fcf8ef] px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 border border-amber-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-amber-700 dark:bg-[#21221f] dark:text-amber-300 transition'
-              >
-                Manage in Backlog →
-              </Link>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {!isClosedSprint && parentIssues.length > 0 && (
-        <div className='mb-3 flex flex-wrap items-center gap-2'>
-          {(hasSubtasks || selectionMode) && (
-            <button
-              type='button'
-              disabled={pendingMoves.size > 0}
-              aria-pressed={selectionMode}
-              onClick={() => {
-                setSelectionMode((enabled) => !enabled);
-                setSelectedIssueKeys(new Set());
-              }}
-              className='min-h-11 rounded-lg border border-[#dfd7c8] px-3 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#faf3e6] dark:hover:bg-[#21221f]'
-            >
-              {selectionMode ? 'Cancel selection' : 'Select subtasks'}
-            </button>
-          )}
-          {!selectionMode && (
-            <>
-              <p className='min-w-0 flex-1 text-xs text-slate-600 dark:text-slate-300 text-pretty'>
-                {hasSubtasks
-                  ? narrow
-                    ? 'Choose a new status on each subtask.'
-                    : 'Drag by the handle or choose a status on the card.'
-                  : 'Add subtasks beneath a parent issue.'}
-              </p>
-              <Popover className='relative'>
-                <PopoverButton
-                  aria-label='Sprint board help'
-                  className='grid size-11 place-items-center rounded-lg border border-[#dfd7c8] text-[#635648] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:text-[#c9bbaa]'
-                >
-                  <FiInfo aria-hidden='true' className='size-4' />
-                </PopoverButton>
-                <PopoverPanel
-                  anchor='bottom end'
-                  className='z-[70] w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-4 text-sm text-[#302821] shadow-lg dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
-                >
-                  <h2 className='font-semibold'>Using the sprint board</h2>
-                  <p>Parent work state describes the parent issue. Workflow lanes track its subtasks.</p>
-                  <p>With a subtask title focused, press M to focus status or C to open its checklist.</p>
-                  <p>
-                    Select subtasks across lanes to move them together. Undo reverses your last successful move or
-                    batch.
-                  </p>
-                  <p>
-                    On mobile, choose a lane to see its subtasks. On desktop, scroll the board horizontally to reach
-                    other lanes.
-                  </p>
-                  <p>Completed sprints are read-only. Complete the active sprint from its sprint menu on mobile.</p>
-                </PopoverPanel>
-              </Popover>
-            </>
-          )}
-          {selectionMode && (
-            <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
-              {selectedIssueKeys.size} selected across lanes
-            </span>
-          )}
-          {selectionMode && selectedIssueKeys.size > 0 && (
-            <label className='flex min-h-11 items-center gap-2 text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
-              Move selected to
-              <select
-                aria-label='Move selected subtasks to status'
-                disabled={pendingMoves.size > 0}
-                value=''
-                onChange={(event) => {
-                  if (event.target.value) moveSelectedIssues(event.target.value);
-                }}
-                className='min-h-11 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2 text-sm focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f]'
-              >
-                <option value='' disabled>
-                  Choose status…
-                </option>
-                {sprintStatuses.map((status) => (
-                  <option key={status.id} value={status.id}>
-                    {status.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-        </div>
-      )}
-      {narrow && hasSubtasks && (
-        <div
-          role='group'
-          aria-label='Filter board status'
-          className="relative mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1 pr-8 after:pointer-events-none after:absolute after:right-0 after:top-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-[#fcf8ef] after:to-transparent after:content-[''] dark:after:from-[#191a18]"
-        >
-          {sprintStatuses.map((status) => {
-            const active = visibleStatuses[0]?.id === status.id;
-            const count = parentIssues
-              .flatMap((parent) => visibleChildren[parent.id] || [])
-              .filter((subtask) => subtask.status?.id === status.id).length;
-            return (
-              <button
-                key={status.id}
-                type='button'
-                aria-pressed={active}
-                onClick={() => setMobileStatus(status.id)}
-                className={`inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] transition ${
-                  active
-                    ? 'border-[#145b43] bg-[#145b43] text-white dark:border-[#88dbb6] dark:bg-[#88dbb6] dark:text-[#191a18]'
-                    : 'border-[#dfd7c8] bg-[#f7f1e3] text-[#302821] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
-                }`}
-              >
-                <span>{status.name}</span>
-                <span className='font-mono text-xs opacity-90'>({count})</span>
-              </button>
+  const content =
+    narrow !== false ? (
+      <MobileSprintBoard
+        returnTo={returnTo}
+        project={project}
+        targetSprint={targetSprint}
+        activeSprint={activeSprint}
+        isClosedSprint={isClosedSprint}
+        isPlannedSprint={isPlannedSprint}
+        sprintStatuses={sprintStatuses}
+        mobileStatus={mobileStatus}
+        onSelectMobileStatus={setMobileStatus}
+        parentIssues={parentIssues}
+        activeIssues={activeIssues}
+        visibleChildren={visibleChildren}
+        filtersActive={filtersActive}
+        search={search}
+        onSearchChange={setSearch}
+        typeFilter={typeFilter}
+        onTypeChange={setTypeFilter}
+        priorityFilter={priorityFilter}
+        onPriorityChange={setPriorityFilter}
+        assigneeFilter={assigneeFilter}
+        onAssigneeChange={setAssigneeFilter}
+        availableAssignees={availableAssignees}
+        issueTypes={issueTypes}
+        priorities={priorities}
+        onClearFilters={clearBoardFilters}
+        onSelectSprint={onSelectSprint}
+        onCompleteSprint={onCompleteSprint}
+        collapsedPods={collapsedPods}
+        onTogglePod={togglePod}
+        movePendingKeys={pendingMoves}
+        moveFailures={moveFailures}
+        onDismissMoveFailure={dismissMoveFailure}
+        onRefreshIssue={refreshBoardIssue}
+        onMoveSubtask={move}
+        onAssigneeChangeIssue={(issueToUpdate, newAssignee) => data.updateIssueAssignee(issueToUpdate, newAssignee)}
+        onParentStateChange={updateWorkState}
+        assigneeOptions={assigneeOptions}
+        quickCreateParent={quickCreateParent}
+        setQuickCreateParent={setQuickCreateParent}
+        quickTitle={quickTitle}
+        setQuickTitle={setQuickTitle}
+        onCreateSubtask={createSubtask}
+        quickCreateBusy={quickCreateBusy}
+        selectionMode={selectionMode}
+        setSelectionMode={setSelectionMode}
+        selectedIssueKeys={selectedIssueKeys}
+        setSelectedIssueKeys={setSelectedIssueKeys}
+        onToggleSelect={toggleBoardSelection}
+        onMoveSelected={moveSelectedIssues}
+        moveNotice={moveNotice}
+        moveDestination={moveDestination}
+        undoMove={undoMove}
+        onUndo={undoLastMove}
+        undoConflict={undoConflict}
+        onDismissUndoConflict={() => setUndoConflict('')}
+        moveError={moveError}
+        sprintAssignmentRetry={sprintAssignmentRetry}
+        onRetrySprintAssignment={async () => {
+          try {
+            await moveIssueSprint(sprintAssignmentRetry.issue, sprintAssignmentRetry.sprintId);
+            setMoveError(null);
+            setSprintAssignmentRetry(null);
+            setMoveNotice(`${sprintAssignmentRetry.issue.key} added to ${targetSprint?.name || 'the sprint'}.`);
+          } catch (retryError) {
+            setMoveError(
+              `${sprintAssignmentRetry.issue.key} still could not be assigned: ${retryError.message || 'Unknown error.'}`
             );
-          })}
-        </div>
-      )}
-      {narrow && hasSubtasks && (
-        <p role='status' aria-live='polite' className='mb-3 shrink-0 text-xs text-[#635648] dark:text-[#c9bbaa]'>
-          {visibleStatuses[0]?.name || 'Selected'} subtasks · Parent issues remain visible.
-        </p>
-      )}
-      {/* ========================================================================= */}
-      {/* LAYOUT 1: TREE-RAIL SWIMLANE MATRIX                                      */}
-      {/* ========================================================================= */}
-      {boardLayout === 'swimlane' && narrow === false && (
-        <div
-          onScroll={handleBoardScroll}
-          data-board-scroll
-          tabIndex={0}
-          role='region'
-          aria-label='Scrollable sprint swimlanes'
-          className='flex-1 min-h-0 sprint-board-scroll focus-visible:outline-2 focus-visible:outline-[#d38b30] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm'
-        >
-          <div className='px-3' style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
-            <div
-              className='sticky top-0 z-20 grid border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900'
-              style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
+          }
+        }}
+        hasSubtasks={hasSubtasks}
+        displayParent={displayParent}
+        toDisplayIssue={toDisplayIssue}
+        boardParentWorkState={boardParentWorkState}
+        useBoardChecklist={useBoardChecklist}
+        TypeIcon={TypeIcon}
+        issueKeyColorClass={issueKeyColorClass}
+        IssueLink={IssueLink}
+        sprintTimeLabel={sprintTimeLabel}
+        formatSprintDates={formatSprintDates}
+      />
+    ) : (
+      <div className='flex flex-1 flex-col min-h-0 h-full overflow-hidden'>
+        <div className='shrink-0 mb-1'>
+          {/* Filters row: search row + priority + type + Assignee */}
+          <Filters
+            search={search}
+            onSearchChange={setSearch}
+            type={typeFilter}
+            onTypeChange={setTypeFilter}
+            priority={priorityFilter}
+            onPriorityChange={setPriorityFilter}
+            assignee={assigneeFilter}
+            onAssigneeChange={setAssigneeFilter}
+            availableAssignees={availableAssignees}
+          />
+
+          {moveNotice && (
+            <p
+              ref={noticeRef}
+              tabIndex={-1}
+              role='status'
+              className='mb-2 flex flex-wrap items-center gap-2 text-sm text-emerald-800 dark:text-emerald-300'
             >
-              <header className='sticky left-3 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
-                <strong className='text-sm font-semibold'>Parent issue</strong>
-                <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
-                  {parentIssues.length}
-                </span>
-              </header>
-              {sprintStatuses.map((columnStatus) => (
-                <header
-                  key={columnStatus.id}
-                  className='flex items-center justify-between border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'
+              <span>{moveNotice}</span>
+              {narrow && moveDestination && (
+                <button
+                  type='button'
+                  className='min-h-11 font-semibold underline underline-offset-2'
+                  onClick={() => {
+                    setMobileStatus(moveDestination.statusId);
+                    if (moveDestination.parentKey)
+                      setCollapsedPods((current) => ({ ...current, [moveDestination.parentKey]: false }));
+                    setDestinationFocus({ key: moveDestination.issueKey });
+                  }}
                 >
-                  <strong className='text-sm font-semibold'>{columnStatus.name}</strong>
-                  <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
-                    {
-                      parentIssues
-                        .flatMap((parent) => visibleChildren[parent.id] || [])
-                        .filter((subtask) => subtask.status?.id === columnStatus.id).length
+                  View in {moveDestination.statusName}
+                </button>
+              )}
+
+              {undoMove && (
+                <button
+                  type='button'
+                  disabled={pendingMoves.size > 0}
+                  onClick={undoLastMove}
+                  title={`Undo changes to ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
+                  aria-label={`Undo move for ${undoMove.map((entry) => entry.issue.key).join(', ')}`}
+                  className='min-h-11 font-semibold underline underline-offset-2'
+                >
+                  Undo {undoMove.length === 1 ? undoMove[0].issue.key : `${undoMove.length} moves`}
+                </button>
+              )}
+            </p>
+          )}
+          {undoConflict && (
+            <div
+              role='alert'
+              className='mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200'
+            >
+              <span>{undoConflict}</span>
+              <button type='button' onClick={() => setUndoConflict('')} className='min-h-11 font-semibold underline'>
+                Dismiss
+              </button>
+            </div>
+          )}
+          {moveError && (
+            <p
+              role='alert'
+              className='my-2 rounded-lg border border-rose-300 bg-rose-50 p-2 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
+            >
+              <span>{moveError}</span>
+              {sprintAssignmentRetry && (
+                <button
+                  type='button'
+                  onClick={async () => {
+                    try {
+                      await moveIssueSprint(sprintAssignmentRetry.issue, sprintAssignmentRetry.sprintId);
+                      setMoveError(null);
+                      setSprintAssignmentRetry(null);
+                      setMoveNotice(
+                        `${sprintAssignmentRetry.issue.key} added to ${targetSprint?.name || 'the sprint'}.`
+                      );
+                    } catch (retryError) {
+                      setMoveError(
+                        `${sprintAssignmentRetry.issue.key} still could not be assigned: ${retryError.message || 'Unknown error.'}`
+                      );
                     }
+                  }}
+                  className='font-bold underline underline-offset-2'
+                >
+                  Retry sprint assignment
+                </button>
+              )}
+            </p>
+          )}
+
+          {/* Sprint Status Context Banner */}
+          {targetSprint && isClosedSprint && (
+            <div className='mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950 shadow-2xs sm:mt-3 sm:gap-3 sm:p-3 dark:border-amber-800/80 dark:bg-amber-950/35 dark:text-amber-200'>
+              <div className='flex min-w-0 items-center gap-2.5'>
+                <span
+                  aria-hidden='true'
+                  className='grid size-6 shrink-0 place-items-center rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                >
+                  <FiFlag className='size-3.5' />
+                </span>
+                <div className='min-w-0'>
+                  <strong className='font-bold text-[#302821] dark:text-[#faf3e6]'>{targetSprint.name}</strong>
+                  <span className='ml-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                    Archived on{' '}
+                    {targetSprint.endsAt ? new Date(targetSprint.endsAt).toLocaleDateString() : 'earlier date'} •{' '}
+                    {activeIssues.length} issues • Read-only archive
+                  </span>
+                </div>
+              </div>
+              {activeSprint && (
+                <button
+                  type='button'
+                  onClick={() => onSelectSprint(activeSprint.id)}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center rounded-lg border border-amber-700/40 bg-[#fcf8ef] px-3 py-1 text-xs font-bold text-amber-900 transition hover:bg-amber-100 sm:min-h-0 sm:px-2.5 dark:border-amber-600/60 dark:bg-[#21221f] dark:text-amber-200 ${FOCUS_RING}`}
+                >
+                  Switch to Active Sprint →
+                </button>
+              )}
+            </div>
+          )}
+
+          {targetSprint && isPlannedSprint && (
+            <div className='mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/90 p-2.5 text-xs text-amber-950 shadow-2xs sm:mt-3 sm:gap-3 sm:p-3 dark:border-amber-800/80 dark:bg-amber-950/40 dark:text-amber-200'>
+              <div className='flex min-w-0 items-center gap-2.5'>
+                <span
+                  aria-hidden='true'
+                  className='grid size-6 shrink-0 place-items-center rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                >
+                  <FiClock className='size-3.5' />
+                </span>
+                <div className='min-w-0'>
+                  <strong className='font-bold text-[#302821] dark:text-[#faf3e6]'>
+                    {targetSprint.name} (Upcoming)
+                  </strong>
+                  <span className='ml-2 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                    {activeIssues.length} issues committed •{' '}
+                    {formatSprintDates(targetSprint.startsAt, targetSprint.endsAt)}
+                  </span>
+                </div>
+              </div>
+              <div className='flex shrink-0 items-center gap-2'>
+                <Link
+                  href={`/admin/issues?project=${project?.key}&view=backlog`}
+                  className={`inline-flex min-h-[44px] items-center rounded-lg border border-amber-700/40 bg-[#fcf8ef] px-3 py-1 text-xs font-bold text-amber-900 transition hover:bg-amber-100 sm:min-h-0 sm:px-2.5 dark:border-amber-600/60 dark:bg-[#21221f] dark:text-amber-200 ${FOCUS_RING}`}
+                >
+                  Manage in Backlog →
+                </Link>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {!isClosedSprint && parentIssues.length > 0 && (
+          <div className='mb-2 flex shrink-0 flex-wrap items-center gap-2 sm:mb-3'>
+            {(hasSubtasks || selectionMode) && (
+              <button
+                type='button'
+                disabled={pendingMoves.size > 0}
+                aria-pressed={selectionMode}
+                onClick={() => {
+                  setSelectionMode((enabled) => !enabled);
+                  setSelectedIssueKeys(new Set());
+                }}
+                className={`min-h-[44px] rounded-lg border border-[#8c7d68] px-3 text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] dark:border-[#7a6e5f] dark:text-[#faf3e6] dark:hover:bg-[#21221f] ${FOCUS_RING}`}
+              >
+                {selectionMode ? 'Cancel selection' : 'Select subtasks'}
+              </button>
+            )}
+            {!selectionMode && (
+              <>
+                <p className='hidden min-w-0 flex-1 text-xs text-[#635648] text-pretty sm:block dark:text-[#c9bbaa]'>
+                  {hasSubtasks
+                    ? narrow
+                      ? 'Choose a new status on each subtask.'
+                      : 'Drag by the handle or choose a status on the card.'
+                    : 'Add subtasks beneath a parent issue.'}
+                </p>
+                <Popover className='relative ml-auto sm:ml-0'>
+                  <PopoverButton
+                    aria-label='Sprint board help'
+                    className={`grid size-11 place-items-center rounded-lg border border-[#8c7d68] text-[#635648] dark:border-[#7a6e5f] dark:text-[#c9bbaa] ${FOCUS_RING}`}
+                  >
+                    <FiInfo aria-hidden='true' className='size-4' />
+                  </PopoverButton>
+                  <PopoverPanel
+                    anchor='bottom end'
+                    portal
+                    className='z-[70] w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-4 text-sm text-[#302821] shadow-lg [--anchor-gap:6px] [--anchor-padding:12px] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    <h2 className='font-semibold'>Using the sprint board</h2>
+                    <p>Parent work state describes the parent issue. Workflow lanes track its subtasks.</p>
+                    <p>With a subtask title focused, press M to focus status or C to open its checklist.</p>
+                    <p>
+                      Select subtasks across lanes to move them together. Undo reverses your last successful move or
+                      batch.
+                    </p>
+                    <p>
+                      On mobile, choose a lane to see its subtasks. On desktop, scroll the board horizontally to reach
+                      other lanes.
+                    </p>
+                    <p>
+                      Completed sprints are read-only. Complete the active sprint from the sprint switcher menu on
+                      mobile.
+                    </p>
+                  </PopoverPanel>
+                </Popover>
+              </>
+            )}
+            {selectionMode && (
+              <span className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                {selectedIssueKeys.size} selected across lanes
+              </span>
+            )}
+            {selectionMode && selectedIssueKeys.size > 0 && (
+              <label className='flex min-h-11 items-center gap-2 text-xs font-semibold text-[#302821] dark:text-[#faf3e6]'>
+                Move selected to
+                <select
+                  aria-label='Move selected subtasks to status'
+                  disabled={pendingMoves.size > 0}
+                  value=''
+                  onChange={(event) => {
+                    if (event.target.value) moveSelectedIssues(event.target.value);
+                  }}
+                  className={`min-h-[44px] rounded-lg border border-[#8c7d68] bg-[#fcf8ef] px-2 text-base sm:text-sm dark:border-[#7a6e5f] dark:bg-[#21221f] ${FOCUS_RING}`}
+                >
+                  <option value='' disabled>
+                    Choose status…
+                  </option>
+                  {sprintStatuses.map((status) => (
+                    <option key={status.id} value={status.id}>
+                      {status.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+        {narrow && hasSubtasks && (
+          <div className="relative mb-2 shrink-0 after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-8 after:bg-gradient-to-l after:from-[#fcf8ef] after:to-transparent after:content-[''] dark:after:from-[#191a18]">
+            <div role='group' aria-label='Filter board status' className='flex gap-2 overflow-x-auto pb-1 pr-8'>
+              {sprintStatuses.map((status) => {
+                const active = visibleStatuses[0]?.id === status.id;
+                const count = parentIssues
+                  .flatMap((parent) => visibleChildren[parent.id] || [])
+                  .filter((subtask) => subtask.status?.id === status.id).length;
+                return (
+                  <button
+                    key={status.id}
+                    type='button'
+                    aria-pressed={active}
+                    onClick={() => setMobileStatus(status.id)}
+                    className={`inline-flex min-h-[44px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition ${FOCUS_RING} ${
+                      active
+                        ? 'border-[#145b43] bg-[#145b43] text-white dark:border-[#88dbb6] dark:bg-[#88dbb6] dark:text-[#191a18]'
+                        : 'border-[#8c7d68] bg-[#f7f1e3] text-[#302821] dark:border-[#7a6e5f] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                    }`}
+                  >
+                    <span>{status.name}</span>
+                    <span className='font-mono text-xs tabular-nums opacity-90'>({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {narrow && hasSubtasks && (
+          <p role='status' aria-live='polite' className='sr-only'>
+            Showing {visibleStatuses[0]?.name || 'selected'} subtasks. Parent issues remain visible.
+          </p>
+        )}
+        {/* ========================================================================= */}
+        {/* LAYOUT 1: TREE-RAIL SWIMLANE MATRIX                                      */}
+        {/* ========================================================================= */}
+        {boardLayout === 'swimlane' && narrow === false && (
+          <div
+            onScroll={handleBoardScroll}
+            data-board-scroll
+            tabIndex={0}
+            role='region'
+            aria-label='Scrollable sprint swimlanes'
+            className='flex-1 min-h-0 sprint-board-scroll rounded-2xl border border-[#dfd7c8] shadow-sm focus-visible:outline-2 focus-visible:outline-[#9a5a08] dark:border-[#463f37] dark:focus-visible:outline-[#d38b30]'
+          >
+            <div className='px-3' style={{ minWidth: `${(1 + sprintStatuses.length) * 16}rem` }}>
+              <div
+                className='sticky top-0 z-20 grid border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900'
+                style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
+              >
+                <header className='sticky left-3 z-30 flex items-center justify-between border-r border-slate-200 p-3 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'>
+                  <strong className='text-sm font-semibold'>Parent issue</strong>
+                  <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
+                    {parentIssues.length}
                   </span>
                 </header>
-              ))}
-            </div>
+                {sprintStatuses.map((columnStatus) => (
+                  <header
+                    key={columnStatus.id}
+                    className='flex items-center justify-between border-r border-slate-200 p-3 last:border-r-0 dark:border-slate-800 bg-slate-100 dark:bg-slate-900'
+                  >
+                    <strong className='text-sm font-semibold'>{columnStatus.name}</strong>
+                    <span className='inline-flex size-6 items-center justify-center rounded-md bg-slate-300 text-xs leading-none dark:bg-slate-800 font-bold'>
+                      {
+                        parentIssues
+                          .flatMap((parent) => visibleChildren[parent.id] || [])
+                          .filter((subtask) => subtask.status?.id === columnStatus.id).length
+                      }
+                    </span>
+                  </header>
+                ))}
+              </div>
 
+              {parentIssues.length === 0 ? (
+                <p className='p-8 text-center text-sm text-slate-500'>
+                  {filtersActive ? (
+                    <>
+                      No matching issues.{' '}
+                      <button type='button' onClick={clearBoardFilters} className='font-semibold underline'>
+                        Clear filters
+                      </button>
+                    </>
+                  ) : targetSprint ? (
+                    <>
+                      No issues in this sprint.{' '}
+                      {!isClosedSprint && (
+                        <Link
+                          href={workspaceHref('backlog', { project: project.key })}
+                          className='font-semibold underline'
+                        >
+                          Plan work in backlog
+                        </Link>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      No sprint is running.{' '}
+                      <Link
+                        href={workspaceHref('backlog', { project: project.key })}
+                        className='font-semibold underline'
+                      >
+                        Create a sprint
+                      </Link>
+                    </>
+                  )}
+                </p>
+              ) : (
+                parentIssues.map((issue) => {
+                  return (
+                    <section
+                      key={issue.key}
+                      className='grid border-t border-[#dfd7c8] bg-[#f7f1e3]/55 dark:border-[#463f37] dark:bg-[#191a18]'
+                      style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
+                    >
+                      <div className='sticky left-3 z-10 border-r border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f]'>
+                        <ParentIssueCard
+                          issue={displayParent(issue)}
+                          returnTo={returnTo}
+                          readOnly={isClosedSprint}
+                          onStateChange={(workState) => updateWorkState(issue, workState)}
+                          assigneeOptions={assigneeOptions}
+                          onAssigneeChange={(issueToUpdate, newAssignee) =>
+                            data.updateIssueAssignee(issueToUpdate, newAssignee)
+                          }
+                        />
+                      </div>
+                      {sprintStatuses.map((columnStatus) => {
+                        const cellSubtasks = (visibleChildren[issue.id] || []).filter(
+                          (subtask) => subtask.status?.id === columnStatus.id
+                        );
+                        return (
+                          <div
+                            key={columnStatus.id}
+                            className={`min-h-12 border-r border-[#dfd7c8]/80 p-3 last:border-r-0 dark:border-[#463f37] ${dragIssueKey && (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/10' : ''}`}
+                            onDragOver={(event) => {
+                              if (
+                                !isClosedSprint &&
+                                dragIssueKey &&
+                                (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey) &&
+                                event.dataTransfer.types.includes(BOARD_DRAG_TYPE)
+                              )
+                                event.preventDefault();
+                            }}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              const droppedKey = event.dataTransfer.getData(BOARD_DRAG_TYPE);
+                              if (isClosedSprint || !droppedKey || droppedKey !== dragIssueKey) {
+                                setDragIssueKey(null);
+                                return;
+                              }
+                              const subtask = (visibleChildren[issue.id] || []).find(
+                                (entry) => entry.key === droppedKey
+                              );
+                              if (subtask) move(subtask, columnStatus.id);
+                              setDragIssueKey(null);
+                            }}
+                          >
+                            {cellSubtasks.map((subtask) => (
+                              <BoardCard
+                                key={subtask.key}
+                                issue={toDisplayIssue(subtask)}
+                                returnTo={returnTo}
+                                onDragStart={setDragIssueKey}
+                                onDragEnd={() => setDragIssueKey(null)}
+                                isDragging={dragIssueKey === subtask.key}
+                                moveFailure={moveFailures[subtask.key]}
+                                onDismissMoveFailure={() => dismissMoveFailure(subtask.key)}
+                                onRefresh={() => refreshBoardIssue(subtask.key)}
+                                readOnly={isClosedSprint}
+                                movePending={pendingMoves.has(subtask.key)}
+                                statuses={sprintStatuses}
+                                onMove={(statusId) => move(subtask, statusId)}
+                                assigneeOptions={assigneeOptions}
+                                onAssigneeChange={(issueToUpdate, newAssignee) =>
+                                  data.updateIssueAssignee(issueToUpdate, newAssignee)
+                                }
+                                selectionMode={selectionMode}
+                                selected={selectedIssueKeys.has(subtask.key)}
+                                onSelect={toggleBoardSelection}
+                              />
+                            ))}
+                            {!isClosedSprint &&
+                              columnStatus.id === sprintStatuses[0]?.id &&
+                              (quickCreateParent === issue.key ? (
+                                <form
+                                  className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
+                                  onSubmit={(event) => createSubtask(event, issue)}
+                                >
+                                  <input
+                                    autoFocus
+                                    disabled={quickCreateBusy}
+                                    value={quickTitle}
+                                    onChange={(event) => setQuickTitle(event.target.value)}
+                                    className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#9a5a08] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70 dark:focus-visible:outline-[#d38b30]'
+                                    aria-label='Subtask title'
+                                    placeholder='Subtask title'
+                                  />
+                                  <div className='mt-2 flex justify-end gap-1.5'>
+                                    <button
+                                      type='button'
+                                      className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs leading-none text-[#635648] dark:text-[#c9bbaa]'
+                                      disabled={quickCreateBusy}
+                                      onClick={() => setQuickCreateParent(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type='submit'
+                                      disabled={quickCreateBusy || !quickTitle.trim()}
+                                      className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
+                                    >
+                                      Create
+                                    </button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <button
+                                  type='button'
+                                  onClick={() => {
+                                    setQuickTitle('');
+                                    setQuickCreateParent(issue.key);
+                                  }}
+                                  disabled={quickCreateBusy}
+                                  title={`Add subtask to ${issue.key}`}
+                                  aria-label={`Add subtask to ${issue.key}`}
+                                  className='mt-2 inline-flex min-h-8 px-2 text-xs items-center justify-center rounded-lg border border-dashed border-slate-300 leading-none text-slate-600 hover:border-emerald-500 hover:text-emerald-700 dark:text-slate-300 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
+                                >
+                                  + Add subtask
+                                </button>
+                              ))}
+                          </div>
+                        );
+                      })}
+                    </section>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* LAYOUT 3: STORY POD ACCORDIONS                                           */}
+        {/* ========================================================================= */}
+        {(boardLayout === 'accordion' || narrow) && (
+          <div
+            onScroll={handleBoardScroll}
+            data-board-scroll
+            tabIndex={0}
+            role='region'
+            aria-label='Scrollable sprint issue groups'
+            className='flex-1 min-h-0 sprint-board-scroll space-y-3 pr-1 focus-visible:outline-2 focus-visible:outline-[#9a5a08] sm:space-y-4 sm:pr-1.5 dark:focus-visible:outline-[#d38b30]'
+          >
             {parentIssues.length === 0 ? (
-              <p className='p-8 text-center text-sm text-slate-500'>
+              <p className='rounded-2xl border border-[#dfd7c8] bg-[#fffcf5] p-8 text-center text-sm text-[#635648] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#c9bbaa]'>
                 {filtersActive ? (
                   <>
                     No matching issues.{' '}
@@ -6603,215 +6901,45 @@ const Board = ({
                 )}
               </p>
             ) : (
-              parentIssues.map((issue) => {
-                return (
-                  <section
-                    key={issue.key}
-                    className='grid border-t border-[#dfd7c8] bg-[#f7f1e3]/55 dark:border-[#463f37] dark:bg-[#191a18]'
-                    style={{ gridTemplateColumns: `repeat(${1 + sprintStatuses.length}, minmax(16rem, 1fr))` }}
-                  >
-                    <div className='sticky left-3 z-10 border-r border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f]'>
-                      <ParentIssueCard
-                        issue={displayParent(issue)}
-                        returnTo={returnTo}
-                        readOnly={isClosedSprint}
-                        onStateChange={(workState) => updateWorkState(issue, workState)}
-                        assigneeOptions={assigneeOptions}
-                        onAssigneeChange={(issueToUpdate, newAssignee) =>
-                          data.updateIssueAssignee(issueToUpdate, newAssignee)
-                        }
-                      />
-                    </div>
-                    {sprintStatuses.map((columnStatus) => {
-                      const cellSubtasks = (visibleChildren[issue.id] || []).filter(
-                        (subtask) => subtask.status?.id === columnStatus.id
-                      );
-                      return (
-                        <div
-                          key={columnStatus.id}
-                          className={`min-h-12 border-r border-[#dfd7c8]/80 p-3 last:border-r-0 dark:border-[#463f37] ${dragIssueKey && (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey && task.status?.id !== columnStatus.id) ? 'bg-[#145b43]/10 dark:bg-[#88dbb6]/10' : ''}`}
-                          onDragOver={(event) => {
-                            if (
-                              !isClosedSprint &&
-                              dragIssueKey &&
-                              (visibleChildren[issue.id] || []).some((task) => task.key === dragIssueKey) &&
-                              event.dataTransfer.types.includes(BOARD_DRAG_TYPE)
-                            )
-                              event.preventDefault();
-                          }}
-                          onDrop={(event) => {
-                            event.preventDefault();
-                            const droppedKey = event.dataTransfer.getData(BOARD_DRAG_TYPE);
-                            if (isClosedSprint || !droppedKey || droppedKey !== dragIssueKey) {
-                              setDragIssueKey(null);
-                              return;
-                            }
-                            const subtask = (visibleChildren[issue.id] || []).find((entry) => entry.key === droppedKey);
-                            if (subtask) move(subtask, columnStatus.id);
-                            setDragIssueKey(null);
-                          }}
-                        >
-                          {cellSubtasks.map((subtask) => (
-                            <BoardCard
-                              key={subtask.key}
-                              issue={toDisplayIssue(subtask)}
-                              returnTo={returnTo}
-                              onDragStart={setDragIssueKey}
-                              onDragEnd={() => setDragIssueKey(null)}
-                              isDragging={dragIssueKey === subtask.key}
-                              moveFailure={moveFailures[subtask.key]}
-                              onDismissMoveFailure={() => dismissMoveFailure(subtask.key)}
-                              onRefresh={() => refreshBoardIssue(subtask.key)}
-                              readOnly={isClosedSprint}
-                              movePending={pendingMoves.has(subtask.key)}
-                              statuses={sprintStatuses}
-                              onMove={(statusId) => move(subtask, statusId)}
-                              assigneeOptions={assigneeOptions}
-                              onAssigneeChange={(issueToUpdate, newAssignee) =>
-                                data.updateIssueAssignee(issueToUpdate, newAssignee)
-                              }
-                              selectionMode={selectionMode}
-                              selected={selectedIssueKeys.has(subtask.key)}
-                              onSelect={toggleBoardSelection}
-                            />
-                          ))}
-                          {!isClosedSprint &&
-                            columnStatus.id === sprintStatuses[0]?.id &&
-                            (quickCreateParent === issue.key ? (
-                              <form
-                                className='rounded-xl border border-dashed border-[#dfd7c8] bg-[#fcf8ef] p-2 dark:border-[#463f37] dark:bg-[#191a18] mt-2'
-                                onSubmit={(event) => createSubtask(event, issue)}
-                              >
-                                <input
-                                  autoFocus
-                                  disabled={quickCreateBusy}
-                                  value={quickTitle}
-                                  onChange={(event) => setQuickTitle(event.target.value)}
-                                  className='w-full rounded bg-transparent px-1 py-1 text-base sm:text-xs text-[#302821] placeholder:text-[#635648]/70 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:placeholder:text-[#c9bbaa]/70'
-                                  aria-label='Subtask title'
-                                  placeholder='Subtask title'
-                                />
-                                <div className='mt-2 flex justify-end gap-1.5'>
-                                  <button
-                                    type='button'
-                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded px-3 sm:px-2 text-xs leading-none text-[#635648] dark:text-[#c9bbaa]'
-                                    disabled={quickCreateBusy}
-                                    onClick={() => setQuickCreateParent(null)}
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type='submit'
-                                    disabled={quickCreateBusy || !quickTitle.trim()}
-                                    className='min-h-[44px] sm:min-h-0 sm:h-6 rounded bg-[#145b43] px-3 sm:px-2 text-xs font-bold leading-none text-white disabled:opacity-60 dark:bg-[#88dbb6] dark:text-[#191a18]'
-                                  >
-                                    Create
-                                  </button>
-                                </div>
-                              </form>
-                            ) : (
-                              <button
-                                type='button'
-                                onClick={() => {
-                                  setQuickTitle('');
-                                  setQuickCreateParent(issue.key);
-                                }}
-                                disabled={quickCreateBusy}
-                                title={`Add subtask to ${issue.key}`}
-                                aria-label={`Add subtask to ${issue.key}`}
-                                className='mt-2 inline-flex min-h-8 px-2 text-xs items-center justify-center rounded-lg border border-dashed border-slate-300 leading-none text-slate-600 hover:border-emerald-500 hover:text-emerald-700 dark:text-slate-300 dark:border-slate-700 dark:hover:border-emerald-400 dark:hover:text-emerald-300'
-                              >
-                                + Add subtask
-                              </button>
-                            ))}
-                        </div>
-                      );
-                    })}
-                  </section>
-                );
-              })
+              parentIssues.map((issue) => (
+                <StoryPod
+                  key={issue.key}
+                  issue={displayParent(issue)}
+                  returnTo={returnTo}
+                  isCollapsed={!filtersActive && !selectionMode && Boolean(collapsedPods[issue.key])}
+                  onToggleCollapse={() => togglePod(issue.key)}
+                  parentSubtasks={visibleChildren[issue.id] || []}
+                  sprintStatuses={visibleStatuses}
+                  availableStatuses={sprintStatuses}
+                  readOnly={isClosedSprint}
+                  pendingMoves={pendingMoves}
+                  dragIssueKey={dragIssueKey}
+                  setDragIssueKey={setDragIssueKey}
+                  onMoveSubtask={move}
+                  moveFailures={moveFailures}
+                  onDismissMoveFailure={dismissMoveFailure}
+                  onRefreshIssue={refreshBoardIssue}
+                  quickCreateParent={quickCreateParent}
+                  setQuickCreateParent={setQuickCreateParent}
+                  quickTitle={quickTitle}
+                  setQuickTitle={setQuickTitle}
+                  onCreateSubtask={createSubtask}
+                  quickCreateBusy={quickCreateBusy}
+                  assigneeOptions={assigneeOptions}
+                  onAssigneeChange={(issueToUpdate, newAssignee) =>
+                    data.updateIssueAssignee(issueToUpdate, newAssignee)
+                  }
+                  onStateChange={(issueToUpdate, workState) => updateWorkState(issueToUpdate, workState)}
+                  selectionMode={selectionMode}
+                  selectedIssueKeys={selectedIssueKeys}
+                  onSelectIssue={toggleBoardSelection}
+                />
+              ))
             )}
           </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* LAYOUT 3: STORY POD ACCORDIONS                                           */}
-      {/* ========================================================================= */}
-      {(boardLayout === 'accordion' || narrow) && (
-        <div
-          onScroll={handleBoardScroll}
-          data-board-scroll
-          tabIndex={0}
-          role='region'
-          aria-label='Scrollable sprint issue groups'
-          className='flex-1 min-h-0 sprint-board-scroll focus-visible:outline-2 focus-visible:outline-[#d38b30] space-y-4 pr-1.5'
-        >
-          {parentIssues.length === 0 ? (
-            <p className='rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900'>
-              {filtersActive ? (
-                <>
-                  No matching issues.{' '}
-                  <button type='button' onClick={clearBoardFilters} className='font-semibold underline'>
-                    Clear filters
-                  </button>
-                </>
-              ) : targetSprint ? (
-                <>
-                  No issues in this sprint.{' '}
-                  {!isClosedSprint && (
-                    <Link href={workspaceHref('backlog', { project: project.key })} className='font-semibold underline'>
-                      Plan work in backlog
-                    </Link>
-                  )}
-                </>
-              ) : (
-                <>
-                  No sprint is running.{' '}
-                  <Link href={workspaceHref('backlog', { project: project.key })} className='font-semibold underline'>
-                    Create a sprint
-                  </Link>
-                </>
-              )}
-            </p>
-          ) : (
-            parentIssues.map((issue) => (
-              <StoryPod
-                key={issue.key}
-                issue={displayParent(issue)}
-                returnTo={returnTo}
-                isCollapsed={!filtersActive && !selectionMode && Boolean(collapsedPods[issue.key])}
-                onToggleCollapse={() => togglePod(issue.key)}
-                parentSubtasks={visibleChildren[issue.id] || []}
-                sprintStatuses={visibleStatuses}
-                availableStatuses={sprintStatuses}
-                readOnly={isClosedSprint}
-                pendingMoves={pendingMoves}
-                dragIssueKey={dragIssueKey}
-                setDragIssueKey={setDragIssueKey}
-                onMoveSubtask={move}
-                moveFailures={moveFailures}
-                onDismissMoveFailure={dismissMoveFailure}
-                onRefreshIssue={refreshBoardIssue}
-                quickCreateParent={quickCreateParent}
-                setQuickCreateParent={setQuickCreateParent}
-                quickTitle={quickTitle}
-                setQuickTitle={setQuickTitle}
-                onCreateSubtask={createSubtask}
-                quickCreateBusy={quickCreateBusy}
-                assigneeOptions={assigneeOptions}
-                onAssigneeChange={(issueToUpdate, newAssignee) => data.updateIssueAssignee(issueToUpdate, newAssignee)}
-                onStateChange={(issueToUpdate, workState) => updateWorkState(issueToUpdate, workState)}
-                selectionMode={selectionMode}
-                selectedIssueKeys={selectedIssueKeys}
-                onSelectIssue={toggleBoardSelection}
-              />
-            ))
-          )}
-        </div>
-      )}
-    </div>
-  );
+        )}
+      </div>
+    );
   return <BoardChecklistContext.Provider value={data}>{content}</BoardChecklistContext.Provider>;
 };
 
@@ -7837,7 +7965,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               type='button'
               onClick={() => setCompleteTarget(currentBoardSprint)}
               disabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
-              className='hidden sm:flex min-h-[44px] sm:min-h-9 items-center gap-1.5 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+              className='hidden sm:flex min-h-[44px] sm:min-h-9 items-center gap-1.5 rounded-lg border border-[#8c7d68] bg-[#fcf8ef] px-2.5 text-xs font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9a5a08] dark:border-[#7a6e5f] dark:bg-[#21221f] dark:text-[#faf3e6] dark:focus-visible:outline-[#d38b30]'
               title='Complete Sprint'
               aria-label='Complete Sprint'
             >
@@ -8068,7 +8196,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               type='button'
               aria-label='Dismiss confirmation'
               onClick={() => setNotice('')}
-              className='inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+              className={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg ${FOCUS_RING}`}
             >
               <FiX />
             </button>
@@ -8127,6 +8255,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
             boardLayout={boardLayout}
             selectedSprint={currentBoardSprint}
             onSelectSprint={handleSelectSprint}
+            onCompleteSprint={setCompleteTarget}
           />
         )}
         {view === 'reports' && <ReportsView project={data.project} />}
