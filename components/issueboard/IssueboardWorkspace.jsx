@@ -2339,7 +2339,7 @@ const BacklogIssueRow = ({
       }}
       className={`flex cursor-pointer flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2 rounded-xl border p-2.5 text-xs transition ${
         isChild
-          ? 'ml-2 border-[#dfd7c8] border-l-2 border-l-[#145b43]/45 bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 sm:ml-8 dark:border-[#463f37] dark:border-l-[#88dbb6]/45 dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
+          ? 'ml-2 border-[#dfd7c8] bg-[#f7f1e3]/70 hover:border-[#d38b30]/70 sm:ml-8 dark:border-[#463f37] dark:bg-[#191a18]/70 dark:hover:border-[#d38b30]/60'
           : 'border-[#dfd7c8] bg-[#fcf8ef] hover:border-[#8d422b]/40 dark:border-[#463f37] dark:bg-[#21221f] dark:hover:border-[#c9bbaa]/40'
       }`}
     >
@@ -2744,7 +2744,7 @@ const BacklogEpicTree = ({
           <button
             type='button'
             onClick={() => setCreatingEpic(true)}
-            className='min-h-11 rounded-lg bg-[#8d422b] px-3 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition'
+            className='min-h-11 sm:min-h-0 rounded-lg bg-[#8d422b] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#73351f] transition'
           >
             + Create Epic
           </button>
@@ -3181,14 +3181,15 @@ const BacklogHighDensity = ({
   }, [issues]);
 
   const tableTree = useMemo(() => groupIssuesByParent(terminalIssues), [terminalIssues]);
-  const visibleRows = tableTree.roots.flatMap((issue) => {
+  const buildRows = (issue, depth) => {
     const children = tableTree.childrenByParentId.get(issue.id) || [];
-    const rows = [{ item: issue, isChild: false, children }];
+    const rows = [{ item: issue, depth, isChild: depth > 0, children }];
     if (expandedParents.has(issue.id)) {
-      children.forEach((child) => rows.push({ item: child, isChild: true, children: [] }));
+      children.forEach((child) => rows.push(...buildRows(child, depth + 1)));
     }
     return rows;
-  });
+  };
+  const visibleRows = tableTree.roots.flatMap((issue) => buildRows(issue, 0));
 
   const visibleKeys = new Set(terminalIssues.map((issue) => issue.key));
   const visibleSelection = new Set([...selectedKeys].filter((key) => visibleKeys.has(key)));
@@ -3434,11 +3435,12 @@ const BacklogHighDensity = ({
             No issues match this view. Clear filters or create an issue.
           </p>
         )}
-        {visibleRows.map(({ item: issue, isChild, children }) => (
+        {visibleRows.map(({ item: issue, isChild, depth, children }) => (
           <article
             key={issue.key}
             data-issue-row={issue.key}
-            className={`rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f] ${isChild ? 'ml-2' : ''}`}
+            style={depth > 0 ? { marginLeft: `${Math.min(depth, 4) * 0.75}rem` } : undefined}
+            className='rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-3 dark:border-[#463f37] dark:bg-[#21221f]'
           >
             <div className='flex items-center gap-2'>
               <label className='-ml-2 -mr-2 grid size-11 shrink-0 place-items-center'>
@@ -3514,7 +3516,7 @@ const BacklogHighDensity = ({
         <table className='w-full text-left border-collapse text-xs'>
           <thead>
             <tr className='border-b border-slate-200 bg-slate-50 text-[11px] font-bold text-slate-500 uppercase tracking-wider dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400'>
-              <th className='p-2.5 w-10 text-center'>
+              <th className='p-2 w-10 text-center'>
                 <input
                   type='checkbox'
                   checked={allSelected}
@@ -3524,13 +3526,13 @@ const BacklogHighDensity = ({
                   className='issueboard-checkbox'
                 />
               </th>
-              <th className='sticky left-0 z-10 w-24 bg-slate-50 p-2.5 dark:bg-slate-800'>Key</th>
-              <th className='p-2.5'>Title</th>
-              <th className='p-2.5 w-24'>Type</th>
-              <th className='p-2.5 w-24'>Priority</th>
-              <th className='p-2.5 w-36'>Sprint</th>
-              <th className='p-2.5 w-32'>Assignee</th>
-              <th className='p-2.5 w-20 text-right'>Points</th>
+              <th className='sticky left-0 z-10 w-24 bg-slate-50 p-2 dark:bg-slate-800'>Key</th>
+              <th className='p-2'>Title</th>
+              <th className='p-2 w-24'>Type</th>
+              <th className='p-2 w-24'>Priority</th>
+              <th className='p-2 w-36'>Sprint</th>
+              <th className='p-2 w-32'>Assignee</th>
+              <th className='p-2 w-20 text-right'>Points</th>
             </tr>
           </thead>
           <tbody className='divide-y divide-slate-100 font-mono text-xs dark:divide-slate-800/60'>
@@ -3541,7 +3543,7 @@ const BacklogHighDensity = ({
                 </td>
               </tr>
             )}
-            {visibleRows.map(({ item: issue, isChild, children }) => {
+            {visibleRows.map(({ item: issue, isChild, depth, children }) => {
               const isSelected = visibleSelection.has(issue.key);
               const isExpanded = expandedParents.has(issue.id);
               return (
@@ -3557,7 +3559,7 @@ const BacklogHighDensity = ({
                         : 'hover:bg-[#f7f1e3]/80 dark:hover:bg-[#2f302b]/60'
                   }`}
                 >
-                  <td className='p-2.5 text-center'>
+                  <td className='p-2 text-center'>
                     <input
                       type='checkbox'
                       checked={isSelected}
@@ -3567,16 +3569,17 @@ const BacklogHighDensity = ({
                       className='issueboard-checkbox'
                     />
                   </td>
-                  <td className='sticky left-0 z-10 bg-white p-2.5 font-bold text-emerald-700 dark:bg-slate-900 dark:text-emerald-300'>
+                  <td className='sticky left-0 z-10 bg-white p-2 font-bold text-emerald-700 dark:bg-slate-900 dark:text-emerald-300'>
                     <IssueLink issue={issue} returnTo={returnTo} className='hover:underline'>
                       {issue.key}
                     </IssueLink>
                   </td>
                   <td
-                    className={`p-2.5 font-sans font-semibold text-slate-800 dark:text-slate-200 ${isChild ? 'pl-8' : ''}`}
+                    className='p-2 font-sans font-semibold text-slate-800 dark:text-slate-200'
+                    style={depth > 0 ? { paddingLeft: `${1 + Math.min(depth, 5) * 1.25}rem` } : undefined}
                   >
                     <div className='flex items-center gap-2'>
-                      {!isChild && children.length > 0 && (
+                      {children.length > 0 && (
                         <button
                           type='button'
                           onClick={() => toggleParentExpanded(issue.id)}
@@ -3608,16 +3611,16 @@ const BacklogHighDensity = ({
                       <WorkStateBadge workState={issue.workState} />
                     </div>
                   </td>
-                  <td className='p-2.5 font-sans'>
+                  <td className='p-2 font-sans'>
                     <span className='inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300'>
                       <TypeIcon type={issue.type} />
                       <span>{issue.type}</span>
                     </span>
                   </td>
-                  <td className='p-2.5 font-sans'>
+                  <td className='p-2 font-sans'>
                     <span className={`text-[11px] font-bold ${priorityClass(issue.priority)}`}>{issue.priority}</span>
                   </td>
-                  <td className='p-2.5 font-sans'>
+                  <td className='p-2 font-sans'>
                     <BacklogPicker
                       disabled={batchBusy || pendingSprintKeys.has(issue.key)}
                       value={issue.sprintId || ''}
@@ -3630,10 +3633,10 @@ const BacklogHighDensity = ({
                       ]}
                     />
                   </td>
-                  <td className='p-2.5 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
+                  <td className='p-2 font-sans text-slate-600 dark:text-slate-400 truncate max-w-[120px]'>
                     {issue.assignee || 'Unassigned'}
                   </td>
-                  <td className='p-2.5 text-right font-bold text-slate-800 dark:text-slate-200'>
+                  <td className='p-2 text-right font-bold text-slate-800 dark:text-slate-200'>
                     {issue.estimate ?? issue.storyPoints ?? '—'}
                   </td>
                 </tr>
