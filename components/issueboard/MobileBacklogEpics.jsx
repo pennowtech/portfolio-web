@@ -988,6 +988,16 @@ export default function MobileBacklogEpics({
                 </code>
                 .
               </p>
+              <p className='mt-1.5'>
+                Example:{' '}
+                <button
+                  type='button'
+                  onClick={() => onSearchChange('sprint == "Sprint 26-1"')}
+                  className={`rounded bg-[#fffcf5] px-1.5 py-0.5 font-mono text-[#145b43] underline decoration-dotted hover:bg-[#e5dccb]/60 dark:bg-[#21221f] dark:text-[#88dbb6] ${FOCUS_RING}`}
+                >
+                  sprint == &quot;Sprint 26-1&quot;
+                </button>
+              </p>
             </div>
           )}
 
