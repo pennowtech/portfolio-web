@@ -4,7 +4,7 @@ const { applyNextAuthUrlDefaults } = require('./utils/resolveAuthUrl');
 applyNextAuthUrlDefaults();
 
 const { CODESPACE_NAME, GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN } = process.env;
-const allowedDevOrigins = ['192.168.0.79', '10.96.36.234'];
+const allowedDevOrigins = ['192.168.0.79', '10.96.36.234', '192.168.9.166'];
 if (CODESPACE_NAME && GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN) {
   allowedDevOrigins.push(`${CODESPACE_NAME}-3000.${GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN}`);
 }

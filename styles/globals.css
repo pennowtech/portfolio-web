@@ -795,6 +795,13 @@ html.dark body:has(.reading-surface) {
   background-color: #0b100e;
 }
 
+/* Admin screens scroll inside their own panes. Stop the page itself from
+   rubber-banding on phones, which drags the fixed bottom nav and shows a gap. */
+html:has([data-admin-shell]),
+html:has([data-admin-shell]) body {
+  overscroll-behavior: none;
+}
+
 /* Keep the board scroll extent discoverable, including before keyboard focus. */
 .sprint-board-scroll[data-board-scroll] {
   scrollbar-color: #64748b transparent;

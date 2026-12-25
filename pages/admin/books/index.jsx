@@ -704,7 +704,7 @@ const SimilarBookCard = ({ title, idx, onSave, onRemove }) => (
 );
 
 // ─── Inline image editor ────────────────────────────────────────────────────
-const InlineImageEditor = ({ value, onSave }) => {
+const InlineImageEditor = ({ value, onSave, bookTitle = '' }) => {
   const [urlDraft, setUrlDraft] = useState(value || '');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -727,6 +727,7 @@ const InlineImageEditor = ({ value, onSave }) => {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (bookTitle) formData.append('title', bookTitle);
       const res = await fetch('/api/admin/books/covers/upload', {
         method: 'POST',
         body: formData
@@ -3652,6 +3653,7 @@ const BooksPage = ({ adminEmail }) => {
                     {detailEditMode && (
                       <div className='w-full space-y-3'>
                         <InlineImageEditor
+                          bookTitle={activeDetailBook.title}
                           value={
                             activeDetailBook.coverUrl ||
                             (activeDetailBook.coverImage?.startsWith('data:') ? '' : activeDetailBook.coverImage) ||
