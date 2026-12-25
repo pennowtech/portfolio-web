@@ -19,7 +19,7 @@ export default async function handler(req, res) {
   const form = formidable({ maxFileSize: COVER_MAX_BYTES });
 
   try {
-    const [, files] = await form.parse(req);
+    const [fields, files] = await form.parse(req);
     const file = files.file?.[0];
 
     if (!file) {
@@ -31,7 +31,8 @@ export default async function handler(req, res) {
     }
 
     const buffer = fs.readFileSync(file.filepath);
-    const stored = await storeCoverBuffer(buffer);
+    const title = String(fields.title?.[0] || '').slice(0, 300);
+    const stored = await storeCoverBuffer(buffer, { title });
     res.status(200).json({ url: stored.url, filename: stored.filename, storedIn: stored.storedIn });
   } catch (e) {
     console.error('Cover upload error:', e);

@@ -31,7 +31,7 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: { message: 'Please check the book details.' } });
     const payload = { ...parsed.data };
     if (!payload.coverLocalPath && isSafeRemoteCoverUrl(payload.coverUrl)) {
-      const mirrored = await mirrorRemoteCover(payload.coverUrl);
+      const mirrored = await mirrorRemoteCover(payload.coverUrl, { title: payload.title });
       if (mirrored) payload.coverLocalPath = mirrored.filename;
     }
     return res.status(201).json({ ok: true, book: await insertBook(payload) });

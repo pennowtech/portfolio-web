@@ -133,7 +133,10 @@ export const AdminLayout = ({
       </div>
     );
   return (
-    <div className='flex h-dvh w-screen overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] antialiased selection:bg-[#145b43]/25 selection:text-[#145b43] dark:bg-[#191a18] dark:text-[#faf3e6] dark:selection:text-[#88dbb6]'>
+    <div
+      data-admin-shell
+      className='relative flex h-dvh w-screen overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] antialiased selection:bg-[#145b43]/25 selection:text-[#145b43] dark:bg-[#191a18] dark:text-[#faf3e6] dark:selection:text-[#88dbb6]'
+    >
       <Head>
         <title>{title}</title>
         <meta name='description' content={description} />
@@ -191,7 +194,7 @@ export const AdminLayout = ({
         )}
 
         {/* CONTENT CANVAS */}
-        <main className='relative flex-1 overflow-y-auto bg-[#fcf8ef] dark:bg-[#191a18]'>
+        <main className='relative flex-1 overflow-y-auto overscroll-y-contain bg-[#fcf8ef] dark:bg-[#191a18]'>
           {secondaryPage ? (
             <div className={mobileStyles.subpage}>
               {children}

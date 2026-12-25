@@ -63,13 +63,14 @@ export default async function handler(req, res) {
       if (typeof updates.coverUrl === 'string' && isSafeRemoteCoverUrl(updates.coverUrl)) {
         const existing = await findBook(id);
         if (existing && updates.coverUrl.trim() !== String(existing.coverUrl || '').trim()) {
-          const mirrored = await mirrorRemoteCover(updates.coverUrl);
+          const mirrored = await mirrorRemoteCover(updates.coverUrl, { title: updates.title || existing.title });
           if (mirrored) updates.coverLocalPath = mirrored.filename;
         }
       } else if (typeof updates.coverImage === 'string' && updates.coverImage.trim().startsWith('data:image/')) {
         const inlineBytes = decodeImageDataUri(updates.coverImage);
         if (inlineBytes) {
-          const stored = await storeCoverBuffer(inlineBytes).catch(() => null);
+          const title = updates.title || (await findBook(id))?.title;
+          const stored = await storeCoverBuffer(inlineBytes, { title }).catch(() => null);
           if (stored) updates.coverLocalPath = stored.filename;
         }
       }

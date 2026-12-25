@@ -61,7 +61,7 @@ export default async function handler(req, res) {
         const localBytes = readLocalCoverFile(book.coverLocalPath);
         if (localBytes) {
           try {
-            stored = await storeCoverBuffer(localBytes);
+            stored = await storeCoverBuffer(localBytes, { title: book.title });
             source = 'local';
           } catch {
             stored = null;
@@ -71,7 +71,7 @@ export default async function handler(req, res) {
 
       // 3. Remote coverUrl -> download safely and push to R2.
       if (!stored && book.coverUrl && isSafeRemoteCoverUrl(book.coverUrl)) {
-        stored = await mirrorRemoteCover(book.coverUrl);
+        stored = await mirrorRemoteCover(book.coverUrl, { title: book.title });
         if (stored) source = 'url';
       }
 
@@ -80,7 +80,7 @@ export default async function handler(req, res) {
         const inlineBytes = decodeImageDataUri(book.coverImage);
         if (inlineBytes) {
           try {
-            stored = await storeCoverBuffer(inlineBytes);
+            stored = await storeCoverBuffer(inlineBytes, { title: book.title });
             source = 'inline';
           } catch {
             stored = null;

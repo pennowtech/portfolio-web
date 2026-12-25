@@ -11,7 +11,7 @@ export const FILTER_FIELDS = [
   { name: 'status', values: 'name or category (todo, in_progress, review, done, …)' },
   { name: 'priority', values: 'highest | high | medium | low | lowest' },
   { name: 'state', values: 'normal | active | approved | blocked | done | rejected' },
-  { name: 'sprint', values: 'name, active, planned, completed, none/backlog' },
+  { name: 'sprint', values: 'name (e.g. "Sprint 26-1"), active, planned, completed, none/backlog' },
   { name: 'assignee', values: 'name substring or none/unassigned' },
   { name: 'category', values: 'name substring or none/uncategorized' },
   { name: 'points', values: 'number with ==, !=, >, <, >=, <=' },
@@ -27,6 +27,7 @@ export const FILTER_EXAMPLES = [
   { label: 'Active backlog', expr: '!sprint && !archived && !done' },
   { label: 'Hide archived & done', expr: '!archived && !done' },
   { label: 'In active sprint', expr: 'sprint == "active"' },
+  { label: 'Sprint 26-1', expr: 'sprint == "Sprint 26-1"' },
   { label: 'Bugs or high priority', expr: '(type == bug || priority == high) && !done' },
   { label: 'Archived only', expr: 'archived' },
   { label: 'Unassigned ≥ 5 pts', expr: 'points >= 5 && assignee == unassigned' }

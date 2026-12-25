@@ -37,6 +37,7 @@ import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
 import IssueDetailModal from './IssueDetailModal';
 import MobileSprintBoard from './MobileSprintBoard';
 import MobileBacklogEpics from './MobileBacklogEpics';
+import MobileBacklogTable from './MobileBacklogTable';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -4262,6 +4263,7 @@ const Backlog = ({
   onOpenSprintBoard,
   onCompleteSprintRequest,
   onSwitchToTable,
+  onSwitchToEpics,
   showSprintSidebar = true,
   onShowSprints
 }) => {
@@ -4606,6 +4608,52 @@ const Backlog = ({
         onAssigneeChange={(issueToUpdate, newAssignee) => updateIssueAssignee(issueToUpdate, newAssignee)}
         assigneeOptions={availableAssignees}
         issueTypes={issueTypes}
+        onOpenSprintBoard={onOpenSprintBoard}
+        onStartSprint={startSprint}
+        onCompleteSprint={onCompleteSprintRequest}
+        onCreateSprint={createSprint}
+        sprintTimeLabel={sprintTimeLabel}
+        formatSprintDates={formatSprintDates}
+        TypeIcon={TypeIcon}
+        issueKeyColorClass={issueKeyColorClass}
+        IssueLink={IssueLink}
+      />
+    );
+  }
+
+  if (narrow === true && backlogLayout === 'high-density') {
+    return (
+      <MobileBacklogTable
+        projectKey={data.project?.key}
+        issues={backlogIssues}
+        allIssues={toRows(issues)}
+        sprints={sprints}
+        activeSprint={activeSprint}
+        readyBacklogCount={readyBacklogCount}
+        returnTo={returnTo}
+        search={search}
+        onSearchChange={setSearch}
+        typeFilter={effectiveTypeFilter}
+        onTypeChange={setTypeFilter}
+        sortBy={sortBy}
+        onSortChange={setSortBy}
+        filtersActive={filtersActive}
+        onClearFilters={() => {
+          setSearch('');
+          setTypeFilter('');
+          setPriorityFilter('');
+          setAssigneeFilter('');
+        }}
+        onSwitchToEpics={onSwitchToEpics}
+        onCreateIssue={data.createIssue}
+        onCreateIssueModal={onCreateIssueModal}
+        onUpdateIssue={handleBacklogUpdateIssue}
+        onAssigneeChange={(issueToUpdate, newAssignee) => updateIssueAssignee(issueToUpdate, newAssignee)}
+        onMoveToSprint={moveToSprint}
+        cannotPlanIssue={cannotPlanIssue}
+        assigneeOptions={availableAssignees}
+        issueTypes={issueTypes}
+        priorities={priorities}
         onOpenSprintBoard={onOpenSprintBoard}
         onStartSprint={startSprint}
         onCompleteSprint={onCompleteSprintRequest}
@@ -8217,7 +8265,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         projects={data.projects}
         onAiChanged={() => data.reload?.()}
         title={pageTitle}
-        compactMobileHeader={view === 'board' || (view === 'backlog' && backlogLayout === 'epic-tree')}
+        compactMobileHeader={view === 'board' || view === 'backlog'}
         titleControl={
           view === 'board' && data.status === 'ready' ? (
             <SprintSwitcherDropdown
@@ -8228,7 +8276,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               onComplete={setCompleteTarget}
               completeDisabled={data.status !== 'ready' || data.partialErrors?.includes('workflow statuses')}
             />
-          ) : view === 'backlog' && backlogLayout === 'epic-tree' && data.status === 'ready' ? (
+          ) : view === 'backlog' && data.status === 'ready' ? (
             <>
               <span className='hidden truncate text-xl font-semibold tracking-tight text-[#302821] sm:inline dark:text-[#faf3e6]'>
                 {pageTitle}
@@ -8280,7 +8328,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
         headerActions={headerActions}
         onCreate={() => handleOpenCreateModal()}
         createMenuItems={
-          view === 'backlog' && backlogLayout === 'epic-tree'
+          view === 'backlog'
             ? [
                 {
                   label: 'New issue',
@@ -8362,6 +8410,7 @@ const IssueboardWorkspace = ({ adminEmail }) => {
             onOpenSprintBoard={handleOpenSprintOnBoard}
             onCompleteSprintRequest={setCompleteTarget}
             onSwitchToTable={() => handleSwitchBacklogLayout('high-density')}
+            onSwitchToEpics={() => handleSwitchBacklogLayout('epic-tree')}
             showSprintSidebar={showSprintSidebar}
             onShowSprints={() => setShowSprintSidebar(true)}
           />

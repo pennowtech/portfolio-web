@@ -7,6 +7,32 @@
 export const COVER_API_PREFIX = '/api/admin/books/covers/';
 export const COVER_IMMUTABLE_CACHE_CONTROL = 'private, max-age=31536000, immutable';
 
+/**
+ * Turns a book title into a short filename-safe slug ("The Pragmatic
+ * Programmer!" -> "the-pragmatic-programmer"). Returns '' when nothing usable
+ * is left, e.g. for titles written entirely in non-Latin scripts.
+ */
+export const coverSlug = (title, maxLength = 48) => {
+  const slug = String(title || '')
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length <= maxLength) return slug;
+  const cut = slug.slice(0, maxLength);
+  const lastHyphen = cut.lastIndexOf('-');
+  return (lastHyphen > maxLength / 2 ? cut.slice(0, lastHyphen) : cut).replace(/-+$/, '');
+};
+
+/** cover-<title-slug>-<hash>.<ext>, or cover-<hash>.<ext> when there is no usable title. */
+export const coverFilename = ({ hash, ext, title }) => {
+  const slug = coverSlug(title);
+  return `cover-${slug ? `${slug}-` : ''}${hash}${ext}`;
+};
+
 /** Browser-safe check for filenames that are already unique/immutable by content or upload timestamp. */
 export const isImmutableCoverFilename = (filename) => {
   const base = String(filename || '')
@@ -14,7 +40,7 @@ export const isImmutableCoverFilename = (filename) => {
     .pop()
     .split('?')[0];
   return (
-    /^cover-[a-f0-9]{12,64}\.(jpg|jpeg|png|webp|gif)$/i.test(base) ||
+    /^cover-(?:[a-z0-9]+(?:-[a-z0-9]+)*-)?[a-f0-9]{12,64}\.(jpg|jpeg|png|webp|gif)$/i.test(base) ||
     /^\d{10,16}-[a-z0-9]{4,16}\.(jpg|jpeg|png|webp|gif)$/i.test(base)
   );
 };

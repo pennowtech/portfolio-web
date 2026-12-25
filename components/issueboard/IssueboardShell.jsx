@@ -308,7 +308,10 @@ const IssueboardShell = ({
 
   return (
     <BookAiProvider scope='issues' project={currentProject} issue={currentIssue}>
-      <div className='flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'>
+      <div
+        data-admin-shell
+        className='relative flex h-dvh overflow-hidden bg-[#fcf8ef] font-sans text-[#302821] dark:bg-[#191a18] dark:text-[#faf3e6]'
+      >
         <a
           href='#issueboard-main'
           className='fixed left-3 top-3 z-[80] -translate-y-[200%] rounded-lg bg-[#145b43] px-4 py-3 text-sm font-semibold text-white focus:translate-y-0 focus:outline focus:outline-3 focus:outline-[#9a5a08] dark:focus:outline-[#d38b30]'
@@ -527,8 +530,11 @@ const IssueboardShell = ({
             tabIndex={-1}
             className={`mx-auto min-h-0 w-full max-w-[100rem] flex-1 focus:outline-none md:p-6 md:pb-6 ${
               useCompactHeader
-                ? 'flex flex-col overflow-hidden pb-[calc(65px+env(safe-area-inset-bottom))] md:px-6 md:pt-6'
-                : 'overflow-y-auto p-4 pb-[calc(88px+env(safe-area-inset-bottom))]'
+                ? // Phone views scroll inside their own panes; on desktop only the sprint board does.
+                  `relative flex flex-col overflow-hidden pb-[calc(65px+env(safe-area-inset-bottom))] md:px-6 md:pt-6 ${
+                    currentView === 'board' ? '' : 'md:overflow-y-auto md:overscroll-y-contain'
+                  }`
+                : 'relative overflow-y-auto overscroll-y-contain p-4 pb-[calc(88px+env(safe-area-inset-bottom))]'
             }`}
           >
             {children}

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { isR2Configured, putR2Object, getR2Object, r2ObjectExists } from './cloudR2';
-import { COVER_IMMUTABLE_CACHE_CONTROL } from './coverUrls';
+import { COVER_IMMUTABLE_CACHE_CONTROL, coverFilename } from './coverUrls';
 
 export const COVER_UPLOAD_DIR = path.join(process.cwd(), 'tools/book-metadata/output/covers');
 export const COVER_FALLBACK_DIR = path.join(process.cwd(), 'public/covers/books');
@@ -69,11 +69,13 @@ export const isSafeRemoteCoverUrl = (value) => {
 };
 
 /**
- * Stores validated image bytes under a content-hashed immutable filename.
+ * Stores validated image bytes under an immutable filename: the book title
+ * (for easier debugging) plus a content hash, which keeps names unique and
+ * changes whenever the image does.
  * Writes to private Cloudflare R2 when configured; falls back to local disk
  * (and also avoids failing local dev if R2 is unavailable).
  */
-export const storeCoverBuffer = async (buffer) => {
+export const storeCoverBuffer = async (buffer, { title } = {}) => {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new Error('Empty cover image.');
   }
@@ -86,7 +88,7 @@ export const storeCoverBuffer = async (buffer) => {
   }
 
   const hash = createHash('sha256').update(buffer).digest('hex').slice(0, 16);
-  const filename = `cover-${hash}${detected.ext}`;
+  const filename = coverFilename({ hash, ext: detected.ext, title });
   const key = coverR2Key(filename);
 
   let storedIn = 'local';
@@ -144,7 +146,7 @@ export const readLocalCoverFile = (rawFilename) => {
 };
 
 /** Safely downloads a remote cover image and stores it via storeCoverBuffer. */
-export const mirrorRemoteCover = async (remoteUrl) => {
+export const mirrorRemoteCover = async (remoteUrl, { title } = {}) => {
   if (!isSafeRemoteCoverUrl(remoteUrl)) return null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8000);
@@ -163,7 +165,7 @@ export const mirrorRemoteCover = async (remoteUrl) => {
     const arrayBuffer = await res.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
     if (buffer.length === 0 || buffer.length > COVER_MAX_BYTES) return null;
-    return await storeCoverBuffer(buffer);
+    return await storeCoverBuffer(buffer, { title });
   } catch {
     return null;
   } finally {
