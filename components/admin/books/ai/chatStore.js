@@ -441,7 +441,9 @@ export const undoChange = async (change, scope = 'books') => {
 // --- React hooks -------------------------------------------------------
 
 export const useChats = (scope = 'books') => {
-  const [chats, setChats] = useState(() => getChatsInScope(scope));
+  // Start empty so the first render matches the server (which has no
+  // localStorage); the effect below fills in the stored chats after mount.
+  const [chats, setChats] = useState([]);
   useEffect(() => {
     const refresh = () => setChats(getChatsInScope(scope));
     refresh();
