@@ -204,7 +204,7 @@ export const ISSUE_TOOLS = [
     name: 'update_issue',
     mutating: true,
     description:
-      'Update an existing issue’s title, description, priority, status, assignee, or issue type. Changing the type keeps the key, comments, checklists, subtasks and history.',
+      'Update an existing issue’s title, description, priority, status, assignee, issue type, or parent (e.g. link a task to an epic). Changing the type or parent keeps the key, comments, checklists, subtasks and history.',
     parameters: {
       type: 'object',
       properties: {
@@ -214,7 +214,11 @@ export const ISSUE_TOOLS = [
         priority: { type: 'string', enum: PRIORITIES },
         statusName: { type: 'string', description: 'Status name or category (todo, in_progress, done).' },
         assignee: { type: 'string' },
-        issueType: { type: 'string', enum: ISSUE_TYPE_VALUES, description: 'New issue type, e.g. task, story, bug.' }
+        issueType: { type: 'string', enum: ISSUE_TYPE_VALUES, description: 'New issue type, e.g. task, story, bug.' },
+        parentIssueKey: {
+          type: 'string',
+          description: 'Key of the new parent issue, usually an epic (e.g. PORT-146). Use "none" to unlink.'
+        }
       },
       required: ['issueKey'],
       additionalProperties: false
@@ -224,6 +228,18 @@ export const ISSUE_TOOLS = [
       if (!parsed) return { error: `Invalid issue key "${args.issueKey}".` };
       const current = await getIssueByKey(parsed.projectKey, parsed.issueNumber);
       if (!current) return { error: `Issue "${parsed.key}" not found.` };
+      let parentIssueId;
+      if (args.parentIssueKey != null) {
+        const raw = String(args.parentIssueKey).trim();
+        if (!raw || raw.toLowerCase() === 'none') parentIssueId = null;
+        else {
+          const parentKey = parseIssueKey(raw);
+          if (!parentKey) return { error: `Invalid parent issue key "${raw}".` };
+          const parent = await getIssueByKey(parentKey.projectKey, parentKey.issueNumber);
+          if (!parent) return { error: `Parent issue "${parentKey.key}" not found.` };
+          parentIssueId = parent.id;
+        }
+      }
       const statusId =
         args.statusName != null
           ? await resolveStatusId(parsed.projectKey, args.statusName)
@@ -238,6 +254,7 @@ export const ISSUE_TOOLS = [
           assignee: args.assignee != null ? String(args.assignee).trim() || null : current.assignee,
           statusId: statusId ?? current.statusId ?? current.status?.id,
           ...(args.issueType != null ? { issueType: args.issueType } : {}),
+          ...(parentIssueId !== undefined ? { parentIssueId } : {}),
           expectedUpdatedAt: current.updatedAt
         },
         resolveDefaultActor(ctx)

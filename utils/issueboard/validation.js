@@ -126,6 +126,8 @@ export const createIssueSchema = z
 export const updateIssueSchema = z
   .object({
     issueType: z.enum(ISSUE_TYPE_VALUES).optional(),
+    // Omit to keep the parent; null unlinks the issue from its parent.
+    parentIssueId: z.string().uuid().nullable().optional(),
     title: z
       .string()
       .trim()
