@@ -8,12 +8,13 @@ import {
 } from '@utils/issueboard/api';
 import { isIssueboardSupabaseConfigured, normalizeIssueboardDatastoreError } from '@utils/issueboard/supabaseAdmin';
 import { authorizeUploadSchema, validationErrorResponse } from '@utils/issueboard/validation';
+import { normalizeAttachmentMime, UNSUPPORTED_ATTACHMENT_MESSAGE } from '@utils/issueboard/attachmentTypes';
 
 const issueKeyPattern = /^([A-Z][A-Z0-9]{1,9})-(\d{1,10})$/;
 
 const ERROR_MESSAGES = {
   ISSUE_NOT_FOUND: ['ISSUE_NOT_FOUND', 404, 'Issue not found.'],
-  UNSUPPORTED_TYPE: ['UNSUPPORTED_TYPE', 400, 'Invalid or unsupported file type.'],
+  UNSUPPORTED_TYPE: ['UNSUPPORTED_TYPE', 400, UNSUPPORTED_ATTACHMENT_MESSAGE],
   TOO_LARGE: ['TOO_LARGE', 400, 'File exceeds the size limit (5MB for images, 10MB for documents/files).']
 };
 
@@ -57,7 +58,10 @@ export default async function handler(req, res) {
   }
 
   if (!requireSameOriginMutation(req, res)) return;
-  const parsed = authorizeUploadSchema.safeParse(req.body);
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  const parsed = authorizeUploadSchema.safeParse(
+    'mimeType' in body ? { ...body, mimeType: normalizeAttachmentMime(body.mimeType, body.originalFilename) } : body
+  );
   if (!parsed.success)
     return res.status(400).json({ ok: false, requestId, error: validationErrorResponse(parsed.error) });
 

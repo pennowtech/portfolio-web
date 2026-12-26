@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { ACCEPTED_ATTACHMENT_MIME_TYPES } from './attachmentTypes';
+import { ACCEPTED_ATTACHMENT_MIME_TYPES, UNSUPPORTED_ATTACHMENT_MESSAGE } from './attachmentTypes';
 
 export const createProjectSchema = z
   .object({
@@ -196,7 +196,7 @@ export const createRelationshipSchema = z
 export const authorizeUploadSchema = z
   .object({
     originalFilename: z.string().trim().min(1).max(200),
-    mimeType: z.enum(ACCEPTED_ATTACHMENT_MIME_TYPES),
+    mimeType: z.enum(ACCEPTED_ATTACHMENT_MIME_TYPES, { error: UNSUPPORTED_ATTACHMENT_MESSAGE }),
     byteSize: z.number().int().positive().max(10_485_760)
   })
   .strict();

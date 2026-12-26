@@ -1,3 +1,4 @@
+import { normalizeAttachmentMime } from './attachmentTypes';
 import { getIssueboardSupabaseAdmin } from './supabaseAdmin';
 import { getProjectByKey } from './projectService';
 import { getIssueByKey, createIssue, setIssueSprint } from './issueService';
@@ -248,18 +249,7 @@ export const createExternalIssue = async (input, actor = 'api') => {
           continue;
         }
 
-        let mimeType = att.mimeType || att.contentType || 'application/octet-stream';
-        if (mimeType === 'application/octet-stream') {
-          const ext = filename.split('.').pop()?.toLowerCase();
-          if (ext === 'png') mimeType = 'image/png';
-          else if (ext === 'jpg' || ext === 'jpeg') mimeType = 'image/jpeg';
-          else if (ext === 'webp') mimeType = 'image/webp';
-          else if (ext === 'gif') mimeType = 'image/gif';
-          else if (ext === 'pdf') mimeType = 'application/pdf';
-          else if (ext === 'json') mimeType = 'application/json';
-          else if (ext === 'txt') mimeType = 'text/plain';
-          else if (ext === 'zip') mimeType = 'application/zip';
-        }
+        const mimeType = normalizeAttachmentMime(att.mimeType || att.contentType, filename);
 
         const result = await uploadAttachmentDirect(
           projectKey,
