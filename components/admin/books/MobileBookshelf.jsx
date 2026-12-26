@@ -51,6 +51,7 @@ export default function MobileBookshelf({
   onImport,
   onDetail,
   onProgress,
+  renderOptions,
   editingBook,
   progressForm,
   canRead,
@@ -133,11 +134,19 @@ export default function MobileBookshelf({
           .filter(Boolean)
           .join(', ')}
       </span>
-      {canRead(book) ? (
-        <a className={s.read} href={readerHref(book)} onClick={() => remember(book)} aria-label={`Read ${book.title}`}>
-          <FiBookOpen /> Read
-        </a>
-      ) : null}
+      <div className={s.bookActions}>
+        {canRead(book) ? (
+          <a
+            className={s.read}
+            href={readerHref(book)}
+            onClick={() => remember(book)}
+            aria-label={`Read ${book.title}`}
+          >
+            <FiBookOpen /> Read
+          </a>
+        ) : null}
+        {renderOptions?.(book, { className: s.options })}
+      </div>
     </article>
   );
   const collection = (items) => <div className={view === 'list' ? s.list : s.grid}>{items.map(renderBook)}</div>;

@@ -61,7 +61,8 @@ import {
 import StatusDropdown from '@components/admin/books/StatusDropdown';
 import CollectionDropdown from '@components/admin/books/CollectionDropdown';
 import { takeBookFlash } from '@components/admin/books/BookToast';
-import { resolveCoverSources } from '@utils/books/coverUrls';
+import { coverSlug, resolveCoverSources } from '@utils/books/coverUrls';
+import BookOptionsMenu from '@components/admin/books/BookOptionsMenu';
 import RefreshDetailsButton from '@components/admin/books/RefreshDetailsButton';
 import { openPanelForBook, BOOK_AI_CHANGED_EVENT } from '@components/admin/books/ai/chatStore';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
@@ -1643,6 +1644,62 @@ const BooksPage = ({ adminEmail }) => {
     setConfirmDeleteBook({ id: bookId, title: title || 'this book' });
   };
 
+  // ─── Book options menu (⋮) actions ───
+  const openBookEditor = (book) => {
+    openBookDetail(book);
+    setDetailSnapshot(book);
+    setDetailEditMode(true);
+  };
+
+  // Phones get the system share sheet; elsewhere the link is copied.
+  const shareBook = async (book) => {
+    const url = `${window.location.origin}/admin/books/${encodeURIComponent(book.id)}`;
+    if (mobile && navigator.share) {
+      try {
+        await navigator.share({
+          title: book.title,
+          text: book.author ? `${book.title} by ${book.author}` : book.title,
+          url
+        });
+        return;
+      } catch (error) {
+        if (error?.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast({ message: `Link to “${book.title}” copied.` });
+    } catch {
+      showToast({ message: `Couldn’t copy the link. It is ${url}` });
+    }
+  };
+
+  // Same { books: [...] } shape that "Import metadata" reads, so the file can be imported again.
+  const exportBook = (book) => {
+    const blob = new Blob([JSON.stringify({ books: [book] }, null, 2)], { type: 'application/json' });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `book-${coverSlug(book.title) || book.id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  };
+
+  const renderBookMenu = (book, props = {}) => (
+    <BookOptionsMenu
+      book={book}
+      onEdit={openBookEditor}
+      onMove={setMoveBookTarget}
+      onRemoveFromWishlist={(target) => handleUpdateBookStatus(target.id, 'shelved')}
+      onShare={shareBook}
+      onExport={exportBook}
+      onDelete={(target) => handleDelete(target.id, target.title)}
+      {...props}
+    />
+  );
+
   const confirmDelete = async () => {
     if (!confirmDeleteBook) return;
     setDeletingBook(true);
@@ -2120,27 +2177,7 @@ const BooksPage = ({ adminEmail }) => {
         >
           <FiEdit2 className='size-3.5' aria-hidden='true' /> {!compact && 'Progress'}
         </button>
-        <button
-          type='button'
-          onClick={() => setMoveBookTarget(book)}
-          className={actionClass}
-          aria-label={`Move ${book.title} to another collection`}
-          title='Move to collection'
-          data-testid={`move-book-${book.id}`}
-        >
-          <FiLayers className='size-3.5' aria-hidden='true' /> {!compact && 'Move'}
-        </button>
-        {!mobile && (
-          <button
-            type='button'
-            onClick={() => handleDelete(book.id, book.title)}
-            aria-label={`Delete ${book.title}`}
-            title='Delete book'
-            className={`grid size-11 place-items-center rounded-lg text-stone-600 hover:bg-rose-50 hover:text-rose-700 dark:text-stone-400 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 ${compact ? '' : 'ml-auto'}`}
-          >
-            <FiTrash2 className='size-3.5' />
-          </button>
-        )}
+        {renderBookMenu(book, { className: compact ? '' : 'ml-auto' })}
       </div>
     );
   };
@@ -2501,6 +2538,7 @@ const BooksPage = ({ adminEmail }) => {
               onImport={() => metadataFileInputRef.current?.click()}
               onDetail={openBookDetail}
               onProgress={startProgress}
+              renderOptions={renderBookMenu}
               editingBook={editingBook}
               progressForm={renderProgressForm}
               canRead={canRead}
