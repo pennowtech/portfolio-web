@@ -802,6 +802,15 @@ const readableCategoryTextStyle = (category) => {
   return { '--cat-light': fg, '--cat-dark': darkFg };
 };
 
+// Fields the backlog table can bulk-edit, and how to read each one off an issue.
+const batchFieldValue = (issue, field) =>
+  field === 'categoryId'
+    ? issue?.categoryId || issue?.category?.id || null
+    : field === 'parentIssueId'
+      ? issue?.parentIssueId || null
+      : issue?.priority;
+const BATCH_FIELD_NOUN = { categoryId: 'category', parentIssueId: 'epic', priority: 'priority' };
+
 const BacklogPicker = ({
   label,
   value,
@@ -3588,6 +3597,7 @@ const BacklogEpicTree = ({
 };
 
 const BacklogHighDensity = ({
+  epics = [],
   projectKey,
   issues,
   sprints,
@@ -3704,7 +3714,7 @@ const BacklogHighDensity = ({
             ? completed.map((issue) => ({ key: issue.key, fromAssignee: issue.assignee || null, toAssignee: target }))
             : completed.map((issue) => ({
                 key: issue.key,
-                fromValue: operation === 'categoryId' ? issue.categoryId || issue.category?.id || null : issue.priority,
+                fromValue: batchFieldValue(issue, operation),
                 toValue: target
               }));
       const previousUndo =
@@ -3738,7 +3748,7 @@ const BacklogHighDensity = ({
       setBatchNotice(
         failures.length
           ? ''
-          : `${restored} ${restored === 1 ? 'issue' : 'issues'} restored to the previous ${batchResult.operation === 'move' ? 'sprint' : batchResult.operation === 'assign' ? 'assignee' : batchResult.operation === 'categoryId' ? 'category' : 'priority'}.`
+          : `${restored} ${restored === 1 ? 'issue' : 'issues'} restored to the previous ${batchResult.operation === 'move' ? 'sprint' : batchResult.operation === 'assign' ? 'assignee' : BATCH_FIELD_NOUN[batchResult.operation] || 'value'}.`
       );
       setBatchResult(
         failures.length
@@ -3831,9 +3841,7 @@ const BacklogHighDensity = ({
                 ? `sprint ${batchResult.undoItems.length === 1 ? 'move' : 'moves'}`
                 : batchResult.operation === 'assign'
                   ? `assignment${batchResult.undoItems.length === 1 ? '' : 's'}`
-                  : batchResult.operation === 'categoryId'
-                    ? `category ${batchResult.undoItems.length === 1 ? 'change' : 'changes'}`
-                    : `priority ${batchResult.undoItems.length === 1 ? 'change' : 'changes'}`}
+                  : `${BATCH_FIELD_NOUN[batchResult.operation] || 'field'} ${batchResult.undoItems.length === 1 ? 'change' : 'changes'}`}
             </button>
           )}
           {batchResult.failures.map((entry) => (
@@ -3932,6 +3940,20 @@ const BacklogHighDensity = ({
                 ...categories.map((category) => ({ value: category.id, label: category.name }))
               ]}
             />
+
+            {epics.length > 0 && (
+              <BacklogPicker
+                dropUp
+                disabled={batchBusy}
+                label='Set epic…'
+                value=''
+                onChange={(value) => handleExecuteBatchField('parentIssueId', value === '__none__' ? null : value)}
+                options={[
+                  { value: '__none__', label: 'No epic' },
+                  ...epics.map((epic) => ({ value: epic.id, label: `${epic.key} · ${epic.title}` }))
+                ]}
+              />
+            )}
 
             {/* Clear Selection */}
             <button
@@ -4567,8 +4589,7 @@ const Backlog = ({
     for (const update of updates) {
       try {
         const current = issues.find((issue) => issue.key === update.key);
-        const currentValue =
-          field === 'categoryId' ? current?.categoryId || current?.category?.id || null : current?.priority;
+        const currentValue = batchFieldValue(current, field);
         if (!current || currentValue !== update.toValue)
           throw new Error('Issue changed since the batch update. Open its details to review it.');
         await updateIssue(current, { [field]: update.fromValue });
@@ -4950,6 +4971,9 @@ const Backlog = ({
                 sprints={openSprints}
                 sprintMap={sprintMap}
                 categories={data.categories || []}
+                epics={toRows(
+                  issues.filter((issue) => (issue.issueType || issue.type) === 'epic' && !issue.archivedAt)
+                )}
                 returnTo={returnTo}
                 availableAssignees={availableAssignees}
                 sortBy={sortBy}

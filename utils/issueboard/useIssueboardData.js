@@ -354,6 +354,7 @@ export const useIssueboardData = (projectKey) => {
         statusId: updates.statusId || issue.status?.id || issue.statusId,
         ...(updates.categoryId !== undefined ? { categoryId: updates.categoryId || null } : {}),
         ...(updates.issueType ? { issueType: updates.issueType } : {}),
+        ...(updates.parentIssueId !== undefined ? { parentIssueId: updates.parentIssueId || null } : {}),
         expectedUpdatedAt: issue.updatedAt
       })
     });

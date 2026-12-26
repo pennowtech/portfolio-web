@@ -269,6 +269,8 @@ const IssueDetail = ({
   const [projectUsers, setProjectUsers] = useState([]);
   const [projectLabels, setProjectLabels] = useState([]);
   const [projectCategories, setProjectCategories] = useState([]);
+  // Issues this one can be linked under (epics first), for the Parent picker.
+  const [parentCandidates, setParentCandidates] = useState([]);
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
   const [assigneeSearch, setAssigneeSearch] = useState('');
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
@@ -311,7 +313,22 @@ const IssueDetail = ({
         projects: ['/api/issueboard/projects', (payload) => setProjects(payload.projects)],
         users: [`${project}/users`, (payload) => setProjectUsers(payload.users || [])],
         labels: [`${project}/labels`, (payload) => setProjectLabels(payload.labels || [])],
-        categories: [`${project}/categories`, (payload) => setProjectCategories(payload.categories || [])]
+        categories: [`${project}/categories`, (payload) => setProjectCategories(payload.categories || [])],
+        parents: [
+          `/api/issueboard/issues?projectKey=${encodeURIComponent(issueKey.split('-')[0])}`,
+          (payload) =>
+            setParentCandidates(
+              (payload.issues || [])
+                .filter((entry) => entry.key !== issueKey && (entry.issueType || entry.type) !== 'subtask')
+                .map((entry) => ({
+                  id: entry.id,
+                  key: entry.key,
+                  title: entry.title,
+                  type: entry.issueType || entry.type,
+                  parentIssueId: entry.parentIssueId
+                }))
+            )
+        ]
       };
       await Promise.all(
         Object.entries(sources)
@@ -581,11 +598,13 @@ const IssueDetail = ({
     const nextCategoryObj = nextCategoryId
       ? projectCategories.find((c) => c.id === nextCategoryId) || previous.category || null
       : null;
+    const nextParentIssueId = patch.parentIssueId !== undefined ? patch.parentIssueId : previous.parentIssueId || null;
     const undoPatch = {
       priority: previous.priority,
       assignee: previous.assignee || '',
       statusId: previous.status?.id || '',
-      categoryId: previous.categoryId || null
+      categoryId: previous.categoryId || null,
+      ...(patch.parentIssueId !== undefined ? { parentIssueId: previous.parentIssueId || null } : {})
     };
     const nextStatusObj = data.statuses.find((s) => s.id === nextStatusId) || previous.status;
 
@@ -601,7 +620,8 @@ const IssueDetail = ({
         assignee: nextAssignee || null,
         status: nextStatusObj,
         categoryId: nextCategoryId,
-        category: nextCategoryObj
+        category: nextCategoryObj,
+        parentIssueId: nextParentIssueId
       }
     }));
     setSaving(true);
@@ -618,6 +638,7 @@ const IssueDetail = ({
         assignee: nextAssignee || null,
         statusId: nextStatusId,
         ...(patch.categoryId !== undefined ? { categoryId: nextCategoryId } : {}),
+        ...(patch.parentIssueId !== undefined ? { parentIssueId: nextParentIssueId } : {}),
         expectedUpdatedAt: previous.updatedAt
       })
     });
@@ -2249,6 +2270,45 @@ const IssueDetail = ({
                   </select>
                 </div>
               </div>
+
+              {/* Parent picker: link this issue under an epic (or another top-level issue), or unlink it. */}
+              {issue.type !== 'epic' && (
+                <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-center gap-2 text-sm'>
+                  <label htmlFor='issue-parent-select' className='text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                    Parent
+                  </label>
+                  <select
+                    id='issue-parent-select'
+                    name='issue-parent'
+                    disabled={saving || archiving || deleting || Boolean(conflictIssue)}
+                    value={issue.parentIssueId || ''}
+                    onChange={(event) => autoSaveProperty({ parentIssueId: event.target.value || null }, 'parent')}
+                    className={`min-h-11 w-full min-w-0 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-base font-semibold text-[#302821] disabled:cursor-not-allowed disabled:opacity-60 sm:text-xs dark:border-[#463f37] dark:bg-[#191a18] dark:text-[#faf3e6] ${FOCUS_RING}`}
+                  >
+                    <option value=''>No parent</option>
+                    {[
+                      ['Epics', parentCandidates.filter((entry) => entry.type === 'epic')],
+                      [
+                        'Other issues',
+                        parentCandidates.filter((entry) => entry.type !== 'epic' && !entry.parentIssueId)
+                      ]
+                    ].map(([group, entries]) =>
+                      entries.length ? (
+                        <optgroup key={group} label={group}>
+                          {entries.map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                              {entry.key} · {entry.title}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null
+                    )}
+                    {issue.parentIssueId && !parentCandidates.some((entry) => entry.id === issue.parentIssueId) && (
+                      <option value={issue.parentIssueId}>Current parent</option>
+                    )}
+                  </select>
+                </div>
+              )}
 
               {/* Labels multi-select picker */}
               <div className='grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-2 text-sm'>

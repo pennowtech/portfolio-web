@@ -205,7 +205,7 @@ export const createIssue = async (
 export const updateIssue = async (
   projectKey,
   issueNumber,
-  { title, description, priority, assignee, statusId, categoryId, issueType, expectedUpdatedAt },
+  { title, description, priority, assignee, statusId, categoryId, issueType, parentIssueId, expectedUpdatedAt },
   actor
 ) => {
   const current = await getIssueByKey(projectKey, issueNumber);
@@ -237,6 +237,14 @@ export const updateIssue = async (
       actor_input: actor
     });
     if (typeError) throw typeError;
+  }
+  if (parentIssueId !== undefined && (parentIssueId || null) !== (current.parentIssueId || null)) {
+    const { error: parentError } = await admin.rpc('issueboard_set_issue_parent', {
+      issue_id_input: current.id,
+      parent_issue_id_input: parentIssueId || null,
+      actor_input: actor
+    });
+    if (parentError) throw parentError;
   }
   return getIssueByKey(projectKey, issueNumber);
 };
