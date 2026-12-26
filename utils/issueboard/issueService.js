@@ -205,7 +205,7 @@ export const createIssue = async (
 export const updateIssue = async (
   projectKey,
   issueNumber,
-  { title, description, priority, assignee, statusId, categoryId, expectedUpdatedAt },
+  { title, description, priority, assignee, statusId, categoryId, issueType, expectedUpdatedAt },
   actor
 ) => {
   const current = await getIssueByKey(projectKey, issueNumber);
@@ -229,6 +229,14 @@ export const updateIssue = async (
       .update({ category_id: categoryId || null })
       .eq('id', current.id);
     if (catError && !isMissingCategorySchema(catError)) throw catError;
+  }
+  if (issueType && issueType !== (current.issueType || current.type)) {
+    const { error: typeError } = await admin.rpc('issueboard_set_issue_type', {
+      issue_id_input: current.id,
+      issue_type_input: issueType,
+      actor_input: actor
+    });
+    if (typeError) throw typeError;
   }
   return getIssueByKey(projectKey, issueNumber);
 };

@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { ACCEPTED_ATTACHMENT_MIME_TYPES, UNSUPPORTED_ATTACHMENT_MESSAGE } from './attachmentTypes';
+import { ACCEPTED_ATTACHMENT_MIME_TYPES, UNSUPPORTED_ATTACHMENT_MESSAGE } from './attachmentTypes.js';
+
+export const ISSUE_TYPE_VALUES = ['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research', 'subtask'];
 
 export const createProjectSchema = z
   .object({
@@ -104,7 +106,7 @@ export const createIssueSchema = z
       .trim()
       .toUpperCase()
       .regex(/^[A-Z][A-Z0-9]{1,9}$/, 'Provide a valid project key.'),
-    issueType: z.enum(['task', 'story', 'bug', 'epic', 'feature', 'improvement', 'research', 'subtask']),
+    issueType: z.enum(ISSUE_TYPE_VALUES),
     title: z
       .string()
       .trim()
@@ -123,6 +125,7 @@ export const createIssueSchema = z
 
 export const updateIssueSchema = z
   .object({
+    issueType: z.enum(ISSUE_TYPE_VALUES).optional(),
     title: z
       .string()
       .trim()
