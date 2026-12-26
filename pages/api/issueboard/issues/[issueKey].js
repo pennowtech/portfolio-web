@@ -113,6 +113,15 @@ export default async function handler(req, res) {
         requestId,
         error: { code: 'CONFLICT', message: 'This issue changed since it was loaded. Reload and try again.' }
       });
+    if (error?.message?.includes('INVALID_TYPE_CHANGE'))
+      return res.status(400).json({
+        ok: false,
+        requestId,
+        error: {
+          code: 'INVALID_TYPE_CHANGE',
+          message: error.message.replace(/^.*INVALID_TYPE_CHANGE:\s*/, '').replace(/^./, (c) => c.toUpperCase()) + '.'
+        }
+      });
     if (error?.message?.includes('Status not found'))
       return res.status(400).json({
         ok: false,

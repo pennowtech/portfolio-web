@@ -4,6 +4,7 @@ import { createIssue, getIssueByKey, listIssues, listSubtasks, updateIssue } fro
 import { addChecklistItem, createChecklist, listChecklists } from './checklistService';
 import { listProjects, listStatuses } from './projectService';
 import { createComment } from './commentService';
+import { ISSUE_TYPE_VALUES } from './validation';
 
 const ISSUE_TYPES = ['task', 'bug', 'story', 'epic'];
 const PRIORITIES = ['highest', 'high', 'medium', 'low', 'lowest'];
@@ -202,7 +203,8 @@ export const ISSUE_TOOLS = [
   {
     name: 'update_issue',
     mutating: true,
-    description: 'Update an existing issue’s title, description, priority, status, or assignee.',
+    description:
+      'Update an existing issue’s title, description, priority, status, assignee, or issue type. Changing the type keeps the key, comments, checklists, subtasks and history.',
     parameters: {
       type: 'object',
       properties: {
@@ -211,7 +213,8 @@ export const ISSUE_TOOLS = [
         description: { type: 'string' },
         priority: { type: 'string', enum: PRIORITIES },
         statusName: { type: 'string', description: 'Status name or category (todo, in_progress, done).' },
-        assignee: { type: 'string' }
+        assignee: { type: 'string' },
+        issueType: { type: 'string', enum: ISSUE_TYPE_VALUES, description: 'New issue type, e.g. task, story, bug.' }
       },
       required: ['issueKey'],
       additionalProperties: false
@@ -234,6 +237,7 @@ export const ISSUE_TOOLS = [
           priority: args.priority != null ? args.priority : current.priority,
           assignee: args.assignee != null ? String(args.assignee).trim() || null : current.assignee,
           statusId: statusId ?? current.statusId ?? current.status?.id,
+          ...(args.issueType != null ? { issueType: args.issueType } : {}),
           expectedUpdatedAt: current.updatedAt
         },
         resolveDefaultActor(ctx)

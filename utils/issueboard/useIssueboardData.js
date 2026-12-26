@@ -353,6 +353,7 @@ export const useIssueboardData = (projectKey) => {
         assignee: updates.assignee !== undefined ? updates.assignee : issue.assignee || null,
         statusId: updates.statusId || issue.status?.id || issue.statusId,
         ...(updates.categoryId !== undefined ? { categoryId: updates.categoryId || null } : {}),
+        ...(updates.issueType ? { issueType: updates.issueType } : {}),
         expectedUpdatedAt: issue.updatedAt
       })
     });
