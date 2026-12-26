@@ -24,6 +24,11 @@ import IssueboardShell, { FOCUS_RING } from './IssueboardShell';
 import MarkdownEditor, { MarkdownPreview } from './MarkdownEditor';
 import { getSafeIssueboardReturnTo, issueHref } from '@utils/issueboardNavigation';
 import { openAdminSearch } from '@utils/admin/adminSearchData';
+import {
+  ACCEPTED_ATTACHMENT_MIME_TYPES,
+  normalizeAttachmentMime,
+  UNSUPPORTED_ATTACHMENT_MESSAGE
+} from '@utils/issueboard/attachmentTypes';
 
 // One primary action style for the whole page (forest green; mint in dark), instead of the global `.button`.
 const PRIMARY_BUTTON =
@@ -1041,7 +1046,11 @@ const IssueDetail = ({
         }
       }
 
-      const mime = uploadBlob.type || file.type || 'application/octet-stream';
+      const mime = normalizeAttachmentMime(uploadBlob.type || file.type, file.name);
+      if (!ACCEPTED_ATTACHMENT_MIME_TYPES.includes(mime)) {
+        setUploadError(UNSUPPORTED_ATTACHMENT_MESSAGE);
+        return;
+      }
       const authResult = await jsonFetch(`/api/issueboard/issues/${encodeURIComponent(issueKey)}/attachments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -3159,7 +3168,10 @@ const IssueDetail = ({
                 </div>
               </div>
               {uploadError && (
-                <p role='alert' className='mb-2 text-sm font-semibold text-rose-700 dark:text-rose-300'>
+                <p
+                  role='alert'
+                  className='mb-2 min-w-0 text-sm font-semibold break-words text-rose-700 [overflow-wrap:anywhere] dark:text-rose-300'
+                >
                   {uploadError}
                 </p>
               )}

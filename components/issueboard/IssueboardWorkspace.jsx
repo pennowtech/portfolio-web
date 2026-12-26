@@ -44,7 +44,12 @@ import ProjectsView from './IssueboardProjects';
 import MarkdownEditor from './MarkdownEditor';
 import { issueHref, workspaceHref } from '@utils/issueboardNavigation';
 import { Dialog, DialogPanel, DialogTitle, Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
-import { ACCEPTED_ATTACHMENT_MIME_TYPES } from '@utils/issueboard/attachmentTypes';
+import {
+  ACCEPTED_ATTACHMENT_MIME_TYPES,
+  ATTACHMENT_INPUT_ACCEPT,
+  normalizeAttachmentMime,
+  UNSUPPORTED_ATTACHMENT_MESSAGE
+} from '@utils/issueboard/attachmentTypes';
 import { useIssueboardData } from '@utils/issueboard/useIssueboardData';
 import {
   groupIssuesByParent,
@@ -7191,15 +7196,13 @@ const CreateIssueModal = ({
     const accepted = [];
     const errors = [];
     for (const file of selected) {
-      const limit = file.type.startsWith('image/') ? 5 : 10;
-      if (
-        !ACCEPTED_ATTACHMENT_MIME_TYPES.includes(file.type) ||
-        !file.size ||
-        file.size > limit * 1024 * 1024 ||
-        file.name.length > 200
-      ) {
-        errors.push(`${file.name}: unsupported file or exceeds the ${limit} MB limit.`);
-      } else accepted.push({ id: crypto.randomUUID(), file });
+      const mimeType = normalizeAttachmentMime(file.type, file.name);
+      const limit = mimeType.startsWith('image/') ? 5 : 10;
+      if (!ACCEPTED_ATTACHMENT_MIME_TYPES.includes(mimeType)) {
+        errors.push(`${file.name}: ${UNSUPPORTED_ATTACHMENT_MESSAGE}`);
+      } else if (!file.size || file.size > limit * 1024 * 1024 || file.name.length > 200) {
+        errors.push(`${file.name}: empty, or larger than the ${limit} MB limit.`);
+      } else accepted.push({ id: crypto.randomUUID(), file, mimeType });
     }
     setFiles((previous) => [...previous, ...accepted]);
     setFileError(errors.join(' '));
@@ -7323,14 +7326,14 @@ const CreateIssueModal = ({
           if (!saved || !saved.uploaded) {
             const auth = await issueRequest(`${base}/attachments`, 'POST', {
               originalFilename: entry.file.name,
-              mimeType: entry.file.type,
+              mimeType: entry.mimeType || normalizeAttachmentMime(entry.file.type, entry.file.name),
               byteSize: entry.file.size
             });
             saved = { id: auth.attachmentId, uploaded: false, done: false };
             pending.files.set(entry.id, saved);
             const upload = await fetch(auth.signedUrl, {
               method: 'PUT',
-              headers: { 'Content-Type': entry.file.type },
+              headers: { 'Content-Type': entry.mimeType || normalizeAttachmentMime(entry.file.type, entry.file.name) },
               body: entry.file
             });
             if (!upload.ok) throw new Error('Upload did not complete.');
@@ -7696,7 +7699,7 @@ const CreateIssueModal = ({
                         aria-label='Add attachments'
                         type='file'
                         multiple
-                        accept={ACCEPTED_ATTACHMENT_MIME_TYPES.join(',')}
+                        accept={ATTACHMENT_INPUT_ACCEPT}
                         onChange={(event) => {
                           stageFiles(Array.from(event.target.files));
                           event.target.value = '';
@@ -7708,7 +7711,10 @@ const CreateIssueModal = ({
                       </p>
                     </div>
                     {fileError && (
-                      <p role='alert' className='text-sm text-rose-700 dark:text-rose-300'>
+                      <p
+                        role='alert'
+                        className='min-w-0 text-sm break-words text-rose-700 [overflow-wrap:anywhere] dark:text-rose-300'
+                      >
                         {fileError}
                       </p>
                     )}
