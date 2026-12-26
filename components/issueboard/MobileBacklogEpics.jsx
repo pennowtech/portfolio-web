@@ -18,6 +18,7 @@ import {
   FiZap
 } from 'react-icons/fi';
 import { FOCUS_RING } from './IssueboardShell';
+import { CategoryCodeCapsule } from './CategoryCodeCapsule';
 import { BACKLOG_SORT_OPTIONS } from '@utils/issueboard/backlogSort';
 import { isClauseActive, toggleFilterClause } from '@utils/issueboard/backlogFilter';
 
@@ -253,6 +254,7 @@ const MobileEpicRow = ({
           <div className='mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10px] text-[#635648] dark:text-[#c9bbaa]'>
             <TypeIcon type={issue.type} />
             <span className={`font-semibold ${keyColor}`}>{issue.key}</span>
+            <CategoryCodeCapsule issue={issue} />
             {isDone && (
               <FiCheckCircle
                 className='size-3 shrink-0 text-[#145b43] dark:text-[#88dbb6]'

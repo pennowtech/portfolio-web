@@ -18,6 +18,7 @@ import {
   FiX
 } from 'react-icons/fi';
 import { FOCUS_RING } from './IssueboardShell';
+import { CategoryCodeCapsule } from './CategoryCodeCapsule';
 import { BACKLOG_SORT_OPTIONS } from '@utils/issueboard/backlogSort';
 import { isClauseActive, toggleFilterClause } from '@utils/issueboard/backlogFilter';
 
@@ -370,9 +371,7 @@ export default function MobileBacklogTable({
     [activeNonEpic]
   );
 
-  const activeSprintOverdue = Boolean(
-    activeSprint?.endsAt && sprintTimeLabel(activeSprint.endsAt).includes('overdue')
-  );
+  const activeSprintOverdue = Boolean(activeSprint?.endsAt && sprintTimeLabel(activeSprint.endsAt).includes('overdue'));
 
   const toggleParent = (key) => {
     setExpandedParents((prev) => {
@@ -390,8 +389,10 @@ export default function MobileBacklogTable({
   };
 
   const renderSortIcon = (asc, desc) => {
-    if (sortBy === asc) return <FiArrowUp className='size-2.5 shrink-0 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />;
-    if (sortBy === desc) return <FiArrowDown className='size-2.5 shrink-0 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />;
+    if (sortBy === asc)
+      return <FiArrowUp className='size-2.5 shrink-0 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />;
+    if (sortBy === desc)
+      return <FiArrowDown className='size-2.5 shrink-0 text-[#145b43] dark:text-[#88dbb6]' aria-hidden='true' />;
     return null;
   };
 
@@ -519,7 +520,9 @@ export default function MobileBacklogTable({
     const priDot = priorityDotClass(issue.priority);
     const pts = issue.estimate ?? issue.storyPoints;
     const sprint = issue.sprintId ? sprintMap.get(issue.sprintId) : null;
-    const keyColor = issueKeyColorClass ? issueKeyColorClass(issue.type, isChild) : 'text-[#635648] dark:text-[#c9bbaa]';
+    const keyColor = issueKeyColorClass
+      ? issueKeyColorClass(issue.type, isChild)
+      : 'text-[#635648] dark:text-[#c9bbaa]';
     const isAlt = rowIdx % 2 === 1;
     const rowBg = isSelected
       ? 'bg-[#e6f0ec] dark:bg-[#22352d]'
@@ -601,6 +604,7 @@ export default function MobileBacklogTable({
                 <span>{children.length}</span>
               </button>
             )}
+            <CategoryCodeCapsule issue={issue} />
             <IssueLink
               issue={issue}
               returnTo={returnTo}
@@ -792,7 +796,9 @@ export default function MobileBacklogTable({
       )}
 
       {/* 3. Real Sticky-Column Horizontal-Scroll Data Table */}
-      <div className={`min-h-0 flex-1 overflow-auto bg-[#fffcf5] dark:bg-[#21221f] ${selectedKeys.size > 0 ? 'pb-24' : 'pb-6'}`}>
+      <div
+        className={`min-h-0 flex-1 overflow-auto bg-[#fffcf5] dark:bg-[#21221f] ${selectedKeys.size > 0 ? 'pb-24' : 'pb-6'}`}
+      >
         {topLevelRows.length === 0 && topLevelArchived.length === 0 ? (
           <div className='p-6 text-center'>
             <p className='text-sm font-semibold text-[#302821] dark:text-[#faf3e6]'>

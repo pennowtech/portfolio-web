@@ -38,6 +38,7 @@ import IssueDetailModal from './IssueDetailModal';
 import MobileSprintBoard from './MobileSprintBoard';
 import MobileBacklogEpics from './MobileBacklogEpics';
 import MobileBacklogTable from './MobileBacklogTable';
+import { CategoryCodeCapsule, CategoryEditProvider } from './CategoryCodeCapsule';
 import { IntegrationsHealthView, ProjectSettingsView } from './IssueboardAdminViews';
 import ReportsView from './IssueboardReports';
 import ProjectsView from './IssueboardProjects';
@@ -2812,6 +2813,7 @@ const BacklogIssueRow = ({
           >
             {issue.key}
           </IssueLink>
+          <CategoryCodeCapsule issue={issue} />
           <span className='ml-auto inline-flex items-center gap-1.5 sm:hidden'>
             {issue.archivedAt && (
               <span className='text-xs sm:text-[11px] font-bold leading-none text-[#635648] dark:text-[#c9bbaa]'>
@@ -4061,6 +4063,9 @@ const BacklogHighDensity = ({
                 desc: 'key-desc',
                 className: 'sticky left-0 z-10 w-24 whitespace-nowrap bg-[#f7f1e3] px-2 py-1.5 dark:bg-[#191a18]'
               })}
+              <th className='w-14 whitespace-nowrap px-2 py-1.5'>
+                <span title='Category'>Cat.</span>
+              </th>
               {renderSortHeader({
                 label: 'Title',
                 asc: 'title-asc',
@@ -4092,7 +4097,7 @@ const BacklogHighDensity = ({
           <tbody className='divide-y divide-[#dfd7c8]/70 font-mono text-xs dark:divide-[#463f37]'>
             {terminalIssues.length === 0 && (
               <tr>
-                <td colSpan={6} className='p-6 text-center font-sans italic text-[#635648] dark:text-[#c9bbaa]'>
+                <td colSpan={7} className='p-6 text-center font-sans italic text-[#635648] dark:text-[#c9bbaa]'>
                   No issues match this view. Clear filters or create an issue.
                 </td>
               </tr>
@@ -4137,6 +4142,9 @@ const BacklogHighDensity = ({
                     <IssueLink issue={issue} returnTo={returnTo} className={`hover:underline ${FOCUS_RING}`}>
                       {issue.key}
                     </IssueLink>
+                  </td>
+                  <td className='px-2 py-0.5 font-sans'>
+                    <CategoryCodeCapsule issue={issue} />
                   </td>
                   <td
                     className={`px-2 py-0.5 font-sans font-semibold ${issueTitleColorClass(issue.type, isChild)}`}
@@ -4457,6 +4465,9 @@ const Backlog = ({
       });
     }
   };
+  // Desktop backlog capsules go through the handler above so the change offers Undo.
+  const changeBacklogCategory = (issue, categoryId) =>
+    handleBacklogUpdateIssue(issues.find((entry) => entry.key === issue.key) || issue, { categoryId });
   const undoCategoryChange = async () => {
     if (!categoryUndo || categoryUndo.busy) return;
     const change = categoryUndo;
@@ -4673,7 +4684,7 @@ const Backlog = ({
   }
 
   return (
-    <>
+    <CategoryEditProvider categories={data.categories || []} onChangeCategory={changeBacklogCategory}>
       <section
         aria-label='Backlog planning summary'
         className='mb-2 border-b border-[#dfd7c8] pb-2 sm:hidden dark:border-[#463f37]'
@@ -5020,7 +5031,7 @@ const Backlog = ({
             </div>
           ))}
       </div>
-    </>
+    </CategoryEditProvider>
   );
 };
 
@@ -5130,6 +5141,7 @@ const BoardCard = ({
         >
           {issue.key}
         </span>
+        <CategoryCodeCapsule issue={issue} readOnly={readOnly || selectionMode} />
         <SeverityCapsule priority={issue.priority} />
       </div>
       <IssueLink
@@ -5481,7 +5493,10 @@ const ParentIssueCard = ({
             <p className='mt-1 text-xs text-slate-600 dark:text-slate-300'>Under {issue.parentKey}</p>
           )}
         </IssueLink>
-        <SeverityCapsule priority={issue.priority} />
+        <div className='flex shrink-0 items-center gap-1.5'>
+          <CategoryCodeCapsule issue={issue} readOnly={readOnly} />
+          <SeverityCapsule priority={issue.priority} />
+        </div>
       </div>
 
       <div className='mt-1'>
@@ -7874,6 +7889,14 @@ const IssueboardWorkspace = ({ adminEmail }) => {
   // project=all shows every project's issues on the overview; other views fall back to the first project.
   const allProjects = view === 'overview' && projectKey === 'ALL';
   const data = useIssueboardData(allProjects ? undefined : projectKey);
+  const { issues: workspaceIssues, updateIssue: updateWorkspaceIssue } = data;
+  // Category capsules hand back display rows; save against the stored record so the
+  // PATCH carries its real updatedAt and fields.
+  const changeIssueCategory = useCallback(
+    (issue, categoryId) =>
+      updateWorkspaceIssue((workspaceIssues || []).find((entry) => entry.key === issue.key) || issue, { categoryId }),
+    [workspaceIssues, updateWorkspaceIssue]
+  );
 
   const handleOpenCreateModal = useCallback((defaults = {}) => {
     setCreateDefaults({
@@ -8404,36 +8427,38 @@ const IssueboardWorkspace = ({ adminEmail }) => {
               onNotice={setNotice}
             />
           ))}
-        {view === 'backlog' && (
-          <Backlog
-            returnTo={returnTo}
-            data={data}
-            backlogLayout={backlogLayout}
-            creatingSprint={creatingSprint}
-            setCreatingSprint={setCreatingSprint}
-            onCreateIssue={() => data.project && handleOpenCreateModal()}
-            onCreateIssueModal={handleOpenCreateModal}
-            onOpenSprintBoard={handleOpenSprintOnBoard}
-            onCompleteSprintRequest={setCompleteTarget}
-            onSwitchToTable={() => handleSwitchBacklogLayout('high-density')}
-            onSwitchToEpics={() => handleSwitchBacklogLayout('epic-tree')}
-            showSprintSidebar={showSprintSidebar}
-            onShowSprints={() => setShowSprintSidebar(true)}
-          />
-        )}
-        {view === 'board' && (
-          <Board
-            returnTo={returnTo}
-            data={data}
-            key={currentBoardSprint?.id || data.project?.key}
-            moveIssueStatus={data.moveIssueStatus}
-            setIssueWorkState={data.setIssueWorkState}
-            boardLayout={boardLayout}
-            selectedSprint={currentBoardSprint}
-            onSelectSprint={handleSelectSprint}
-            onCompleteSprint={setCompleteTarget}
-          />
-        )}
+        <CategoryEditProvider categories={data.categories || []} onChangeCategory={changeIssueCategory}>
+          {view === 'backlog' && (
+            <Backlog
+              returnTo={returnTo}
+              data={data}
+              backlogLayout={backlogLayout}
+              creatingSprint={creatingSprint}
+              setCreatingSprint={setCreatingSprint}
+              onCreateIssue={() => data.project && handleOpenCreateModal()}
+              onCreateIssueModal={handleOpenCreateModal}
+              onOpenSprintBoard={handleOpenSprintOnBoard}
+              onCompleteSprintRequest={setCompleteTarget}
+              onSwitchToTable={() => handleSwitchBacklogLayout('high-density')}
+              onSwitchToEpics={() => handleSwitchBacklogLayout('epic-tree')}
+              showSprintSidebar={showSprintSidebar}
+              onShowSprints={() => setShowSprintSidebar(true)}
+            />
+          )}
+          {view === 'board' && (
+            <Board
+              returnTo={returnTo}
+              data={data}
+              key={currentBoardSprint?.id || data.project?.key}
+              moveIssueStatus={data.moveIssueStatus}
+              setIssueWorkState={data.setIssueWorkState}
+              boardLayout={boardLayout}
+              selectedSprint={currentBoardSprint}
+              onSelectSprint={handleSelectSprint}
+              onCompleteSprint={setCompleteTarget}
+            />
+          )}
+        </CategoryEditProvider>
         {view === 'reports' && <ReportsView project={data.project} />}
         {view === 'projects' && <ProjectsView />}
         {view === 'integrations' && <IntegrationsHealthView />}

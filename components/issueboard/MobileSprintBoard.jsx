@@ -19,6 +19,7 @@ import {
   FiX
 } from 'react-icons/fi';
 import { FOCUS_RING } from './IssueboardShell';
+import { CategoryCodeCapsule } from './CategoryCodeCapsule';
 import { workspaceHref } from '@utils/issueboardNavigation';
 
 const PARENT_STATES = ['Active', 'Approved', 'Blocked', 'Done', 'Rejected'];
@@ -430,6 +431,7 @@ const TriageTaskRow = ({
           <div className='mt-1 flex items-center gap-1.5 font-mono text-[10px] text-[#635648] dark:text-[#c9bbaa]'>
             <TypeIcon type={issue.type} />
             <span className={`font-semibold ${keyColor}`}>{issue.key}</span>
+            <CategoryCodeCapsule issue={issue} readOnly={readOnly || selectionMode} />
             {priDot && (
               <>
                 <span aria-hidden='true'>·</span>
@@ -714,6 +716,7 @@ export default function MobileSprintBoard({
             </span>
             {parent.title}
           </IssueLink>
+          <CategoryCodeCapsule issue={parent} readOnly={isClosedSprint} />
           <button
             type='button'
             onClick={() => setParentActionsTarget({ raw: parentRaw, display: parent })}
