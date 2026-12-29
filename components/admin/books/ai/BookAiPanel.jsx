@@ -1357,12 +1357,26 @@ export const BookAiPanel = ({
               className='space-y-2 rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-[11px] text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200'
             >
               <p>
-                {chat.error}
+                {chat.errorStatus === 401 ||
+                /unauth|sign in|log in|admin access|admin auth|session expired|\b401\b/i.test(chat.error)
+                  ? 'Your admin session expired. Sign in in a new tab, then come back and retry without losing your chat.'
+                  : chat.error}
                 {chat.errorTookMs > 0 && (
                   <span className='tabular-nums opacity-80'> (after {formatDuration(chat.errorTookMs)})</span>
                 )}
               </p>
               <div className='flex flex-wrap items-center gap-2'>
+                {(chat.errorStatus === 401 ||
+                  /unauth|sign in|log in|admin access|admin auth|session expired|\b401\b/i.test(chat.error)) && (
+                  <a
+                    href='/admin/login'
+                    target='_blank'
+                    rel='noopener noreferrer'
+                    className='inline-flex min-h-8 items-center rounded bg-[#145b43] px-2.5 py-1 font-bold text-white hover:bg-[#197053] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30]'
+                  >
+                    Open login in new tab
+                  </a>
+                )}
                 <button
                   type='button'
                   onClick={() => {

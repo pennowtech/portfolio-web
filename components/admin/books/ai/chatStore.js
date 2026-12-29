@@ -181,6 +181,7 @@ const consumeStream = async (chatId, response) => {
     patchChat(chatId, (chat) => ({
       status: 'error',
       error: payload?.error?.message || `Request failed (HTTP ${response.status}).`,
+      errorStatus: response.status,
       errorTookMs: tookSince(chat),
       runStartedAt: 0
     }));
