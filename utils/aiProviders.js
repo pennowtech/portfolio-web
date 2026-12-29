@@ -237,12 +237,19 @@ const parseImageDataUrl = (imageDataUrl) => {
   return { mediaType: match[1], data: match[2] };
 };
 
+const numericOpt = (key, value) => (typeof value === 'number' && Number.isFinite(value) ? { [key]: value } : {});
+
 export const chatComplete = async (
   provider,
   { apiKey, baseUrl, model, systemPrompt, userText, temperature = 0.3, imageDataUrl, maxOutputTokens, meta, connOpts }
 ) => {
   // Rewrites are sized from the input; generation from a short brief needs an explicit output budget.
-  const maxTokens = Math.min(8192, maxOutputTokens || Math.max(1024, estimateTokens(userText) * 2));
+  const rawMax =
+    typeof maxOutputTokens === 'number' && Number.isFinite(maxOutputTokens) && maxOutputTokens > 0
+      ? maxOutputTokens
+      : Math.max(1024, estimateTokens(userText) * 2);
+  const maxTokens = Math.min(8192, Math.round(rawMax));
+  const safeTemperature = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : undefined;
 
   if (OPENAI_COMPATIBLE.has(provider)) {
     const resolvedBaseUrl = resolveBaseUrl(provider, baseUrl);
@@ -261,8 +268,8 @@ export const chatComplete = async (
       ...dispatcherOpt,
       body: JSON.stringify({
         model,
-        temperature,
-        max_tokens: maxTokens,
+        ...numericOpt('temperature', safeTemperature),
+        ...numericOpt('max_tokens', maxTokens),
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userContent }
@@ -294,8 +301,8 @@ export const chatComplete = async (
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
         model,
-        max_tokens: maxTokens,
-        temperature,
+        ...numericOpt('max_tokens', maxTokens),
+        ...numericOpt('temperature', safeTemperature),
         system: systemPrompt,
         messages: [{ role: 'user', content: userContent }]
       })
@@ -323,8 +330,8 @@ export const chatComplete = async (
         headers: copilotRequestHeaders(session, { hasImage: Boolean(imageDataUrl) }),
         body: JSON.stringify({
           model,
-          temperature,
-          max_tokens: maxTokens,
+          ...numericOpt('temperature', safeTemperature),
+          ...numericOpt('max_tokens', maxTokens),
           messages: [
             { role: 'system', content: systemPrompt },
             { role: 'user', content: userContent }
@@ -531,7 +538,12 @@ export const chatCompleteWithTools = async (
   }
 ) => {
   const lastText = [...messages].reverse().find((m) => m.content)?.content || '';
-  const maxTokens = Math.min(8192, maxOutputTokens || Math.max(1024, estimateTokens(lastText) * 3));
+  const rawMax =
+    typeof maxOutputTokens === 'number' && Number.isFinite(maxOutputTokens) && maxOutputTokens > 0
+      ? maxOutputTokens
+      : Math.max(1024, estimateTokens(lastText) * 3);
+  const maxTokens = Math.min(8192, Math.round(rawMax));
+  const safeTemperature = typeof temperature === 'number' && Number.isFinite(temperature) ? temperature : undefined;
 
   if (OPENAI_COMPATIBLE.has(provider)) {
     const resolvedBaseUrl = resolveBaseUrl(provider, baseUrl);
@@ -545,8 +557,8 @@ export const chatCompleteWithTools = async (
       ...dispatcherOpt,
       body: JSON.stringify({
         model,
-        temperature,
-        max_tokens: maxTokens,
+        ...numericOpt('temperature', safeTemperature),
+        ...numericOpt('max_tokens', maxTokens),
         messages: [{ role: 'system', content: systemPrompt }, ...toOpenAiMessages(messages, imageDataUrls)],
         ...(tools?.length
           ? { tools: toolsToOpenAiFunctions(tools, { nullableOptionals: provider === 'groq' }), tool_choice: 'auto' }
@@ -569,8 +581,8 @@ export const chatCompleteWithTools = async (
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
       body: JSON.stringify({
         model,
-        max_tokens: maxTokens,
-        temperature,
+        ...numericOpt('max_tokens', maxTokens),
+        ...numericOpt('temperature', safeTemperature),
         system: systemPrompt,
         messages: toAnthropicMessages(messages, imageDataUrls),
         ...(tools?.length ? { tools: toolsToAnthropic(tools) } : {})
@@ -604,8 +616,8 @@ export const chatCompleteWithTools = async (
           headers: copilotRequestHeaders(freshSession, { hasImage: Boolean(imageDataUrls?.length) }),
           body: JSON.stringify({
             model,
-            temperature,
-            max_tokens: maxTokens,
+            ...numericOpt('temperature', safeTemperature),
+            ...numericOpt('max_tokens', maxTokens),
             messages: [{ role: 'system', content: systemPrompt }, ...toOpenAiMessages(messages, imageDataUrls)],
             ...(tools?.length ? { tools: toolsToOpenAiFunctions(tools), tool_choice: 'auto' } : {})
           })
