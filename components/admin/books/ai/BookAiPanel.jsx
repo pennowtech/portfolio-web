@@ -296,7 +296,7 @@ const readFileAsText = (file) =>
     reader.readAsText(file);
   });
 
-const MAX_ATTACHMENTS = 4;
+const MAX_ATTACHMENTS = 20;
 
 const ToolChip = ({ call, result, chatId }) => {
   const { scope = 'books' } = useBookAiContext();
@@ -1486,7 +1486,10 @@ export const BookAiPanel = ({
             </p>
           )}
           {attachments.length > 0 && (
-            <div className='mb-2 flex flex-wrap gap-1.5'>
+            <div className='mb-2 flex flex-wrap items-center gap-1.5'>
+              <span className='rounded-full bg-[#f7f1e3] px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#635648] dark:bg-[#2f302b] dark:text-[#c9bbaa]'>
+                {attachments.length}/{MAX_ATTACHMENTS}
+              </span>
               {attachments.map((a, i) => (
                 <span
                   key={i}
