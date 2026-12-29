@@ -25,7 +25,9 @@ test('parentIssueId is optional: omitted keeps the parent, null unlinks, a uuid 
 
 test('the assistant update_issue tool resolves parentIssueKey and can unlink', () => {
   const source = read('utils/issueboard/issueAiTools.js');
-  const tool = source.slice(source.indexOf("name: 'update_issue'"), source.indexOf("name: 'update_issue'") + 3500);
+  const start = source.indexOf("name: 'update_issue'");
+  // The whole tool definition, up to the next tool.
+  const tool = source.slice(start, source.indexOf('    name: ', start + 20));
   assert.match(tool, /parentIssueKey: \{/);
   assert.match(tool, /raw\.toLowerCase\(\) === 'none'\) parentIssueId = null/);
   assert.match(tool, /parentIssueId !== undefined \? \{ parentIssueId \}/);
