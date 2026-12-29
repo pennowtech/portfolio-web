@@ -4,6 +4,8 @@ import { createIssue, getIssueByKey, listIssues, listSubtasks, updateIssue } fro
 import { addChecklistItem, createChecklist, listChecklists } from './checklistService';
 import { listProjects, listStatuses } from './projectService';
 import { createComment } from './commentService';
+import { createCategory, listCategories, setIssueCategory } from './categoryService';
+import { attachLabel, findOrCreateLabel } from './labelService';
 import { ISSUE_TYPE_VALUES } from './validation';
 
 const ISSUE_TYPES = ['task', 'bug', 'story', 'epic'];
@@ -26,8 +28,36 @@ const compactIssue = (issue) => ({
   status: issue.status?.name || issue.statusName || issue.status || '',
   storyPoints: issue.storyPoints ?? null,
   assignee: issue.assignee || null,
-  parentIssueId: issue.parentIssueId || null
+  parentIssueId: issue.parentIssueId || null,
+  category: issue.category?.name || null,
+  labels: Array.isArray(issue.labels) ? issue.labels.map((l) => l.name || l) : []
 });
+
+const resolveOrCreateCategoryId = async (projectKey, projectId, rawCategory, actor) => {
+  const trimmed = String(rawCategory || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'none') return null;
+  const existing = await listCategories(projectId);
+  const needle = trimmed.toLowerCase();
+  const match = existing.find((c) => c.id === trimmed || c.name.toLowerCase() === needle);
+  if (match) return match.id;
+  const created = await createCategory(projectKey, { name: trimmed }, actor);
+  return created?.id || null;
+};
+
+const attachLabelsByName = async (projectId, issueId, rawLabels, actor) => {
+  if (!Array.isArray(rawLabels) || !rawLabels.length) return [];
+  const attached = [];
+  for (const entry of rawLabels) {
+    const name = String(entry || '').trim();
+    if (!name) continue;
+    const label = await findOrCreateLabel(projectId, name, actor);
+    if (label?.id) {
+      await attachLabel(issueId, label.id, actor);
+      attached.push(label);
+    }
+  }
+  return attached;
+};
 
 const resolveStatusId = async (projectKey, desiredStatus) => {
   if (!desiredStatus) return undefined;
@@ -171,7 +201,18 @@ export const ISSUE_TOOLS = [
         priority: { type: 'string', enum: PRIORITIES },
         storyPoints: { type: 'integer', minimum: 1, maximum: 21 },
         statusName: { type: 'string', description: 'Optional status name or category (todo, in_progress, done).' },
-        assignee: { type: 'string' }
+        assignee: { type: 'string' },
+        category: {
+          type: 'string',
+          description:
+            'Project category name (e.g. "Book Library", "Issueboard", "Admin Dashboard"). Created automatically if missing.'
+        },
+        labels: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'Optional list of label names (e.g. ["ebook-reader", "ai-provider"]). Created automatically if missing.'
+        }
       },
       required: ['projectKey', 'title'],
       additionalProperties: false
@@ -183,7 +224,10 @@ export const ISSUE_TOOLS = [
       const projects = await listProjects();
       const project = projects.find((p) => p.key === projectKey);
       if (!project) return { error: `Project "${projectKey}" not found.` };
+      const actor = resolveDefaultActor(ctx);
       const statusId = await resolveStatusId(projectKey, args.statusName);
+      const categoryId =
+        args.category != null ? await resolveOrCreateCategoryId(projectKey, project.id, args.category, actor) : null;
       const created = await createIssue(
         {
           projectKey,
@@ -195,9 +239,14 @@ export const ISSUE_TOOLS = [
           storyPoints: args.storyPoints ?? null,
           statusId
         },
-        resolveDefaultActor(ctx)
+        actor
       );
-      return { after: compactIssue(created), issue: compactIssue(created) };
+      if (categoryId) await setIssueCategory(created.id, categoryId);
+      if (Array.isArray(args.labels) && args.labels.length) {
+        await attachLabelsByName(project.id, created.id, args.labels, actor);
+      }
+      const hydrated = (await getIssueByKey(projectKey, created.issueNumber)) || created;
+      return { after: compactIssue(hydrated), issue: compactIssue(hydrated) };
     }
   },
   {
@@ -218,6 +267,15 @@ export const ISSUE_TOOLS = [
         parentIssueKey: {
           type: 'string',
           description: 'Key of the new parent issue, usually an epic (e.g. PORT-146). Use "none" to unlink.'
+        },
+        category: {
+          type: 'string',
+          description: 'Category name to assign (created automatically if missing). Use "none" to clear.'
+        },
+        labels: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Label names to attach to this issue (created automatically if missing).'
         }
       },
       required: ['issueKey'],
@@ -228,6 +286,7 @@ export const ISSUE_TOOLS = [
       if (!parsed) return { error: `Invalid issue key "${args.issueKey}".` };
       const current = await getIssueByKey(parsed.projectKey, parsed.issueNumber);
       if (!current) return { error: `Issue "${parsed.key}" not found.` };
+      const actor = resolveDefaultActor(ctx);
       let parentIssueId;
       if (args.parentIssueKey != null) {
         const raw = String(args.parentIssueKey).trim();
@@ -257,9 +316,19 @@ export const ISSUE_TOOLS = [
           ...(parentIssueId !== undefined ? { parentIssueId } : {}),
           expectedUpdatedAt: current.updatedAt
         },
-        resolveDefaultActor(ctx)
+        actor
       );
-      return { before: compactIssue(current), after: compactIssue(updated), issue: compactIssue(updated) };
+      if (args.category !== undefined) {
+        const projectId = current.projectId || updated.projectId;
+        const categoryId = await resolveOrCreateCategoryId(parsed.projectKey, projectId, args.category, actor);
+        await setIssueCategory(current.id, categoryId);
+      }
+      if (Array.isArray(args.labels) && args.labels.length) {
+        const projectId = current.projectId || updated.projectId;
+        await attachLabelsByName(projectId, current.id, args.labels, actor);
+      }
+      const hydrated = (await getIssueByKey(parsed.projectKey, parsed.issueNumber)) || updated;
+      return { before: compactIssue(current), after: compactIssue(hydrated), issue: compactIssue(hydrated) };
     }
   },
   {
