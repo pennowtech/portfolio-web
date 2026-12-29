@@ -4,6 +4,8 @@ import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiTrash2, FiX } from 'react-i
 import { LuLanguages, LuBookA, LuHighlighter } from 'react-icons/lu';
 import { HIGHLIGHT_COLORS } from '@utils/books/reader/useAnnotations';
 import { formatDuration } from '@utils/books/useElapsed';
+import { useActiveAiModel } from '@components/admin/AIModelBadge';
+import { PROVIDER_KINDS, shortModelLabel } from '@utils/admin/aiConfigStore';
 
 const iconButton =
   'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800';
@@ -336,8 +338,18 @@ export const AnnotationCard = ({
 }) => {
   const [editing, setEditing] = useState(Boolean(startEditing));
   const [copied, setCopied] = useState(false);
+  const activeModel = useActiveAiModel();
   const a = annotation;
   const ai = a.ai || {};
+  const providerLabel = unsaved
+    ? activeModel.builtin
+      ? PROVIDER_KINDS[ai.provider]?.label || ai.provider || ''
+      : [activeModel.name, activeModel.shortModel].filter(Boolean).join(' · ')
+    : ai.provider
+      ? [PROVIDER_KINDS[ai.provider]?.label || ai.provider, ai.model ? shortModelLabel(ai.model) : '']
+          .filter(Boolean)
+          .join(' · ')
+      : '';
   const staleLanguage =
     (a.kind === 'translation' || a.kind === 'word') && ai.targetLanguage && ai.targetLanguage !== targetLanguage;
   return (
@@ -347,8 +359,8 @@ export const AnnotationCard = ({
           <div className='flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-500'>
             {a.kind === 'word' ? <LuBookA /> : a.kind === 'translation' ? <LuLanguages /> : <LuHighlighter />}
             {KIND_TITLES[a.kind]}
-            {ai.provider && (
-              <span className='font-normal normal-case tracking-normal text-slate-400'>· {ai.provider}</span>
+            {providerLabel && (
+              <span className='font-normal normal-case tracking-normal text-slate-400'>· {providerLabel}</span>
             )}
             {tookMs > 0 && (
               <span className='font-normal normal-case tracking-normal tabular-nums text-slate-400'>
