@@ -31,7 +31,9 @@ test('updateIssueSchema rejects unknown issue types', () => {
 
 test('the assistant update_issue tool exposes issueType and passes it to the service', () => {
   const source = read('utils/issueboard/issueAiTools.js');
-  const tool = source.slice(source.indexOf("name: 'update_issue'"), source.indexOf("name: 'update_issue'") + 2500);
+  const start = source.indexOf("name: 'update_issue'");
+  // The whole tool definition, up to the next tool.
+  const tool = source.slice(start, source.indexOf('    name: ', start + 20));
   assert.match(tool, /issueType: \{ type: 'string', enum: ISSUE_TYPE_VALUES/);
   assert.match(tool, /args\.issueType != null \? \{ issueType: args\.issueType \}/);
 });

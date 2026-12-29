@@ -269,8 +269,12 @@ const IssueDetail = ({
   const [projectUsers, setProjectUsers] = useState([]);
   const [projectLabels, setProjectLabels] = useState([]);
   const [projectCategories, setProjectCategories] = useState([]);
-  // Issues this one can be linked under (epics first), for the Parent picker.
-  const [parentCandidates, setParentCandidates] = useState([]);
+  // Every issue in the project: feeds the Parent picker and the parent link under Relationships.
+  const [projectIssues, setProjectIssues] = useState([]);
+  const parentCandidates = useMemo(
+    () => projectIssues.filter((entry) => entry.key !== issueKey && entry.type !== 'subtask'),
+    [projectIssues, issueKey]
+  );
   const [assigneePickerOpen, setAssigneePickerOpen] = useState(false);
   const [assigneeSearch, setAssigneeSearch] = useState('');
   const [labelPickerOpen, setLabelPickerOpen] = useState(false);
@@ -317,16 +321,14 @@ const IssueDetail = ({
         parents: [
           `/api/issueboard/issues?projectKey=${encodeURIComponent(issueKey.split('-')[0])}`,
           (payload) =>
-            setParentCandidates(
-              (payload.issues || [])
-                .filter((entry) => entry.key !== issueKey && (entry.issueType || entry.type) !== 'subtask')
-                .map((entry) => ({
-                  id: entry.id,
-                  key: entry.key,
-                  title: entry.title,
-                  type: entry.issueType || entry.type,
-                  parentIssueId: entry.parentIssueId
-                }))
+            setProjectIssues(
+              (payload.issues || []).map((entry) => ({
+                id: entry.id,
+                key: entry.key,
+                title: entry.title,
+                type: entry.issueType || entry.type,
+                parentIssueId: entry.parentIssueId
+              }))
             )
         ]
       };
@@ -1204,6 +1206,9 @@ const IssueDetail = ({
   };
 
   const issue = data.issue;
+  const parentIssue = issue?.parentIssueId
+    ? projectIssues.find((entry) => entry.id === issue.parentIssueId) || null
+    : null;
   const openLinkedIssue = (nextKey, event) => {
     if (!onOpenIssue) return;
     if (event && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0)) return;
@@ -2479,6 +2484,28 @@ const IssueDetail = ({
                 <FiPlus aria-hidden='true' /> Link issue
               </button>
             </div>
+            {parentIssue && (
+              <Link
+                href={issueHref(parentIssue.key, `/admin/issues/${issueKey}`)}
+                onClick={(event) => openLinkedIssue(parentIssue.key, event)}
+                aria-label={`Open parent issue ${parentIssue.key}: ${parentIssue.title}`}
+                data-testid='parent-relationship'
+                className={`mb-2 block min-h-11 rounded-xl border border-[#dfd7c8] px-3.5 py-2 hover:bg-[#f7f1e3] dark:border-[#463f37] dark:hover:bg-[#2f302b] ${FOCUS_RING}`}
+              >
+                <span className='flex flex-wrap items-center gap-1.5 text-xs text-[#635648] dark:text-[#c9bbaa]'>
+                  has parent
+                  <span className='font-mono font-semibold text-[#145b43] dark:text-[#88dbb6]'>{parentIssue.key}</span>
+                  <span
+                    className={`inline-flex h-5 items-center rounded-full px-2 font-semibold ${getIssueTypeCapsule(parentIssue.type).classes}`}
+                  >
+                    {getIssueTypeCapsule(parentIssue.type).label}
+                  </span>
+                </span>
+                <span className='mt-0.5 line-clamp-2 text-sm text-[#302821] dark:text-[#faf3e6]'>
+                  {parentIssue.title}
+                </span>
+              </Link>
+            )}
             {relationships.length > 0 ? (
               <div className='divide-y divide-[#dfd7c8] rounded-xl border border-[#dfd7c8] dark:divide-[#463f37] dark:border-[#463f37]'>
                 {relationships.map((rel) => {
@@ -2519,7 +2546,7 @@ const IssueDetail = ({
                 })}
               </div>
             ) : (
-              <p className='text-sm text-[#635648] dark:text-[#c9bbaa]'>No linked relationships yet.</p>
+              !parentIssue && <p className='text-sm text-[#635648] dark:text-[#c9bbaa]'>No linked relationships yet.</p>
             )}
             {!relationshipOpen && relationshipError && (
               <p role='alert' className='mt-2 text-sm text-rose-700 dark:text-rose-300'>
