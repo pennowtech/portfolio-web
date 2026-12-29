@@ -1028,10 +1028,17 @@ export const BookAiPanel = ({
   const busy = chat ? isChatBusy(chat.id) || chat.status === 'running' : false;
   const wrapperClass = embedded
     ? 'flex h-full w-full flex-col rounded-2xl border border-[#dfd7c8] bg-[#fcf8ef] font-sans text-[#302821] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
-    : 'fixed inset-y-0 right-0 z-50 flex h-[100dvh] w-full max-w-[440px] flex-col border-l border-[#dfd7c8] bg-[#fcf8ef] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] font-sans text-[#302821] shadow-2xl dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]';
+    : 'fixed inset-y-0 right-0 z-50 flex h-[100dvh] w-[80vw] sm:w-full max-w-[440px] flex-col border-l border-[#dfd7c8] bg-[#fcf8ef] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] font-sans text-[#302821] shadow-2xl dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]';
 
   return (
     <>
+      {!embedded && (
+        <div
+          aria-hidden='true'
+          onClick={closePanel}
+          className='fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px] sm:hidden'
+        />
+      )}
       <aside
         className={wrapperClass}
         role={embedded ? undefined : 'dialog'}
