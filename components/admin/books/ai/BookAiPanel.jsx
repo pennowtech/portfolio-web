@@ -828,6 +828,7 @@ export const BookAiPanel = ({
     textareaRef.current?.focus();
   }, [passage]);
   const [attachments, setAttachments] = useState([]);
+  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [skills, setSkills] = useState(() => loadAiSkills());
   const [skillsOpen, setSkillsOpen] = useState(false); // [{kind:'image'|'text', name, dataUrl|text}]
   const [attachmentError, setAttachmentError] = useState('');
@@ -843,6 +844,8 @@ export const BookAiPanel = ({
   }, [embedded, isOpen, focus.id, focus.title, scope]);
   const logRef = useRef(null);
   const fileInputRef = useRef(null);
+  const cameraInputRef = useRef(null);
+  const galleryInputRef = useRef(null);
   const textareaRef = useRef(null);
   const activeModel = useChatActiveModel(chat);
 
@@ -927,9 +930,16 @@ export const BookAiPanel = ({
     setAttachments((cur) => [...cur, ...next].slice(0, MAX_ATTACHMENTS));
   };
 
-  const handleAddFromPhoto = () => {
+  const handleAddFromCamera = () => {
+    setPhotoMenuOpen(false);
     setInput(PHOTO_PROMPT);
-    fileInputRef.current?.click();
+    cameraInputRef.current?.click();
+  };
+
+  const handleAddFromGallery = () => {
+    setPhotoMenuOpen(false);
+    setInput(PHOTO_PROMPT);
+    galleryInputRef.current?.click();
   };
 
   // "Edit & resend" on a past message: loads its text back into the
@@ -1376,13 +1386,56 @@ export const BookAiPanel = ({
           className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 p-2.5 dark:border-[#463f37] dark:bg-[#191a18]/60'
         >
           {!busy && attachments.length === 0 && !isArticle && !isIssues && (
-            <button
-              type='button'
-              onClick={handleAddFromPhoto}
-              className='mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#145b43]/35 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-[#145b43] hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6]/35 dark:bg-emerald-950/40 dark:text-[#88dbb6] dark:hover:bg-emerald-950/70'
-            >
-              <FiCamera className='size-3' aria-hidden='true' /> Add books from a photo
-            </button>
+            <div className='mb-2 flex flex-wrap items-center gap-1.5'>
+              <button
+                type='button'
+                aria-expanded={photoMenuOpen}
+                onClick={() => setPhotoMenuOpen((open) => !open)}
+                className='inline-flex items-center gap-1.5 rounded-full border border-[#145b43]/35 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-[#145b43] hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6]/35 dark:bg-emerald-950/40 dark:text-[#88dbb6] dark:hover:bg-emerald-950/70'
+              >
+                <FiCamera className='size-3' aria-hidden='true' /> Add books from a photo
+              </button>
+              {photoMenuOpen && (
+                <div role='group' aria-label='Choose photo source' className='inline-flex items-center gap-1'>
+                  <button
+                    type='button'
+                    onClick={handleAddFromCamera}
+                    className='inline-flex items-center gap-1 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-[11px] font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    Camera
+                  </button>
+                  <button
+                    type='button'
+                    onClick={handleAddFromGallery}
+                    className='inline-flex items-center gap-1 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-[11px] font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
+                  >
+                    Gallery
+                  </button>
+                </div>
+              )}
+              <input
+                ref={cameraInputRef}
+                type='file'
+                accept='image/*'
+                capture='environment'
+                hidden
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={galleryInputRef}
+                type='file'
+                accept='image/*'
+                multiple
+                hidden
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+            </div>
           )}
           {hasImageAttachment && visionStatus !== 'yes' && (
             <div
