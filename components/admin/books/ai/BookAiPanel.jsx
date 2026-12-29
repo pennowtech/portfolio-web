@@ -1383,7 +1383,7 @@ export const BookAiPanel = ({
         {/* COMPOSER */}
         <form
           onSubmit={handleSend}
-          className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 p-2.5 dark:border-[#463f37] dark:bg-[#191a18]/60'
+          className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 px-2 py-2 dark:border-[#463f37] dark:bg-[#191a18]/60'
         >
           {!busy && attachments.length === 0 && !isArticle && !isIssues && (
             <div className='mb-2 flex flex-wrap items-center gap-1.5'>
@@ -1513,13 +1513,13 @@ export const BookAiPanel = ({
               ))}
             </div>
           )}
-          <div className='flex items-end gap-1.5'>
+          <div className='flex items-end gap-1'>
             <button
               type='button'
               onClick={() => setSkillsOpen(true)}
               title='AI Skills & Plugins (#)'
               aria-label='Manage AI skills and plugins'
-              className='shrink-0 rounded-lg p-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
+              className='shrink-0 rounded-lg px-1.5 py-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
               <FiHash className='size-4' aria-hidden='true' />
             </button>
@@ -1528,7 +1528,7 @@ export const BookAiPanel = ({
               onClick={() => fileInputRef.current?.click()}
               title='Attach files or images'
               aria-label='Attach files or images'
-              className='shrink-0 rounded-lg p-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
+              className='shrink-0 rounded-lg px-1.5 py-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
             >
               <FiPaperclip className='size-4' aria-hidden='true' />
             </button>
