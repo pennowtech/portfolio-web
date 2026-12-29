@@ -32,10 +32,14 @@ const ENV_KEYS = {
 // from the list, despite being configured and ready).
 const isKeylessLocal = (provider) => Boolean(PROVIDER_KINDS[provider]?.local);
 
-const parseJson = (text) => {
-  const cleaned = String(text || '')
+const stripThinking = (text) =>
+  String(text || '')
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
     .replace(/```(?:json)?/gi, '')
     .trim();
+
+const parseJson = (text) => {
+  const cleaned = stripThinking(text);
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   return JSON.parse(start >= 0 && end > start ? cleaned.slice(start, end + 1) : cleaned);
@@ -138,9 +142,15 @@ export default async function handler(req, res) {
     try {
       data = parseJson(raw);
     } catch {
-      // Some models ignore the JSON instruction for plain translations; the text itself is still usable.
-      if (mode === 'translate') data = { translation: String(raw).trim() };
-      else throw new AiProviderError('The AI response could not be read. Try again or pick another model.');
+      const fallbackText = stripThinking(raw);
+      if (mode === 'translate' && fallbackText) {
+        data = { translation: fallbackText };
+      } else if (mode === 'word' && fallbackText) {
+        // Reasoning / lightweight models (e.g. DeepSeek Flash) sometimes answer in plain text instead of JSON.
+        data = { word: text, contextMeaning: fallbackText };
+      } else {
+        throw new AiProviderError('The AI response could not be read. Try again or pick another model.');
+      }
     }
     const meta = { provider, model: model || 'default', targetLanguage };
     if (mode === 'translate') {
