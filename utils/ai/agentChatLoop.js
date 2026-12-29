@@ -65,7 +65,7 @@ export const connOptsSchema = z
 // Fields every chat request carries, whatever it's grounded in.
 export const agentChatRequestFields = {
   messages: z.array(chatMessageSchema).min(1),
-  imageDataUrls: z.array(z.string()).max(4).optional(),
+  imageDataUrls: z.array(z.string()).max(20).optional(),
   skillDirectives: z.string().max(120000).optional(),
   provider: z.string(),
   apiKey: z.string().optional(),
