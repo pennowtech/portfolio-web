@@ -23,7 +23,54 @@ const ENV_KEYS = {
   gemini: 'GEMINI_API_KEY',
   anthropic: 'ANTHROPIC_API_KEY',
   groq: 'GROQ_API_KEY',
-  mistral: 'MISTRAL_API_KEY'
+  mistral: 'MISTRAL_API_KEY',
+  'google-translate': 'GOOGLE_TRANSLATE_API_KEY'
+};
+
+const LANGUAGE_CODES = {
+  english: 'en',
+  german: 'de',
+  french: 'fr',
+  spanish: 'es',
+  italian: 'it',
+  portuguese: 'pt',
+  dutch: 'nl',
+  hindi: 'hi',
+  punjabi: 'pa',
+  urdu: 'ur',
+  japanese: 'ja',
+  'chinese (simplified)': 'zh-CN',
+  korean: 'ko',
+  russian: 'ru',
+  arabic: 'ar',
+  turkish: 'tr',
+  polish: 'pl'
+};
+
+const translateWithGoogle = async ({ text, targetLanguage, apiKey }) => {
+  const target = LANGUAGE_CODES[String(targetLanguage || '').toLowerCase()] || 'en';
+  const response = await fetch(
+    `https://translation.googleapis.com/language/translate/v2?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: text, target, format: 'text' })
+    }
+  );
+  const payload = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new AiProviderError(payload?.error?.message || `Google Translate failed (HTTP ${response.status}).`);
+  }
+  const entry = payload?.data?.translations?.[0];
+  const translation = str(entry?.translatedText, 20000);
+  if (!translation) throw new AiProviderError('Google Translate returned an empty translation.');
+  return {
+    provider: 'google-translate',
+    model: 'Google Translate v2',
+    targetLanguage,
+    sourceLanguage: str(entry?.detectedSourceLanguage, 20),
+    translation
+  };
 };
 // Any PROVIDER_KINDS entry marked `local` (Ollama/Unsloth/Magnitude/Claude
 // Code) never has a key, so it must never be blocked for having none --
@@ -120,6 +167,41 @@ export default async function handler(req, res) {
     return res
       .status(400)
       .json({ ok: false, error: { message: `No API key for ${provider}. Add one in AI Configure.` } });
+
+  if (provider === 'google-translate') {
+    if (!apiKey) {
+      return res.status(400).json({
+        ok: false,
+        error: { message: 'Add a Google Translate API key in Reader AI settings (or set GOOGLE_TRANSLATE_API_KEY).' }
+      });
+    }
+    try {
+      const translated = await translateWithGoogle({ text, targetLanguage, apiKey });
+      if (mode === 'word') {
+        return res.status(200).json({
+          ok: true,
+          result: {
+            provider: translated.provider,
+            model: translated.model,
+            targetLanguage,
+            word: text,
+            lemma: '',
+            partOfSpeech: '',
+            pronunciation: '',
+            sourceLanguage: translated.sourceLanguage,
+            contextTranslation: translated.translation,
+            contextMeaning: '',
+            otherMeanings: [],
+            synonyms: [],
+            example: ''
+          }
+        });
+      }
+      return res.status(200).json({ ok: true, result: translated });
+    } catch (error) {
+      return res.status(502).json({ ok: false, error: { message: error.message || 'Google Translate failed.' } });
+    }
+  }
 
   const { systemPrompt, temperature } =
     mode === 'translate' ? translatePrompt(targetLanguage) : wordPrompt(targetLanguage);
