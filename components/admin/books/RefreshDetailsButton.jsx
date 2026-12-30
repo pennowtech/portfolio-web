@@ -3,8 +3,9 @@
 // is opt-in, so a lookup never silently overwrites your edits.
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { FiRefreshCw, FiX } from 'react-icons/fi';
+import { FiLink, FiRefreshCw, FiX } from 'react-icons/fi';
 import { diffLookup, lookupBookDetails, updatesFromChanges } from '@utils/books/bookLookupClient';
+import { getActiveProviderCreds, loadAiConfig } from '@utils/admin/aiConfigStore';
 import { formatDuration, useElapsed } from '@utils/books/useElapsed';
 
 const preview = (change, value) => {
@@ -19,6 +20,8 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
   const [startedAt, setStartedAt] = useState(0);
   const elapsed = useElapsed(startedAt);
   const [saving, setSaving] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
   const [review, setReview] = useState(null); // { changes, source, warning, chosen: Set }
   const buttonRef = useRef(null);
   const panelRef = useRef(null);
@@ -58,6 +61,53 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
       });
     } catch (error) {
       notify(`Couldn’t look it up (after ${took()}): ${error.message}`, { tone: 'error' });
+    } finally {
+      setBusy(false);
+      setStartedAt(0);
+    }
+  };
+
+  const startFromLink = async (event) => {
+    event?.preventDefault?.();
+    const trimmed = linkUrl.trim();
+    if (!book || busy || !trimmed) return;
+    setBusy(true);
+    const t0 = Date.now();
+    setStartedAt(t0);
+    const took = () => formatDuration(Date.now() - t0);
+    try {
+      const creds = getActiveProviderCreds(loadAiConfig());
+      const res = await fetch('/api/admin/books/from-link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
+        body: JSON.stringify({
+          url: trimmed,
+          provider: creds.provider || undefined,
+          apiKey: creds.apiKey || undefined,
+          baseUrl: creds.baseUrl || undefined,
+          model: creds.model || undefined
+        })
+      });
+      const payload = await res.json().catch(() => null);
+      if (!res.ok || !payload?.ok) {
+        throw new Error(payload?.error?.message || `Could not read link (HTTP ${res.status}).`);
+      }
+      const changes = diffLookup(book, payload.book || {});
+      setLinkOpen(false);
+      setLinkUrl('');
+      if (!changes.length) {
+        notify(`Checked ${payload.source || 'link'} in ${took()}: nothing new to add.`);
+        return;
+      }
+      setReview({
+        changes,
+        source: payload.source || 'link',
+        warning: payload.warning,
+        took: took(),
+        chosen: new Set(changes.filter((c) => c.empty).map((c) => c.key))
+      });
+    } catch (error) {
+      notify(`Couldn’t fetch from link (after ${took()}): ${error.message}`, { tone: 'error' });
     } finally {
       setBusy(false);
       setStartedAt(0);
@@ -191,6 +241,76 @@ const RefreshDetailsButton = ({ book, onApply, onNotify, className = '', label =
           </span>
         )}
       </button>
+
+      <button
+        type='button'
+        onClick={() => setLinkOpen(true)}
+        disabled={busy || !book}
+        aria-label='Fetch details from a pasted link'
+        title='Fetch or refresh details from an Amazon, Goodreads, Open Library, or Google Books link'
+        className='inline-flex min-h-9 min-w-9 items-center justify-center gap-1 rounded-xl border border-stone-300 bg-white px-2 text-xs font-semibold text-stone-700 transition hover:border-amber-400 hover:text-amber-800 disabled:cursor-wait disabled:opacity-70 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300 dark:hover:text-amber-300'
+      >
+        <FiLink className='size-3.5' aria-hidden='true' />
+      </button>
+
+      {linkOpen &&
+        createPortal(
+          <div
+            className='fixed inset-0 z-[95] flex items-center justify-center bg-stone-950/50 p-4 font-sans'
+            onMouseDown={(e) => e.target === e.currentTarget && !busy && setLinkOpen(false)}
+          >
+            <form
+              onSubmit={startFromLink}
+              role='dialog'
+              aria-modal='true'
+              aria-labelledby={`${uid}-link-title`}
+              className='w-full max-w-md space-y-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-2xl dark:border-stone-800 dark:bg-stone-950'
+            >
+              <div className='flex items-center justify-between'>
+                <h2 id={`${uid}-link-title`} className='text-sm font-bold text-stone-900 dark:text-white'>
+                  Fetch book details from link
+                </h2>
+                <button
+                  type='button'
+                  disabled={busy}
+                  onClick={() => setLinkOpen(false)}
+                  aria-label='Close link dialog'
+                  className='grid size-8 place-items-center rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800'
+                >
+                  <FiX className='size-4' />
+                </button>
+              </div>
+              <input
+                type='url'
+                required
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                placeholder='https://www.amazon.com/… or Goodreads / Open Library'
+                className='min-h-10 w-full rounded-xl border border-stone-300 bg-white px-3 text-sm text-stone-900 placeholder-stone-500 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-500/30 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100'
+                autoFocus
+              />
+              <div className='flex justify-end gap-2'>
+                <button
+                  type='button'
+                  disabled={busy}
+                  onClick={() => setLinkOpen(false)}
+                  className='min-h-9 rounded-xl px-3 text-xs font-semibold text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800'
+                >
+                  Cancel
+                </button>
+                <button
+                  type='submit'
+                  disabled={busy || !linkUrl.trim()}
+                  className='inline-flex min-h-9 items-center gap-1.5 rounded-xl bg-amber-600 px-3.5 text-xs font-bold text-white hover:bg-amber-500 disabled:opacity-50'
+                >
+                  <FiLink className='size-3.5' aria-hidden='true' />
+                  {busy ? `Fetching… ${elapsed}` : 'Fetch details'}
+                </button>
+              </div>
+            </form>
+          </div>,
+          document.body
+        )}
 
       {review &&
         createPortal(
