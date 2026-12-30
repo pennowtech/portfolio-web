@@ -482,9 +482,39 @@ const PendingApprovalCard = ({ chat }) => {
   // Every proposed change starts ticked; untick one to reject just that one.
   const [skipped, setSkipped] = useState(() => new Set());
   const [editedArgs, setEditedArgs] = useState({});
+  const [regenNote, setRegenNote] = useState('');
+  const [regenOpen, setRegenOpen] = useState(false);
   const blocks = chat.snapshot?.blocks;
   const isArticle = scope === 'article';
+  const hasIssueDraft = chat.pendingCalls.some((c) => c.name === 'create_issue' || c.name === 'update_issue');
   const chosen = chat.pendingCalls.filter((c) => !skipped.has(c.id)).length;
+
+  const regenerate = async () => {
+    setBusy(true);
+    const hint = regenNote.trim();
+    try {
+      await resolvePendingCalls(
+        chat.id,
+        chat.pendingCalls.map((c) => ({
+          id: c.id,
+          name: c.name,
+          args: editedArgs[c.id] ?? c.args,
+          approved: false
+        })),
+        { readingPosition: getReadingPosition?.() || null }
+      );
+      setRegenNote('');
+      setRegenOpen(false);
+      await sendMessage(chat.id, {
+        text: hint
+          ? `Please regenerate an alternative version of the proposed issue draft with this direction: ${hint}`
+          : 'Please regenerate a fresh alternative version of the proposed issue draft (title, description, and acceptance criteria).',
+        readingPosition: getReadingPosition?.() || null
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const resolve = async (approveIds) => {
     setBusy(true);
@@ -567,7 +597,26 @@ const PendingApprovalCard = ({ chat }) => {
           );
         })}
       </ul>
-      <div className='flex gap-2'>
+      {hasIssueDraft && regenOpen && (
+        <div className='flex gap-1.5'>
+          <input
+            type='text'
+            value={regenNote}
+            onChange={(e) => setRegenNote(e.target.value)}
+            placeholder='Optional steering (e.g. shorter, more technical)…'
+            className='min-h-8 flex-1 rounded-lg border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 text-[11px] dark:border-[#463f37] dark:bg-[#21221f]'
+          />
+          <button
+            type='button'
+            disabled={busy}
+            onClick={regenerate}
+            className='min-h-8 rounded-lg bg-[#d38b30] px-2.5 text-[11px] font-bold text-white hover:bg-[#b87624] disabled:opacity-50'
+          >
+            Go
+          </button>
+        </div>
+      )}
+      <div className='flex flex-wrap gap-2'>
         <button
           type='button'
           disabled={busy || chosen === 0}
@@ -582,6 +631,16 @@ const PendingApprovalCard = ({ chat }) => {
               : 'Approve all'
             : `${isArticle ? 'Apply' : 'Approve'} ${chosen} of ${chat.pendingCalls.length}`}
         </button>
+        {hasIssueDraft && (
+          <button
+            type='button'
+            disabled={busy}
+            onClick={() => (regenOpen ? regenerate() : setRegenOpen(true))}
+            className='min-h-10 rounded-lg border border-[#d38b30]/60 bg-[#d38b30]/10 px-3 py-1.5 font-bold text-[#8a5514] hover:bg-[#d38b30]/20 disabled:opacity-50 focus-visible:outline focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#d38b30] dark:text-[#f2c078]'
+          >
+            Regenerate
+          </button>
+        )}
         <button
           type='button'
           disabled={busy}
