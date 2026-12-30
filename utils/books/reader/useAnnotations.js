@@ -121,8 +121,53 @@ export const useAnnotations = (filePath, bookId = '') => {
   return { ...state, items, reload, create, update, remove, saveError, clearSaveError: () => setSaveError('') };
 };
 
-/** Translation / word meaning through the AI provider selected in AI Configure. */
+const TRANSLATE_PROVIDER_KEY = 'sb_reader_translate_provider';
+
+export const loadTranslationSettings = () => {
+  if (typeof window === 'undefined') return { engine: 'ai', googleApiKey: '' };
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(TRANSLATE_PROVIDER_KEY) || '{}');
+    return {
+      engine: parsed.engine === 'google' ? 'google' : 'ai',
+      googleApiKey: typeof parsed.googleApiKey === 'string' ? parsed.googleApiKey : ''
+    };
+  } catch {
+    return { engine: 'ai', googleApiKey: '' };
+  }
+};
+
+export const saveTranslationSettings = (next) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      TRANSLATE_PROVIDER_KEY,
+      JSON.stringify({
+        engine: next?.engine === 'google' ? 'google' : 'ai',
+        googleApiKey: String(next?.googleApiKey || '').trim()
+      })
+    );
+  } catch {
+    /* storage unavailable */
+  }
+};
+
+/** Translation / word meaning through Google Translate (if selected) or the active AI provider. */
 export const requestLanguageHelp = async ({ mode, text, context, targetLanguage }) => {
+  const translatePrefs = loadTranslationSettings();
+  if (translatePrefs.engine === 'google') {
+    const { result } = await request('/api/admin/books/ai-language', {
+      method: 'POST',
+      body: JSON.stringify({
+        mode,
+        text,
+        context,
+        targetLanguage,
+        provider: 'google-translate',
+        apiKey: translatePrefs.googleApiKey || undefined
+      })
+    });
+    return result;
+  }
   const creds = getActiveProviderCreds(loadAiConfig());
   const { result } = await request('/api/admin/books/ai-language', {
     method: 'POST',

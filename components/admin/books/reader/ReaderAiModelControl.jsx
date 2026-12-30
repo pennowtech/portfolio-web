@@ -5,15 +5,66 @@ import { ProviderSwitcher } from '@components/admin/books/ai/BookAiPanel';
 import SettingsModal from '@components/admin/SettingsModal';
 import { ProviderMark } from '@components/admin/aiProviderMark';
 import { loadAiConfig, saveAiConfig } from '@utils/admin/aiConfigStore';
+import { loadTranslationSettings, saveTranslationSettings } from '@utils/books/reader/useAnnotations';
 
 import { ReaderSheet } from './ReaderControls';
 import s from './Reader.module.css';
+
+function GoogleTranslateConfig() {
+  const [settings, setSettings] = useState(() => loadTranslationSettings());
+  const update = (patch) => {
+    const next = { ...settings, ...patch };
+    setSettings(next);
+    saveTranslationSettings(next);
+  };
+  return (
+    <div className='mt-3 space-y-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-700'>
+      <div className='font-bold text-slate-700 dark:text-slate-200'>Reader translation engine</div>
+      <div className='flex gap-1.5'>
+        <button
+          type='button'
+          onClick={() => update({ engine: 'ai' })}
+          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
+            settings.engine === 'ai'
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+          }`}
+        >
+          AI provider
+        </button>
+        <button
+          type='button'
+          onClick={() => update({ engine: 'google' })}
+          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
+            settings.engine === 'google'
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
+              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
+          }`}
+        >
+          Google Translate
+        </button>
+      </div>
+      {settings.engine === 'google' && (
+        <input
+          type='password'
+          autoComplete='off'
+          value={settings.googleApiKey}
+          onChange={(e) => update({ googleApiKey: e.target.value })}
+          placeholder='Google Translate API key (optional if set on server)'
+          aria-label='Google Translate API key'
+          className='w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
+        />
+      )}
+    </div>
+  );
+}
 
 export function ReaderProviderMenu(props) {
   return (
     <ReaderSheet title='AI provider' onClose={props.onClose}>
       <div className={s.providerMenu}>
         <ProviderSwitcher {...props} />
+        <GoogleTranslateConfig />
       </div>
     </ReaderSheet>
   );
