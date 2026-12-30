@@ -10,6 +10,7 @@
 // tools so the UI can render a diff and offer Undo.
 import { listBooks, findBook, insertBook, patchBook, removeBook } from './bookRepository';
 import { listCollections } from './collectionsRepository';
+import { isSafeRemoteCoverUrl, mirrorRemoteCover } from './coverStorage';
 import { readUrl, WebReadError } from './webReader';
 
 // Collections are user-defined (see collectionsRepository.js), so their ids can't be a static
@@ -50,9 +51,27 @@ const bookFieldsSchema = {
     isbn: { type: 'string' },
     rating: { type: 'number', minimum: 0, maximum: 5 },
     currentPage: { type: 'integer', minimum: 0 },
-    totalPages: { type: 'integer', minimum: 1 }
+    totalPages: { type: 'integer', minimum: 1 },
+    coverUrl: {
+      type: 'string',
+      description:
+        'Direct https:// image URL (e.g. Amazon, Open Library, Google Books) to download and attach as the book cover.'
+    }
   },
   additionalProperties: false
+};
+
+const withMirroredCover = async (fields, fallbackTitle = '') => {
+  if (!fields?.coverUrl) return fields || {};
+  const url = String(fields.coverUrl).trim();
+  if (!isSafeRemoteCoverUrl(url)) throw new Error('Cover URL must be a public https:// image link.');
+  try {
+    const mirrored = await mirrorRemoteCover(url, { title: fields.title || fallbackTitle });
+    if (mirrored?.url) return { ...fields, coverUrl: url, coverImage: mirrored.url };
+  } catch {
+    // Keep remote coverUrl as fallback if remote mirroring is blocked.
+  }
+  return { ...fields, coverUrl: url };
 };
 
 const compactBook = (book) => ({
@@ -181,7 +200,8 @@ export const BOOK_TOOLS = [
     execute: async ({ id, fields }) => {
       const before = await findBook(id);
       if (!before) return { error: `No book with id "${id}".` };
-      const after = await patchBook(id, fields || {});
+      const prepared = await withMirroredCover(fields || {}, before.title);
+      const after = await patchBook(id, prepared);
       return { before, after };
     }
   },
@@ -196,8 +216,31 @@ export const BOOK_TOOLS = [
       additionalProperties: false
     },
     execute: async ({ fields }) => {
-      const after = await insertBook(fields || {});
+      const prepared = await withMirroredCover(fields || {});
+      const after = await insertBook(prepared);
       return { before: null, after };
+    }
+  },
+  {
+    name: 'set_book_cover',
+    mutating: true,
+    description:
+      'Download a book cover image from a public https:// URL (e.g. Amazon, Open Library, Google Books) and attach it to an existing book record.',
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string' },
+        coverUrl: { type: 'string', description: 'Direct https:// image URL for the book cover.' }
+      },
+      required: ['id', 'coverUrl'],
+      additionalProperties: false
+    },
+    execute: async ({ id, coverUrl }) => {
+      const before = await findBook(id);
+      if (!before) return { error: `No book with id "${id}".` };
+      const prepared = await withMirroredCover({ coverUrl }, before.title);
+      const after = await patchBook(id, prepared);
+      return { before, after };
     }
   },
   {
