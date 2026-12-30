@@ -31,6 +31,11 @@ const bookFieldsSchema = {
         'shelved = in the library, no reading plans yet (the default for books you add); queued = picked to read next; wishlist = wanted but not owned.'
     },
     format: { type: 'string', enum: FORMATS },
+    bookKind: {
+      type: 'string',
+      enum: ['library', 'study_book'],
+      description: 'Use "study_book" when creating a study notes book for the Study Shelf; default is "library".'
+    },
     description: { type: 'string', description: 'Synopsis / overview.' },
     whyRead: { type: 'string', description: 'Why this book is worth reading / its core value.' },
     notes: { type: 'string', description: "The reader's personal notes." },
@@ -56,6 +61,7 @@ const compactBook = (book) => ({
   author: book.author,
   shelf: book.shelf,
   status: book.status,
+  bookKind: book.bookKind || 'library',
   rating: book.rating,
   publishedYear: book.publishedYear,
   genre: book.genre
