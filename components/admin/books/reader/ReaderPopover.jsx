@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import s from './Reader.module.css';
-import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiTrash2, FiX } from 'react-icons/fi';
-import { LuLanguages, LuBookA, LuHighlighter } from 'react-icons/lu';
+import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiShare2, FiTrash2, FiX } from 'react-icons/fi';
+import { LuLanguages, LuBookA, LuHighlighter, LuSparkles } from 'react-icons/lu';
 import { HIGHLIGHT_COLORS } from '@utils/books/reader/useAnnotations';
 import { formatDuration } from '@utils/books/useElapsed';
 import { useActiveAiModel } from '@components/admin/AIModelBadge';
@@ -85,7 +85,24 @@ const ColorDots = ({ value, onPick }) => (
   </div>
 );
 
-/** Compact toolbar for a fresh selection. */
+const compactIconBtn =
+  'grid size-9 shrink-0 place-items-center rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-500 dark:text-slate-200 dark:hover:bg-slate-800';
+
+const shareSelectionText = async (text) => {
+  const quote = String(text || '').trim();
+  if (!quote) return;
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ text: `“${quote}”` });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+    }
+  }
+  await navigator.clipboard?.writeText(quote);
+};
+
+/** Compact icon-button toolbar for a fresh selection. */
 export const SelectionMenu = ({
   selection,
   targetLanguage,
@@ -96,46 +113,78 @@ export const SelectionMenu = ({
   onMeaning,
   onClose
 }) => (
-  <Floating rect={selection.rect} width={520} onClose={onClose} label='Selection actions'>
+  <Floating rect={selection.rect} width={440} onClose={onClose} label='Selection actions'>
     <div className={`${s.selection} flex flex-wrap items-center gap-1 p-1.5`}>
       <div className={s.colors}>
-        <span>Highlight</span>
         <ColorDots onPick={onHighlight} />
       </div>
-      <button type='button' className={iconButton} onClick={onAnnotate} title='Highlight and add a note'>
-        <FiEdit3 className='size-3.5' /> Annotate
+      <span aria-hidden='true' className='mx-0.5 h-5 w-px bg-slate-200 dark:bg-slate-700' />
+      <button
+        type='button'
+        className={compactIconBtn}
+        onClick={onAnnotate}
+        title='Highlight and add a note'
+        aria-label='Annotate'
+      >
+        <FiEdit3 className='size-4' aria-hidden='true' />
       </button>
       {onAsk && (
-        <button className={iconButton} onClick={onAsk}>
-          Ask AI
+        <button
+          type='button'
+          className={compactIconBtn}
+          onClick={onAsk}
+          title='Ask AI about this selection'
+          aria-label='Ask AI'
+        >
+          <LuSparkles className='size-4' aria-hidden='true' />
         </button>
       )}
       {selection.isWord ? (
         <button
           type='button'
-          className={iconButton}
+          className={compactIconBtn}
           onClick={onMeaning}
           title={`Meaning in context, other meanings, synonyms (${targetLanguage})`}
+          aria-label='Meaning'
         >
-          <LuBookA className='size-3.5' /> Meaning
+          <LuBookA className='size-4' aria-hidden='true' />
         </button>
       ) : null}
-      <button type='button' className={iconButton} onClick={onTranslate} title={`Translate into ${targetLanguage}`}>
-        <LuLanguages className='size-3.5' /> Translate
+      <button
+        type='button'
+        className={compactIconBtn}
+        onClick={onTranslate}
+        title={`Translate into ${targetLanguage}`}
+        aria-label='Translate'
+      >
+        <LuLanguages className='size-4' aria-hidden='true' />
       </button>
       <button
         type='button'
-        className={iconButton}
+        className={compactIconBtn}
         onClick={() => {
           navigator.clipboard?.writeText(selection.quote);
           onClose();
         }}
-        title='Copy'
+        title='Copy selection'
+        aria-label='Copy'
       >
-        <FiCopy className='size-3.5' />
+        <FiCopy className='size-4' aria-hidden='true' />
       </button>
-      <button className={iconButton} onClick={onClose} aria-label='Close selection'>
-        <FiX />
+      <button
+        type='button'
+        className={compactIconBtn}
+        onClick={async () => {
+          await shareSelectionText(selection.quote);
+          onClose();
+        }}
+        title='Share selection'
+        aria-label='Share'
+      >
+        <FiShare2 className='size-4' aria-hidden='true' />
+      </button>
+      <button type='button' className={compactIconBtn} onClick={onClose} title='Close' aria-label='Close selection'>
+        <FiX className='size-4' aria-hidden='true' />
       </button>
     </div>
   </Floating>
