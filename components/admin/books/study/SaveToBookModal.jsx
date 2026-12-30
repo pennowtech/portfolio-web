@@ -96,11 +96,13 @@ export default function SaveToBookModal({
       };
       const res = await fetch('/api/admin/books/study/chapters', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Origin': window.location.origin },
         body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) throw new Error(data?.message || 'Could not save chapter.');
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.message || data?.error?.message || `Could not save chapter (HTTP ${res.status}).`);
+      }
       window.dispatchEvent(new CustomEvent(BOOK_AI_CHANGED_EVENT, { detail: { book: data.book } }));
       onSaved?.(data);
       onClose();

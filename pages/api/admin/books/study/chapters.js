@@ -18,7 +18,7 @@ const createChapterSchema = z.object({
     .object({
       title: z.string().trim().min(1).max(300),
       author: z.string().trim().max(300).optional(),
-      shelf: z.enum(['technical', 'philosophy', 'fiction', 'business', 'wishlist']).optional(),
+      shelf: z.string().trim().min(1).max(80).optional(),
       genre: z.string().trim().max(120).optional(),
       description: z.string().trim().max(2000).optional()
     })
