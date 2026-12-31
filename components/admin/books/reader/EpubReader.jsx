@@ -3,7 +3,7 @@ import { READER_THEMES, ReaderSheet, ReadingSettings } from './ReaderControls';
 import s from './Reader.module.css';
 import { studySentence } from './studySentence';
 import { FiBookOpen } from 'react-icons/fi';
-import { FiChevronLeft, FiChevronRight, FiChevronsDown, FiList, FiMinus, FiPlus } from 'react-icons/fi';
+import { FiChevronLeft, FiChevronRight, FiChevronsDown, FiList, FiMinus, FiPlus, FiSearch, FiX } from 'react-icons/fi';
 import {
   describeSelection,
   isSingleWord,
@@ -73,6 +73,14 @@ const EpubReader = ({
   const spot = useRef(null);
   const spotKey = 'sb_reader_spot:' + filePath;
   const [tocOpen, setTocOpen] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchIndex, setSearchIndex] = useState(-1);
+  const [searching, setSearching] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
+  const searchAbortRef = useRef(null);
+  const chapterCacheRef = useRef(new Map());
   const [loadedEntry, setLoadedEntry] = useState('');
   const [selectedMode, setMode] = useState('scroll');
   // Chromium can leave native touch scrolling disabled if the iframe is restyled
@@ -95,6 +103,83 @@ const EpubReader = ({
   const offsetRef = useRef(0);
   const frameRef = useRef(null);
   const pendingFocusRef = useRef(null);
+  const jumpToSearchResult = useCallback(
+    (nextIdx, list = searchResults) => {
+      const hit = list[nextIdx];
+      if (!hit) return;
+      setSearchIndex(nextIdx);
+      setIndex(hit.chapterIndex);
+      requestAnimationFrame(() => {
+        try {
+          const win = frameRef.current?.contentWindow;
+          if (win && typeof win.find === 'function') {
+            win.find(hit.query, false, false, true, false, false, false);
+          }
+        } catch {
+          /* ignore cross-document find errors */
+        }
+      });
+    },
+    [searchResults]
+  );
+
+  const runBookSearch = useCallback(
+    async (event) => {
+      event?.preventDefault?.();
+      const needle = searchQuery.trim();
+      if (!manifest?.spine?.length || needle.length < 2) return;
+      searchAbortRef.current?.abort();
+      const controller = new AbortController();
+      searchAbortRef.current = controller;
+      setSearching(true);
+      setSearchDone(false);
+      setSearchResults([]);
+      setSearchIndex(-1);
+      const needleLower = needle.toLowerCase();
+      const hits = [];
+      try {
+        for (let ci = 0; ci < manifest.spine.length; ci += 1) {
+          if (controller.signal.aborted) return;
+          const chapterEntry = manifest.spine[ci];
+          let plainText = chapterCacheRef.current.get(chapterEntry);
+          if (plainText === undefined) {
+            const url = `${manifest.base}${chapterEntry.split('/').map(encodeURIComponent).join('/')}`;
+            const res = await fetch(url, { signal: controller.signal });
+            if (!res.ok) continue;
+            const html = await res.text();
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            plainText = (doc.body?.textContent || '').replace(/\s+/g, ' ').trim();
+            chapterCacheRef.current.set(chapterEntry, plainText);
+          }
+          const lower = plainText.toLowerCase();
+          let pos = 0;
+          while ((pos = lower.indexOf(needleLower, pos)) !== -1 && hits.length < 150) {
+            const start = Math.max(0, pos - 40);
+            const end = Math.min(plainText.length, pos + needle.length + 60);
+            const snippet = `${start > 0 ? '…' : ''}${plainText.slice(start, end)}${end < plainText.length ? '…' : ''}`;
+            hits.push({ chapterIndex: ci, entry: chapterEntry, snippet, query: needle });
+            pos += needle.length;
+          }
+          if (hits.length >= 150) break;
+        }
+        if (!controller.signal.aborted) {
+          setSearchResults(hits);
+          setSearchDone(true);
+          if (hits.length > 0) jumpToSearchResult(0, hits);
+        }
+      } catch (err) {
+        if (err?.name !== 'AbortError') setSearchDone(true);
+      } finally {
+        if (searchAbortRef.current === controller) {
+          searchAbortRef.current = null;
+          setSearching(false);
+        }
+      }
+    },
+    [manifest, searchQuery, jumpToSearchResult]
+  );
+
+  useEffect(() => () => searchAbortRef.current?.abort(), []);
   const callbacksRef = useRef({ onSelection, onAnnotationClick, onToggle, mobile, study: style?.study });
   useEffect(() => {
     callbacksRef.current = { onSelection, onAnnotationClick, onToggle, mobile, study: style?.study };
@@ -751,6 +836,15 @@ const EpubReader = ({
               <button type='button' className={buttonClass} onClick={() => setTocOpen((v) => !v)}>
                 <FiList /> <span className='hidden sm:inline'>Contents</span>
               </button>
+              <button
+                type='button'
+                aria-expanded={searchOpen}
+                aria-label='Search inside this book'
+                className={buttonClass}
+                onClick={() => setSearchOpen((v) => !v)}
+              >
+                <FiSearch /> <span className='hidden sm:inline'>Search</span>
+              </button>
               <div
                 role='radiogroup'
                 aria-label='Reading mode'
@@ -895,6 +989,9 @@ const EpubReader = ({
                   <small>{mode === 'pages' ? `Page ${page + 1} of ${pageCount}` : `${progress}% read`}</small>
                 </span>
               </button>
+              <button aria-label='Search inside book' onClick={() => setSearchOpen((v) => !v)}>
+                <FiSearch />
+              </button>
               <button aria-label='Notebook' onClick={onNotebook}>
                 <FiBookOpen />
               </button>
@@ -906,6 +1003,84 @@ const EpubReader = ({
           </div>
         )}
       </div>
+      {searchOpen && (
+        <div
+          role='search'
+          aria-label='Search in book'
+          className='fixed inset-x-2 top-16 z-40 mx-auto max-w-lg rounded-2xl border border-slate-300 bg-white/95 p-3 shadow-2xl backdrop-blur dark:border-slate-700 dark:bg-slate-900/95'
+        >
+          <form onSubmit={runBookSearch} className='flex items-center gap-2'>
+            <input
+              type='search'
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder='Search word or phrase…'
+              autoFocus
+              className='min-h-9 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-xs text-slate-900 placeholder-slate-400 focus:border-amber-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100'
+            />
+            <button
+              type='submit'
+              disabled={searching || searchQuery.trim().length < 2}
+              className='min-h-9 rounded-lg bg-amber-600 px-3 text-xs font-bold text-white hover:bg-amber-500 disabled:opacity-50'
+            >
+              {searching ? 'Searching…' : 'Find'}
+            </button>
+            <button
+              type='button'
+              aria-label='Close search'
+              onClick={() => setSearchOpen(false)}
+              className='grid size-9 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+            >
+              <FiX className='size-4' />
+            </button>
+          </form>
+          {searchResults.length > 0 && (
+            <div className='mt-2 space-y-2'>
+              <div className='flex items-center justify-between text-xs text-slate-600 dark:text-slate-300'>
+                <span className='tabular-nums font-semibold'>
+                  {searchIndex + 1} / {searchResults.length} match{searchResults.length === 1 ? '' : 'es'}
+                  {searchResults.length === 150 ? '+' : ''}
+                </span>
+                <div className='flex items-center gap-1'>
+                  <button
+                    type='button'
+                    onClick={() => jumpToSearchResult((searchIndex - 1 + searchResults.length) % searchResults.length)}
+                    className='rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                  >
+                    Prev
+                  </button>
+                  <button
+                    type='button'
+                    onClick={() => jumpToSearchResult((searchIndex + 1) % searchResults.length)}
+                    className='rounded border border-slate-300 px-2 py-0.5 text-xs font-semibold hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800'
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+              <ul className='max-h-56 divide-y divide-slate-200 overflow-y-auto rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800'>
+                {searchResults.map((hit, i) => (
+                  <li key={`${hit.chapterIndex}-${i}`}>
+                    <button
+                      type='button'
+                      onClick={() => jumpToSearchResult(i)}
+                      className={`w-full px-3 py-2 text-left text-xs transition hover:bg-amber-50 dark:hover:bg-slate-800 ${
+                        i === searchIndex ? 'bg-amber-100/70 dark:bg-amber-950/40' : ''
+                      }`}
+                    >
+                      <span className='font-bold text-amber-700 dark:text-amber-300'>Ch. {hit.chapterIndex + 1}</span>{' '}
+                      <span className='text-slate-700 dark:text-slate-300'>{hit.snippet}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {searchDone && !searching && searchResults.length === 0 && (
+            <p className='mt-2 text-xs text-slate-500 dark:text-slate-400'>No matches found in this book.</p>
+          )}
+        </div>
+      )}
     </div>
   );
 };
