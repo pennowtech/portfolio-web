@@ -737,9 +737,25 @@
    themed with --ink/--wash/--accent/--line/--paper/--muted instead of
    Tailwind slate/emerald so it matches all 4 reader themes, on both the
    mobile sheet (.providerMenu) and the desktop dropdown. */
-.translateConfig {
-  border-top: 1px solid var(--line);
+.engineTabs {
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.engineTab {
+  color: var(--muted);
+  background: transparent;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.engineTab:hover {
   color: var(--ink);
+}
+.engineTab[aria-selected='true'] {
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 14%, transparent);
 }
 .engineButton {
   border-color: var(--line);
@@ -777,15 +793,6 @@
 }
 .translateMuted {
   color: var(--muted);
-}
-.inUseBadge {
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  background: var(--wash);
-  border-radius: 999px;
-  padding: 0 6px;
-  font-size: 10px;
-  font-weight: 700;
 }
 .statusNeutral {
   background: var(--wash);

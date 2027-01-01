@@ -22,23 +22,44 @@ const STATUS = {
 };
 
 const ENGINES = [
-  { id: 'ai', label: 'AI provider', hint: 'Whatever model is active above', icon: LuCpu },
-  { id: 'google', label: 'Google Translate', hint: 'Translate only, needs an API key', icon: LuLanguages }
+  { id: 'ai', label: 'AI provider', icon: LuCpu },
+  { id: 'google', label: 'Google Translate', icon: LuLanguages }
 ];
+
+// A tab bar, not a plain toggle -- which tab is active both picks the
+// reader's translation engine AND decides whether the provider/model list
+// or the Google Translate key card renders below it.
+function EngineTabs({ engine, onSelect }) {
+  return (
+    <div role='tablist' aria-label='Translation engine' className={`${s.engineTabs} mb-1.5 flex gap-1 p-1`}>
+      {ENGINES.map((tab) => {
+        const Icon = tab.icon;
+        const active = engine === tab.id;
+        return (
+          <button
+            key={tab.id}
+            type='button'
+            role='tab'
+            aria-selected={active}
+            onClick={() => onSelect(tab.id)}
+            className={`${s.engineTab} flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold`}
+          >
+            <Icon className='size-3.5' aria-hidden='true' />
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 // Styled with the reader's own --ink/--wash/--accent/--line tokens (see
 // Reader.module.css .translateConfig) instead of Tailwind slate/emerald
 // classes, so it matches whichever of the reader's 4 themes is active --
 // those hardcoded light/dark-only colors were PORT-186's theming bug.
-function GoogleTranslateConfig() {
-  const [settings, setSettings] = useState(() => loadTranslationSettings());
+function GoogleTranslateConfig({ settings, update }) {
   const [testing, setTesting] = useState(false);
   const [reveal, setReveal] = useState(false);
-  const update = (patch) => {
-    const next = { ...settings, ...patch };
-    setSettings(next);
-    saveTranslationSettings(next);
-  };
   const onKeyChange = (value) => update({ googleApiKey: value, status: 'untested', lastTestedAt: null });
   const testConnection = async () => {
     if (testing || !settings.googleApiKey.trim()) return;
@@ -57,87 +78,55 @@ function GoogleTranslateConfig() {
   const StatusIcon = status?.icon;
 
   return (
-    <div className={`${s.translateConfig} mt-3 space-y-2.5 pt-3 text-xs`}>
-      <div className='flex items-center justify-between gap-2'>
-        <span className='flex items-center gap-1.5 text-[13px] font-bold'>
-          <LuLanguages className='size-3.5' aria-hidden='true' />
-          Translation engine
+    <div className={`${s.translateCard} mt-1.5 space-y-2 rounded-xl p-2.5 text-xs`}>
+      <label className='block space-y-1'>
+        <span className={`${s.translateMuted} font-semibold`}>API key</span>
+        <span className='relative flex items-center'>
+          <input
+            type={reveal ? 'text' : 'password'}
+            autoComplete='off'
+            value={settings.googleApiKey}
+            onChange={(e) => onKeyChange(e.target.value)}
+            placeholder='Optional if set on the server'
+            aria-label='Google Translate API key'
+            className={`${s.translateInput} w-full rounded-lg border py-1.5 pl-2.5 pr-8 text-xs`}
+          />
+          <button
+            type='button'
+            onClick={() => setReveal((v) => !v)}
+            aria-label={reveal ? 'Hide API key' : 'Show API key'}
+            className={`${s.translateMuted} absolute right-1.5 grid size-6 place-items-center rounded-md hover:opacity-80`}
+          >
+            {reveal ? <FiEyeOff className='size-3.5' /> : <FiEye className='size-3.5' />}
+          </button>
         </span>
-        {settings.engine === 'google' && <span className={s.inUseBadge}>In use</span>}
+      </label>
+
+      <div className='flex items-center justify-between gap-2'>
+        {status ? (
+          <span className={`${s[status.className]} flex items-center gap-1 rounded-full px-2 py-0.5 font-bold`}>
+            <StatusIcon className={`size-3 ${testing ? 'animate-pulse' : ''}`} aria-hidden='true' />
+            {status.label}
+          </span>
+        ) : (
+          <span className={`${s.statusNeutral} rounded-full px-2 py-0.5 font-bold`}>Not set</span>
+        )}
+        <button
+          type='button'
+          disabled={testing || !hasKey}
+          onClick={testConnection}
+          className={`${s.engineButton} flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold disabled:opacity-50`}
+        >
+          {testing && <FiLoader className='size-3 animate-spin' aria-hidden='true' />}
+          {testing ? 'Testing…' : 'Test connection'}
+        </button>
       </div>
 
-      <div className='grid grid-cols-2 gap-1.5'>
-        {ENGINES.map((engine) => {
-          const Icon = engine.icon;
-          const active = settings.engine === engine.id;
-          return (
-            <button
-              key={engine.id}
-              type='button'
-              aria-pressed={active}
-              onClick={() => update({ engine: engine.id })}
-              className={`${s.engineButton} flex flex-col items-center gap-1 rounded-xl border px-2 py-2 text-center`}
-            >
-              <Icon className='size-4' aria-hidden='true' />
-              <span className='font-semibold leading-tight'>{engine.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
-      {settings.engine === 'google' && (
-        <div className={`${s.translateCard} space-y-2 rounded-xl p-2.5`}>
-          <label className='block space-y-1'>
-            <span className={`${s.translateMuted} font-semibold`}>API key</span>
-            <span className='relative flex items-center'>
-              <input
-                type={reveal ? 'text' : 'password'}
-                autoComplete='off'
-                value={settings.googleApiKey}
-                onChange={(e) => onKeyChange(e.target.value)}
-                placeholder='Optional if set on the server'
-                aria-label='Google Translate API key'
-                className={`${s.translateInput} w-full rounded-lg border py-1.5 pl-2.5 pr-8 text-xs`}
-              />
-              <button
-                type='button'
-                onClick={() => setReveal((v) => !v)}
-                aria-label={reveal ? 'Hide API key' : 'Show API key'}
-                className={`${s.translateMuted} absolute right-1.5 grid size-6 place-items-center rounded-md hover:opacity-80`}
-              >
-                {reveal ? <FiEyeOff className='size-3.5' /> : <FiEye className='size-3.5' />}
-              </button>
-            </span>
-          </label>
-
-          <div className='flex items-center justify-between gap-2'>
-            {status ? (
-              <span className={`${s[status.className]} flex items-center gap-1 rounded-full px-2 py-0.5 font-bold`}>
-                <StatusIcon className={`size-3 ${testing ? 'animate-pulse' : ''}`} aria-hidden='true' />
-                {status.label}
-              </span>
-            ) : (
-              <span className={`${s.statusNeutral} rounded-full px-2 py-0.5 font-bold`}>Not set</span>
-            )}
-            <button
-              type='button'
-              disabled={testing || !hasKey}
-              onClick={testConnection}
-              className={`${s.engineButton} flex items-center gap-1.5 rounded-lg border px-2 py-1 font-semibold disabled:opacity-50`}
-            >
-              {testing && <FiLoader className='size-3 animate-spin' aria-hidden='true' />}
-              {testing ? 'Testing…' : 'Test connection'}
-            </button>
-          </div>
-
-          {settings.lastTestedAt && (
-            <p className={s.translateMuted}>
-              {settings.status === 'verified' ? 'Verified' : 'Failed'}{' '}
-              {new Date(settings.lastTestedAt).toLocaleString()}
-              {settings.status === 'invalid' && settings.lastTestError ? `: ${settings.lastTestError}` : ''}
-            </p>
-          )}
-        </div>
+      {settings.lastTestedAt && (
+        <p className={s.translateMuted}>
+          {settings.status === 'verified' ? 'Verified' : 'Failed'} {new Date(settings.lastTestedAt).toLocaleString()}
+          {settings.status === 'invalid' && settings.lastTestError ? `: ${settings.lastTestError}` : ''}
+        </p>
       )}
     </div>
   );
@@ -163,7 +152,14 @@ export default function ReaderAiModelControl({ className = '', mobile = false })
   const info = useActiveAiModel();
   const [open, setOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [translateSettings, setTranslateSettings] = useState(() => loadTranslationSettings());
   const text = info.builtin ? 'No AI provider' : `${info.name}${info.shortModel ? ` \u00b7 ${info.shortModel}` : ''}`;
+
+  const updateTranslateSettings = (patch) => {
+    const next = { ...translateSettings, ...patch };
+    setTranslateSettings(next);
+    saveTranslationSettings(next);
+  };
 
   const pick = (providerId, model) => {
     const config = loadAiConfig();
@@ -202,8 +198,14 @@ export default function ReaderAiModelControl({ className = '', mobile = false })
             setOpen(false);
             setSettingsOpen(true);
           }}
+          header={
+            <EngineTabs engine={translateSettings.engine} onSelect={(engine) => updateTranslateSettings({ engine })} />
+          }
+          hideList={translateSettings.engine === 'google'}
         >
-          <GoogleTranslateConfig />
+          {translateSettings.engine === 'google' && (
+            <GoogleTranslateConfig settings={translateSettings} update={updateTranslateSettings} />
+          )}
         </Menu>
       )}
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
