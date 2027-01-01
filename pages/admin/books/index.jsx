@@ -52,6 +52,7 @@ import { LuSparkles } from 'react-icons/lu';
 import { BOOK_SHELVES } from '@utils/books/bookService';
 import { deletePersistedBook, fetchBooks, updatePersistedBook } from '@utils/books/bookApi';
 import { fetchCollections } from '@utils/books/collectionsApi';
+import { useLazyReveal } from '@utils/books/useLazyReveal';
 import {
   BOOK_DRAG_MIME,
   MOVE_BOOK_EVENT,
@@ -1045,6 +1046,42 @@ const beginLongPressBookDrag = (event, book, callbacks) => {
   window.addEventListener('scroll', onScrollBeforeDrag, true);
 };
 
+// Sentinel + fallback button for a lazily-revealed list: scrolling it into
+// view reveals the next page, and the button covers browsers/assistive
+// tech that don't fire the IntersectionObserver (or just prefer a click).
+const LazyMore = ({ hasMore, remaining, sentinelRef, onShowMore }) =>
+  hasMore && (
+    <div ref={sentinelRef} className='flex justify-center py-4'>
+      <button
+        type='button'
+        onClick={onShowMore}
+        className='rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-400 dark:hover:bg-amber-500/10'
+      >
+        Show {Math.min(remaining, 60)} more ({remaining} left)
+      </button>
+    </div>
+  );
+
+// Each shelf section gets its own reveal state -- calling useLazyReveal in
+// the shelves .map() itself would break the Rules of Hooks, so this is its
+// own component instead, one per collection.
+const ShelfBooksGrid = ({ shelfBooks, resetKey, renderBookCard }) => {
+  const { revealed, hasMore, sentinelRef, showMore } = useLazyReveal(shelfBooks.length, resetKey);
+  return (
+    <>
+      <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
+        {shelfBooks.slice(0, revealed).map((book) => renderBookCard(book, { TitleTag: 'h3' }))}
+      </div>
+      <LazyMore
+        hasMore={hasMore}
+        remaining={shelfBooks.length - revealed}
+        sentinelRef={sentinelRef}
+        onShowMore={showMore}
+      />
+    </>
+  );
+};
+
 const BooksPage = ({ adminEmail }) => {
   const router = useRouter();
   const mobile = usePhoneLayout();
@@ -1484,6 +1521,8 @@ const BooksPage = ({ adminEmail }) => {
         ))
   );
   const statusFilter = status !== 'all';
+  // Changes whenever the filtered set should be, so grid/table lazy reveal restarts from the top.
+  const filterSignature = `${activeShelf}|${status}|${formatFilter}|${term}`;
   // File types actually present in the library, plus Paper books when present.
   const availableFormats = [...new Set(books.map((b) => b.fileFormat).filter(Boolean))].sort();
   const hasPaperBooks = books.some(isPaperBook);
@@ -1944,6 +1983,10 @@ const BooksPage = ({ adminEmail }) => {
     const order = x < y ? -1 : x > y ? 1 : 0;
     return tableSort.dir === 'asc' ? order : -order;
   });
+  // Grid and table render one flat list each; reveal it a page at a time
+  // instead of mounting thousands of cards/rows up front.
+  const gridLazy = useLazyReveal(filteredBooks.length, filterSignature);
+  const tableLazy = useLazyReveal(sortedTableBooks.length, `${filterSignature}|${tableSort.key}|${tableSort.dir}`);
 
   const handleBulkStatus = async (status) => {
     const ids = [...selectedIds];
@@ -3112,9 +3155,11 @@ const BooksPage = ({ adminEmail }) => {
                           No books on this shelf yet.
                         </p>
                       ) : (
-                        <div className='grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'>
-                          {shelfBooks.map((book) => renderBookCard(book, { TitleTag: 'h3' }))}
-                        </div>
+                        <ShelfBooksGrid
+                          shelfBooks={shelfBooks}
+                          resetKey={filterSignature}
+                          renderBookCard={renderBookCard}
+                        />
                       )}
                     </section>
                   );
@@ -3126,13 +3171,23 @@ const BooksPage = ({ adminEmail }) => {
           {/* VIEW 2: COVER GRID                                             */}
           {/* ============================================================== */}
           {!mobile && viewMode === 'grid' && filteredBooks.length > 0 && (
-            <div
-              id='library-books'
-              tabIndex={-1}
-              className='grid grid-cols-1 gap-4 focus:outline-none sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
-            >
-              {filteredBooks.map((book) => renderBookCard(book, { TitleTag: 'h2', showShelf: true }))}
-            </div>
+            <>
+              <div
+                id='library-books'
+                tabIndex={-1}
+                className='grid grid-cols-1 gap-4 focus:outline-none sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4'
+              >
+                {filteredBooks
+                  .slice(0, gridLazy.revealed)
+                  .map((book) => renderBookCard(book, { TitleTag: 'h2', showShelf: true }))}
+              </div>
+              <LazyMore
+                hasMore={gridLazy.hasMore}
+                remaining={filteredBooks.length - gridLazy.revealed}
+                sentinelRef={gridLazy.sentinelRef}
+                onShowMore={gridLazy.showMore}
+              />
+            </>
           )}
 
           {/* ============================================================== */}
@@ -3256,7 +3311,7 @@ const BooksPage = ({ adminEmail }) => {
                     </tr>
                   </thead>
                   <tbody className='divide-y divide-stone-200 dark:divide-stone-800/80'>
-                    {sortedTableBooks.map((book) => {
+                    {sortedTableBooks.slice(0, tableLazy.revealed).map((book) => {
                       const pages = pageCountOf(book);
                       const pct = progressOf(book);
                       const format = formatInfo(book.format);
@@ -3330,6 +3385,12 @@ const BooksPage = ({ adminEmail }) => {
                   </tbody>
                 </table>
               </div>
+              <LazyMore
+                hasMore={tableLazy.hasMore}
+                remaining={sortedTableBooks.length - tableLazy.revealed}
+                sentinelRef={tableLazy.sentinelRef}
+                onShowMore={tableLazy.showMore}
+              />
             </div>
           )}
 
