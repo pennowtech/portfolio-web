@@ -4,10 +4,11 @@ import test from 'node:test';
 
 const source = fs.readFileSync('components/admin/books/ai/BookAiPanel.jsx', 'utf8');
 
-test('Add books from a photo offers both Camera and Gallery choices', () => {
-  assert.match(source, /aria-label='Choose photo source'/);
-  assert.match(source, /onClick=\{handleAddFromCamera\}[\s\S]{0,400}>[\s\S]{0,40}Camera/);
-  assert.match(source, /onClick=\{handleAddFromGallery\}[\s\S]{0,400}>[\s\S]{0,40}Gallery/);
+test('the "+" composer menu offers both Camera and Gallery choices for adding books from a photo', () => {
+  assert.match(source, /handleAddFromCamera\(\);[\s\S]{0,500}Add books from camera/);
+  assert.match(source, /handleAddFromGallery\(\);[\s\S]{0,500}Add books from gallery/);
+  // Only offered in the books context, and only while nothing is already attached.
+  assert.match(source, /!isArticle && !isIssues && attachments\.length === 0 &&[\s\S]{0,600}handleAddFromCamera/);
 });
 
 test('Camera input uses capture=environment and Gallery input allows selecting existing images', () => {

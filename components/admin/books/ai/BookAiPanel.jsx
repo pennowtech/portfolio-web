@@ -17,7 +17,8 @@ import {
   FiCopy,
   FiEdit3,
   FiFileText,
-  FiHash
+  FiHash,
+  FiImage
 } from 'react-icons/fi';
 import { buildSkillDirectives, loadAiSkills } from '@utils/admin/aiSkillsStore';
 import { LuSparkles } from 'react-icons/lu';
@@ -908,9 +909,12 @@ export const BookAiPanel = ({
     textareaRef.current?.focus();
   }, [passage]);
   const [attachments, setAttachments] = useState([]);
-  const [photoMenuOpen, setPhotoMenuOpen] = useState(false);
   const [skills, setSkills] = useState(() => loadAiSkills());
   const [skillsOpen, setSkillsOpen] = useState(false); // [{kind:'image'|'text', name, dataUrl|text}]
+  // Skills and attach used to be two separate icon buttons, each eating
+  // into the textarea's width -- real estate that's especially tight on
+  // the 80vw mobile panel (PORT-121). One "+" menu now covers both.
+  const [composerMenuOpen, setComposerMenuOpen] = useState(false);
   const [attachmentError, setAttachmentError] = useState('');
 
   useEffect(() => {
@@ -1011,13 +1015,11 @@ export const BookAiPanel = ({
   };
 
   const handleAddFromCamera = () => {
-    setPhotoMenuOpen(false);
     setInput(PHOTO_PROMPT);
     cameraInputRef.current?.click();
   };
 
   const handleAddFromGallery = () => {
-    setPhotoMenuOpen(false);
     setInput(PHOTO_PROMPT);
     galleryInputRef.current?.click();
   };
@@ -1128,12 +1130,13 @@ export const BookAiPanel = ({
         if (switcherOpen) setSwitcherOpen(false);
         else if (historyOpen) setHistoryOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
+        else if (composerMenuOpen) setComposerMenuOpen(false);
         else closePanel();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [embedded, isOpen, switcherOpen, historyOpen, settingsOpen]);
+  }, [embedded, isOpen, switcherOpen, historyOpen, settingsOpen, composerMenuOpen]);
 
   if (!embedded && !isOpen) {
     if (hideLauncher) return <AiToasts openChatId={activeChatId} onOpenChat={openPanelWithChat} scope={scope} />;
@@ -1538,58 +1541,28 @@ export const BookAiPanel = ({
           onSubmit={handleSend}
           className='border-t border-[#dfd7c8] bg-[#f7f1e3]/60 px-2 py-2 dark:border-[#463f37] dark:bg-[#191a18]/60'
         >
-          {!busy && attachments.length === 0 && !isArticle && !isIssues && (
-            <div className='mb-2 flex flex-wrap items-center gap-1.5'>
-              <button
-                type='button'
-                aria-expanded={photoMenuOpen}
-                onClick={() => setPhotoMenuOpen((open) => !open)}
-                className='inline-flex items-center gap-1.5 rounded-full border border-[#145b43]/35 bg-emerald-50/80 px-2.5 py-1 text-[11px] font-semibold text-[#145b43] hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#88dbb6]/35 dark:bg-emerald-950/40 dark:text-[#88dbb6] dark:hover:bg-emerald-950/70'
-              >
-                <FiCamera className='size-3' aria-hidden='true' /> Add books from a photo
-              </button>
-              {photoMenuOpen && (
-                <div role='group' aria-label='Choose photo source' className='inline-flex items-center gap-1'>
-                  <button
-                    type='button'
-                    onClick={handleAddFromCamera}
-                    className='inline-flex items-center gap-1 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-[11px] font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
-                  >
-                    Camera
-                  </button>
-                  <button
-                    type='button'
-                    onClick={handleAddFromGallery}
-                    className='inline-flex items-center gap-1 rounded-full border border-[#dfd7c8] bg-[#fcf8ef] px-2.5 py-1 text-[11px] font-semibold text-[#302821] hover:border-[#145b43] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:border-[#463f37] dark:bg-[#21221f] dark:text-[#faf3e6]'
-                  >
-                    Gallery
-                  </button>
-                </div>
-              )}
-              <input
-                ref={cameraInputRef}
-                type='file'
-                accept='image/*'
-                capture='environment'
-                hidden
-                onChange={(e) => {
-                  addFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-              <input
-                ref={galleryInputRef}
-                type='file'
-                accept='image/*'
-                multiple
-                hidden
-                onChange={(e) => {
-                  addFiles(e.target.files);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-          )}
+          <input
+            ref={cameraInputRef}
+            type='file'
+            accept='image/*'
+            capture='environment'
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={galleryInputRef}
+            type='file'
+            accept='image/*'
+            multiple
+            hidden
+            onChange={(e) => {
+              addFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
           {hasImageAttachment && visionStatus !== 'yes' && (
             <div
               className={`mb-2 rounded-lg px-2.5 py-1.5 text-[11px] ${
@@ -1670,24 +1643,76 @@ export const BookAiPanel = ({
             </div>
           )}
           <div className='flex items-end gap-1'>
-            <button
-              type='button'
-              onClick={() => setSkillsOpen(true)}
-              title='AI Skills & Plugins (#)'
-              aria-label='Manage AI skills and plugins'
-              className='shrink-0 rounded-lg px-1.5 py-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
-            >
-              <FiHash className='size-4' aria-hidden='true' />
-            </button>
-            <button
-              type='button'
-              onClick={() => fileInputRef.current?.click()}
-              title='Attach files or images'
-              aria-label='Attach files or images'
-              className='shrink-0 rounded-lg px-1.5 py-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
-            >
-              <FiPaperclip className='size-4' aria-hidden='true' />
-            </button>
+            <div className='relative shrink-0'>
+              <button
+                type='button'
+                aria-haspopup='menu'
+                aria-expanded={composerMenuOpen}
+                onClick={() => setComposerMenuOpen((v) => !v)}
+                title='Attach files, or manage AI skills (#)'
+                aria-label='Attach files or manage AI skills'
+                className='rounded-lg p-2 text-[#635648] hover:bg-[#dfd7c8]/60 hover:text-[#302821] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
+              >
+                <FiPlus className='size-4' aria-hidden='true' />
+              </button>
+              {composerMenuOpen && (
+                <div
+                  role='menu'
+                  aria-label='Attach or manage skills'
+                  className='absolute bottom-full left-0 z-10 mb-1 w-48 rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
+                >
+                  <button
+                    type='button'
+                    role='menuitem'
+                    onClick={() => {
+                      setComposerMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                  >
+                    <FiPaperclip className='size-4 shrink-0' aria-hidden='true' /> Attach files or images
+                  </button>
+                  <button
+                    type='button'
+                    role='menuitem'
+                    onClick={() => {
+                      setComposerMenuOpen(false);
+                      setSkillsOpen(true);
+                    }}
+                    className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                  >
+                    <FiHash className='size-4 shrink-0' aria-hidden='true' /> AI Skills & Plugins
+                  </button>
+                  {!isArticle && !isIssues && attachments.length === 0 && (
+                    <>
+                      <hr className='my-1 border-[#dfd7c8] dark:border-[#463f37]' />
+                      <button
+                        type='button'
+                        role='menuitem'
+                        onClick={() => {
+                          setComposerMenuOpen(false);
+                          handleAddFromCamera();
+                        }}
+                        className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                      >
+                        <FiCamera className='size-4 shrink-0' aria-hidden='true' /> Add books from camera
+                      </button>
+                      <button
+                        type='button'
+                        role='menuitem'
+                        onClick={() => {
+                          setComposerMenuOpen(false);
+                          handleAddFromGallery();
+                        }}
+                        className='flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#302821] hover:bg-[#f7f1e3] focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                      >
+                        <FiImage className='size-4 shrink-0' aria-hidden='true' /> Add books from gallery
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
             <input
               ref={fileInputRef}
               type='file'
