@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { READER_THEMES, ReaderSheet, ReadingSettings } from './ReaderControls';
+import { READER_THEMES, ReaderSheet, ReadingSettings, readerFontFamily } from './ReaderControls';
 import s from './Reader.module.css';
 import { studySentence } from './studySentence';
 import { FiBookOpen } from 'react-icons/fi';
@@ -276,7 +276,7 @@ const EpubReader = ({
       : 'background:#fffdf8;color:#1f1a14;';
     const theme = READER_THEMES[style.theme] || READER_THEMES.paper;
     const mobileStyle = mobile
-      ? `html{color-scheme:${theme.colorScheme}} html,body{background:${theme.bg} !important;color:${theme.ink} !important} body{overflow-wrap:anywhere;-webkit-text-size-adjust:100%} body,body p,body li{font-family:${style.sans ? theme.sans : theme.serif} !important;line-height:${style.spacing} !important} body p,body p span,body li,body h1,body h2,body h3{color:inherit !important} a{color:${theme.accent} !important} ::selection{background:${theme.selection};color:${theme.selectionInk}}`
+      ? `html{color-scheme:${theme.colorScheme}} html,body{background:${theme.bg} !important;color:${theme.ink} !important} body{overflow-wrap:anywhere;-webkit-text-size-adjust:100%} body,body p,body li{font-family:${readerFontFamily(theme, style.typeface)} !important;line-height:${style.spacing} !important} body p,body p span,body li,body h1,body h2,body h3{color:inherit !important} a{color:${theme.accent} !important} ::selection{background:${theme.selection};color:${theme.selectionInk}}`
       : '';
     const base = `html{font-size:${mobile ? style.size : fontScale}%;${dark ? 'background:#0f0d0b;' : 'background:#fffdf8;'}} body{line-height:1.7;font-family:Georgia,'Iowan Old Style',serif;${colors}} a{color:${dark ? '#fbbf24' : '#b45309'};}`;
     // Pages: CSS columns exactly one frame wide, so each "page" is a column and turning a page is

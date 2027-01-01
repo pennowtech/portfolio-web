@@ -292,6 +292,25 @@ body {
   font-display: swap;
 }
 
+@font-face {
+  font-family: 'Caveat';
+  src: url('/fonts/caveat-400.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Patrick Hand';
+  src: url('/fonts/patrick-hand-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Shadows Into Light';
+  src: url('/fonts/shadows-into-light-400.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
 /* h2 {
   @apply text-3xl md:text-7xl font-Neuton my-80 md:my-4 text-green-600;
 } */
