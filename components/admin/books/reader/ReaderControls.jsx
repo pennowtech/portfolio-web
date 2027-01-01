@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { FiX, FiMinus, FiPlus, FiMoon, FiSun, FiCoffee, FiFeather } from 'react-icons/fi';
+import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { FiX, FiMinus, FiPlus, FiMoon, FiSun, FiCoffee, FiFeather, FiChevronDown, FiCheck } from 'react-icons/fi';
 import s from './Reader.module.css';
 
 // One palette + type stack per theme. The mobile chrome reads these through the `data-theme`
@@ -57,6 +57,20 @@ export const READER_THEMES = {
 };
 export const READER_THEME_IDS = Object.keys(READER_THEMES);
 
+// 'serif' and 'sans' resolve through the active theme's own stacks (so they
+// keep matching each theme's character); the handwriting faces are the same
+// everywhere, loaded once in styles/globals.css.
+export const READER_TYPEFACES = {
+  serif: { label: 'Serif', preview: null },
+  sans: { label: 'Sans serif', preview: null },
+  caveat: { label: 'Caveat', preview: "'Caveat',cursive" },
+  patrick: { label: 'Patrick Hand', preview: "'Patrick Hand',cursive" },
+  shadows: { label: 'Shadows Into Light', preview: "'Shadows Into Light',cursive" }
+};
+export const READER_TYPEFACE_IDS = Object.keys(READER_TYPEFACES);
+export const readerFontFamily = (theme, typeface) =>
+  READER_TYPEFACES[typeface]?.preview || (typeface === 'sans' ? theme.sans : theme.serif);
+
 const query = '(max-width: 1023px)';
 const subscribe = (notify) => {
   const match = window.matchMedia(query);
@@ -70,7 +84,15 @@ export const useCompactReader = () =>
     () => null
   );
 
-const defaults = { theme: 'paper', brightness: 100, study: false, size: 112, spacing: 1.65, sans: false, margin: 22 };
+const defaults = {
+  theme: 'paper',
+  brightness: 100,
+  study: false,
+  size: 112,
+  spacing: 1.65,
+  typeface: 'serif',
+  margin: 22
+};
 const preferenceKey = 'sb_reader_style_v1';
 export function useReadingStyle() {
   const [style, setStyle] = useState(defaults);
@@ -94,7 +116,13 @@ export function useReadingStyle() {
     const brightness = Number.isFinite(saved.brightness)
       ? Math.min(100, Math.max(20, saved.brightness))
       : defaults.brightness;
-    setStyle({ ...defaults, ...saved, theme, brightness });
+    // Older saves had a `sans` boolean instead of `typeface`.
+    const typeface = READER_TYPEFACE_IDS.includes(saved.typeface)
+      ? saved.typeface
+      : saved.sans
+        ? 'sans'
+        : defaults.typeface;
+    setStyle({ ...defaults, ...saved, theme, brightness, typeface });
   }, []);
   const change = (patch) => {
     const next = { ...style, ...patch };
@@ -138,6 +166,126 @@ export function ReaderSheet({ title, children, onClose, full = false }) {
       )}
       {children}
     </dialog>
+  );
+}
+
+// Replaces the old 5-button typeface grid with our usual accessible
+// dropdown (button + listbox, arrow/Home/End/letter keys, click-outside):
+// it scales to more typefaces without the sheet getting wider, and each
+// option still previews live in its own font. No portal -- this lives
+// inside the <dialog>'s own top-layer subtree, where a body-portaled menu
+// would render but stay inert while the dialog is modal.
+function TypefaceDropdown({ style, change }) {
+  const uid = useId();
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(() => Math.max(0, READER_TYPEFACE_IDS.indexOf(style.typeface)));
+  const rootRef = useRef(null);
+  const listRef = useRef(null);
+  const theme = READER_THEMES[style.theme] || READER_THEMES.paper;
+  const current = READER_TYPEFACES[style.typeface] || READER_TYPEFACES.serif;
+
+  const openMenu = () => {
+    setActive(Math.max(0, READER_TYPEFACE_IDS.indexOf(style.typeface)));
+    setOpen(true);
+  };
+  const closeMenu = (refocus = true) => {
+    setOpen(false);
+    if (refocus) rootRef.current?.querySelector('button')?.focus();
+  };
+  const choose = (id) => {
+    closeMenu();
+    if (id !== style.typeface) change({ typeface: id });
+  };
+
+  useEffect(() => {
+    if (!open) return undefined;
+    listRef.current?.focus({ preventScroll: true });
+    const onDown = (e) => {
+      if (rootRef.current?.contains(e.target)) return;
+      closeMenu(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    return () => document.removeEventListener('pointerdown', onDown);
+  }, [open]);
+
+  const onListKeyDown = (e) => {
+    const last = READER_TYPEFACE_IDS.length - 1;
+    if (e.key === 'ArrowDown') setActive((i) => Math.min(last, i + 1));
+    else if (e.key === 'ArrowUp') setActive((i) => Math.max(0, i - 1));
+    else if (e.key === 'Home') setActive(0);
+    else if (e.key === 'End') setActive(last);
+    else if (e.key === 'Enter' || e.key === ' ') choose(READER_TYPEFACE_IDS[active]);
+    else if (e.key === 'Escape') {
+      e.stopPropagation();
+      closeMenu();
+    } else if (e.key === 'Tab') {
+      closeMenu(false);
+      return;
+    } else if (/^[a-z]$/i.test(e.key)) {
+      const start = active + 1;
+      const order = [...READER_TYPEFACE_IDS.slice(start), ...READER_TYPEFACE_IDS.slice(0, start)];
+      const hit = order.find((id) => READER_TYPEFACES[id].label.toLowerCase().startsWith(e.key.toLowerCase()));
+      if (hit) setActive(READER_TYPEFACE_IDS.indexOf(hit));
+    } else return;
+    e.preventDefault();
+  };
+
+  return (
+    <div ref={rootRef} className={s.typefaceField}>
+      <span id={`${uid}-label`} className={s.label}>
+        Typeface
+      </span>
+      <button
+        type='button'
+        className={s.option}
+        aria-haspopup='listbox'
+        aria-expanded={open}
+        aria-labelledby={`${uid}-label ${uid}-value`}
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onKeyDown={(e) => {
+          if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+            e.preventDefault();
+            openMenu();
+          }
+        }}
+      >
+        <span id={`${uid}-value`} style={{ fontFamily: readerFontFamily(theme, style.typeface) }}>
+          {current.label}
+        </span>
+        <FiChevronDown className={s.chevron} data-open={open} aria-hidden='true' />
+      </button>
+      {open && (
+        <ul
+          ref={listRef}
+          role='listbox'
+          tabIndex={-1}
+          aria-labelledby={`${uid}-label`}
+          aria-activedescendant={`${uid}-opt-${active}`}
+          onKeyDown={onListKeyDown}
+          className={s.typefaceMenu}
+        >
+          {READER_TYPEFACE_IDS.map((id, i) => {
+            const typeface = READER_TYPEFACES[id];
+            const selected = id === style.typeface;
+            return (
+              <li
+                key={id}
+                id={`${uid}-opt-${i}`}
+                role='option'
+                aria-selected={selected}
+                data-active={i === active}
+                onPointerMove={() => i !== active && setActive(i)}
+                onClick={() => choose(id)}
+                style={{ fontFamily: readerFontFamily(theme, id) }}
+              >
+                {typeface.label}
+                {selected && <FiCheck aria-hidden='true' />}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -220,9 +368,7 @@ export function ReadingSettings({ style, change, mode, chooseMode, epub, onClose
               <FiPlus />
             </button>
           </div>
-          <button className={s.option} onClick={() => change({ sans: !style.sans })}>
-            Typeface <span>{style.sans ? 'Sans serif' : 'Serif'}</span>
-          </button>
+          <TypefaceDropdown style={style} change={change} />
           <button className={s.option} onClick={() => change({ spacing: style.spacing === 1.65 ? 1.95 : 1.65 })}>
             Line spacing <span>{style.spacing === 1.65 ? 'Standard' : 'Relaxed'}</span>
           </button>

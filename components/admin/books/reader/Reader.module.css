@@ -230,6 +230,58 @@
 .themes button {
   border: 1px solid var(--line);
 }
+.label {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.typefaceField {
+  position: relative;
+  margin: 12px 0;
+}
+.typefaceField .option {
+  width: 100%;
+}
+.chevron {
+  transition: transform 0.15s;
+}
+.chevron[data-open='true'] {
+  transform: rotate(180deg);
+}
+.typefaceMenu {
+  position: absolute;
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  max-height: min(18rem, 50dvh);
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.35);
+}
+.typefaceMenu li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 17px;
+  cursor: pointer;
+}
+.typefaceMenu li[data-active='true'] {
+  background: var(--wash);
+}
+.typefaceMenu li[aria-selected='true'] {
+  color: var(--accent);
+  font-weight: 600;
+}
 .sheet [aria-pressed='true'],
 .sheet [aria-current='true'] {
   background: var(--accent);
