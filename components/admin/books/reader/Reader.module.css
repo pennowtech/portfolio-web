@@ -744,12 +744,24 @@
 .engineButton {
   border-color: var(--line);
   color: var(--muted);
-  background: transparent;
+  background: var(--paper);
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.engineButton:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
 }
 .engineButton[aria-pressed='true'] {
   border-color: var(--accent);
   color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--wash));
+}
+.translateCard {
   background: var(--wash);
+  border: 1px solid var(--line);
 }
 .translateInput {
   background: var(--paper);
