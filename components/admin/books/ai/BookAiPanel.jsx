@@ -895,6 +895,12 @@ export const BookAiPanel = ({
   const [fullSettingsOpen, setFullSettingsOpen] = useState(false);
   const [permissionMode, setPermissionMode] = useState(() => loadAiConfig().permissionMode || 'ask-list');
   const [input, setInput] = useState('');
+  // Sent-message recall (Up/Down arrows), mirroring the VS Code extension's
+  // chat input: in-memory only for this mounted session, never persisted,
+  // so it's gone on reload. historyIndex -1 means "not browsing".
+  const sentHistoryRef = useRef([]);
+  const [historyIndex, setHistoryIndex] = useState(-1);
+  const draftBeforeHistoryRef = useRef('');
   // A passage is a draft. Only the reader can submit it to the provider.
   useEffect(() => {
     if (!passage?.quote) return;
@@ -1028,6 +1034,9 @@ export const BookAiPanel = ({
     e?.preventDefault();
     const rawText = input.trim();
     if (!rawText || !chat) return;
+    const history = sentHistoryRef.current;
+    if (history[history.length - 1] !== rawText) history.push(rawText);
+    setHistoryIndex(-1);
     setInput('');
     const { directives } = buildSkillDirectives(rawText, skills);
     const images = attachments.filter((a) => a.kind === 'image').map((a) => a.dataUrl);
@@ -1056,12 +1065,61 @@ export const BookAiPanel = ({
     ? skills.filter((s) => s.enabled && s.slug.startsWith(hashMatch[1].toLowerCase())).slice(0, 6)
     : [];
 
+  // Only recalls history when the cursor has nowhere else to go -- the
+  // first line for Up, the last line for Down -- so normal cursor movement
+  // through multiline text is never hijacked.
+  const isOnFirstLine = (el) => !el.value.slice(0, el.selectionStart).includes('\n');
+  const isOnLastLine = (el) => !el.value.slice(el.selectionEnd).includes('\n');
+
+  const moveHistory = (direction) => {
+    const history = sentHistoryRef.current;
+    if (!history.length) return false;
+    if (direction === 'up') {
+      if (historyIndex === -1) {
+        draftBeforeHistoryRef.current = input;
+        setHistoryIndex(history.length - 1);
+        setInput(history[history.length - 1]);
+        return true;
+      }
+      if (historyIndex === 0) return false;
+      setHistoryIndex(historyIndex - 1);
+      setInput(history[historyIndex - 1]);
+      return true;
+    }
+    if (historyIndex === -1) return false;
+    if (historyIndex < history.length - 1) {
+      setHistoryIndex(historyIndex + 1);
+      setInput(history[historyIndex + 1]);
+    } else {
+      setHistoryIndex(-1);
+      setInput(draftBeforeHistoryRef.current);
+    }
+    return true;
+  };
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+      return;
+    }
+    if (matchingSkills.length > 0) return; // leave arrows for the #skill suggestion list
+    const plain = !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (plain && e.key === 'ArrowUp' && isOnFirstLine(e.currentTarget) && moveHistory('up')) {
+      e.preventDefault();
+    } else if (plain && e.key === 'ArrowDown' && isOnLastLine(e.currentTarget) && moveHistory('down')) {
+      e.preventDefault();
     }
   };
+
+  // Controlled value changes don't move the caret on their own; land it at
+  // the end so continued typing/navigating picks up where recall left off.
+  useEffect(() => {
+    if (historyIndex === -1) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length));
+  }, [historyIndex]);
 
   useEffect(() => {
     if (embedded || !isOpen) return undefined;
@@ -1644,7 +1702,10 @@ export const BookAiPanel = ({
               ref={textareaRef}
               rows={3}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                if (historyIndex !== -1) setHistoryIndex(-1); // typing ends history recall
+                setInput(e.target.value);
+              }}
               onKeyDown={handleKeyDown}
               onPaste={(e) => {
                 if (e.clipboardData.files.length) addFiles(e.clipboardData.files);
