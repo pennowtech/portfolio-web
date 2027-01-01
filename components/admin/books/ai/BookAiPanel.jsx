@@ -663,7 +663,16 @@ const PendingApprovalCard = ({ chat }) => {
 // the same "which AI, which model, click to switch" control without a chat
 // -- same dropdown, same provider list, just pointed at whatever onPick
 // does for that surface instead of one chat's own provider/model.
-export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings }) => {
+export const ProviderSwitcher = ({
+  activeInstanceId,
+  activeModelId,
+  onPick,
+  onClose,
+  onOpenSettings,
+  header,
+  hideList,
+  children
+}) => {
   const [config] = useState(() => loadAiConfig());
   const providers = config.providers || [];
 
@@ -680,68 +689,74 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
       aria-label='AI providers and models'
       className='absolute left-0 top-9 z-20 max-h-80 w-72 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-[#dfd7c8] bg-[#fcf8ef] p-1.5 shadow-xl dark:border-[#463f37] dark:bg-[#21221f]'
     >
-      {providers.length === 0 && (
-        <p className='px-2 py-3 text-center text-xs text-[#635648] dark:text-[#c9bbaa]'>
-          No assistants configured yet.
-        </p>
-      )}
-      {providers.map((p) => {
-        const ready = isProviderReady(p);
-        const isActive = activeInstanceId === p.id;
-        return (
-          <div key={p.id}>
-            <button
-              type='button'
-              role='menuitemradio'
-              aria-checked={isActive}
-              onClick={() => (ready ? pick(p.id) : onOpenSettings())}
-              className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
-                isActive
-                  ? 'bg-emerald-50 text-[#145b43] dark:bg-emerald-950/40 dark:text-[#88dbb6]'
-                  : 'text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
-              }`}
-            >
-              <ProviderMark instance={p} size={18} />
-              <span className='min-w-0 flex-1 truncate font-semibold'>{providerDisplayName(p)}</span>
-              <span className='shrink-0 text-[10px] text-[#635648] dark:text-[#c9bbaa]'>
-                {ready ? (PROVIDER_KINDS[p.kind]?.local ? 'local' : 'cloud') : 'Set up…'}
-              </span>
-            </button>
-            {isActive && p.models?.length > 1 && (
-              <div className='mb-1 ml-7 flex flex-col'>
-                {p.models.slice(0, 12).map((m) => (
-                  <button
-                    key={m}
-                    type='button'
-                    role='menuitemradio'
-                    aria-checked={m === activeModelId}
-                    onClick={() => pick(p.id, m)}
-                    className={`min-h-8 rounded-md px-2 py-1 text-left text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
-                      m === activeModelId
-                        ? 'font-bold text-[#145b43] dark:text-[#88dbb6]'
-                        : 'text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
-                    }`}
-                  >
-                    {shortModelLabel(m)}
-                  </button>
-                ))}
+      {header}
+      {!hideList && (
+        <>
+          {providers.length === 0 && (
+            <p className='px-2 py-3 text-center text-xs text-[#635648] dark:text-[#c9bbaa]'>
+              No assistants configured yet.
+            </p>
+          )}
+          {providers.map((p) => {
+            const ready = isProviderReady(p);
+            const isActive = activeInstanceId === p.id;
+            return (
+              <div key={p.id}>
+                <button
+                  type='button'
+                  role='menuitemradio'
+                  aria-checked={isActive}
+                  onClick={() => (ready ? pick(p.id) : onOpenSettings())}
+                  className={`flex min-h-9 w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
+                    isActive
+                      ? 'bg-emerald-50 text-[#145b43] dark:bg-emerald-950/40 dark:text-[#88dbb6]'
+                      : 'text-[#302821] hover:bg-[#f7f1e3] dark:text-[#faf3e6] dark:hover:bg-[#2f302b]'
+                  }`}
+                >
+                  <ProviderMark instance={p} size={18} />
+                  <span className='min-w-0 flex-1 truncate font-semibold'>{providerDisplayName(p)}</span>
+                  <span className='shrink-0 text-[10px] text-[#635648] dark:text-[#c9bbaa]'>
+                    {ready ? (PROVIDER_KINDS[p.kind]?.local ? 'local' : 'cloud') : 'Set up…'}
+                  </span>
+                </button>
+                {isActive && p.models?.length > 1 && (
+                  <div className='mb-1 ml-7 flex flex-col'>
+                    {p.models.slice(0, 12).map((m) => (
+                      <button
+                        key={m}
+                        type='button'
+                        role='menuitemradio'
+                        aria-checked={m === activeModelId}
+                        onClick={() => pick(p.id, m)}
+                        className={`min-h-8 rounded-md px-2 py-1 text-left text-[11px] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] ${
+                          m === activeModelId
+                            ? 'font-bold text-[#145b43] dark:text-[#88dbb6]'
+                            : 'text-[#635648] hover:bg-[#f7f1e3] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b]'
+                        }`}
+                      >
+                        {shortModelLabel(m)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
-            )}
-          </div>
-        );
-      })}
-      <hr className='my-1 border-[#dfd7c8] dark:border-[#463f37]' />
-      <button
-        type='button'
-        role='menuitem'
-        onClick={() => {
-          onClose();
-          onOpenSettings();
-        }}
-        className='min-h-9 w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] hover:text-[#302821] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
-      >
-        AI settings…
-      </button>
+            );
+          })}
+          <hr className='my-1 border-[#dfd7c8] dark:border-[#463f37]' />
+          <button
+            type='button'
+            role='menuitem'
+            onClick={() => {
+              onClose();
+              onOpenSettings();
+            }}
+            className='min-h-9 w-full rounded-lg px-2 py-1.5 text-left text-xs font-semibold text-[#635648] hover:bg-[#f7f1e3] hover:text-[#302821] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#d38b30] dark:text-[#c9bbaa] dark:hover:bg-[#2f302b] dark:hover:text-[#faf3e6]'
+          >
+            AI settings…
+          </button>
+        </>
+      )}
+      {children}
     </div>
   );
 };

@@ -732,6 +732,80 @@
 .reader .providerMenu hr {
   border-color: var(--line);
 }
+
+/* Reader translation engine settings (AI provider vs Google Translate):
+   themed with --ink/--wash/--accent/--line/--paper/--muted instead of
+   Tailwind slate/emerald so it matches all 4 reader themes, on both the
+   mobile sheet (.providerMenu) and the desktop dropdown. */
+.engineTabs {
+  background: var(--wash);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.engineTab {
+  color: var(--muted);
+  background: transparent;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+.engineTab:hover {
+  color: var(--ink);
+}
+.engineTab[aria-selected='true'] {
+  background: var(--paper);
+  color: var(--accent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.engineButton {
+  border-color: var(--line);
+  color: var(--muted);
+  background: var(--paper);
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
+}
+.engineButton:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--ink);
+}
+.engineButton[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--wash));
+}
+.translateCard {
+  background: var(--wash);
+  border: 1px solid var(--line);
+}
+.translateInput {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--line);
+}
+.translateInput::placeholder {
+  color: var(--muted);
+}
+.translateInput:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.translateMuted {
+  color: var(--muted);
+}
+.statusNeutral {
+  background: var(--wash);
+  color: var(--muted);
+}
+.statusOk {
+  background: color-mix(in srgb, var(--accent) 18%, var(--wash));
+  color: var(--accent);
+}
+.statusBad {
+  background: color-mix(in srgb, #dc2626 18%, var(--wash));
+  color: #dc2626;
+}
 .reader[data-theme] .readerAi > aside {
   color: var(--ink);
   background: var(--paper);

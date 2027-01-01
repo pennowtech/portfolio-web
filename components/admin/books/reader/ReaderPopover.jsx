@@ -4,7 +4,6 @@ import { FiBookmark, FiCopy, FiEdit3, FiRefreshCw, FiShare2, FiTrash2, FiX } fro
 import { LuLanguages, LuBookA, LuHighlighter, LuSparkles } from 'react-icons/lu';
 import { HIGHLIGHT_COLORS } from '@utils/books/reader/useAnnotations';
 import { formatDuration } from '@utils/books/useElapsed';
-import { useActiveAiModel } from '@components/admin/AIModelBadge';
 import { PROVIDER_KINDS, shortModelLabel } from '@utils/admin/aiConfigStore';
 
 const iconButton =
@@ -387,18 +386,18 @@ export const AnnotationCard = ({
 }) => {
   const [editing, setEditing] = useState(Boolean(startEditing));
   const [copied, setCopied] = useState(false);
-  const activeModel = useActiveAiModel();
   const a = annotation;
   const ai = a.ai || {};
-  const providerLabel = unsaved
-    ? activeModel.builtin
-      ? PROVIDER_KINDS[ai.provider]?.label || ai.provider || ''
-      : [activeModel.name, activeModel.shortModel].filter(Boolean).join(' · ')
-    : ai.provider
-      ? [PROVIDER_KINDS[ai.provider]?.label || ai.provider, ai.model ? shortModelLabel(ai.model) : '']
+  // Always from ai.provider/ai.model (what actually produced this result),
+  // never the currently active AI provider -- those can differ, e.g. when
+  // the translate engine is set to Google Translate instead of the AI.
+  const providerLabel = ai.provider
+    ? ai.provider === 'google-translate'
+      ? ai.model || 'Google Translate'
+      : [PROVIDER_KINDS[ai.provider]?.label || ai.provider, ai.model ? shortModelLabel(ai.model) : '']
           .filter(Boolean)
           .join(' · ')
-      : '';
+    : '';
   const staleLanguage =
     (a.kind === 'translation' || a.kind === 'word') && ai.targetLanguage && ai.targetLanguage !== targetLanguage;
   return (

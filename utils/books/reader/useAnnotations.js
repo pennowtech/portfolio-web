@@ -122,17 +122,24 @@ export const useAnnotations = (filePath, bookId = '') => {
 };
 
 const TRANSLATE_PROVIDER_KEY = 'sb_reader_translate_provider';
+// 'untested': key never tried since it was last set. 'verified'/'invalid': the
+// last "Test connection" call succeeded/failed, see lastTestedAt/lastTestError.
+const KEY_STATUSES = ['untested', 'verified', 'invalid'];
 
 export const loadTranslationSettings = () => {
-  if (typeof window === 'undefined') return { engine: 'ai', googleApiKey: '' };
+  const empty = { engine: 'ai', googleApiKey: '', status: 'untested', lastTestedAt: null, lastTestError: '' };
+  if (typeof window === 'undefined') return empty;
   try {
     const parsed = JSON.parse(window.localStorage.getItem(TRANSLATE_PROVIDER_KEY) || '{}');
     return {
       engine: parsed.engine === 'google' ? 'google' : 'ai',
-      googleApiKey: typeof parsed.googleApiKey === 'string' ? parsed.googleApiKey : ''
+      googleApiKey: typeof parsed.googleApiKey === 'string' ? parsed.googleApiKey : '',
+      status: KEY_STATUSES.includes(parsed.status) ? parsed.status : 'untested',
+      lastTestedAt: typeof parsed.lastTestedAt === 'string' ? parsed.lastTestedAt : null,
+      lastTestError: typeof parsed.lastTestError === 'string' ? parsed.lastTestError : ''
     };
   } catch {
-    return { engine: 'ai', googleApiKey: '' };
+    return empty;
   }
 };
 
@@ -143,7 +150,10 @@ export const saveTranslationSettings = (next) => {
       TRANSLATE_PROVIDER_KEY,
       JSON.stringify({
         engine: next?.engine === 'google' ? 'google' : 'ai',
-        googleApiKey: String(next?.googleApiKey || '').trim()
+        googleApiKey: String(next?.googleApiKey || '').trim(),
+        status: KEY_STATUSES.includes(next?.status) ? next.status : 'untested',
+        lastTestedAt: next?.lastTestedAt || null,
+        lastTestError: String(next?.lastTestError || '')
       })
     );
   } catch {
@@ -151,10 +161,24 @@ export const saveTranslationSettings = (next) => {
   }
 };
 
-/** Translation / word meaning through Google Translate (if selected) or the active AI provider. */
+/** Calls Google Translate directly with the given key, for the settings UI's "Test connection". */
+export const testGoogleTranslateApiKey = async (apiKey) => {
+  await request('/api/admin/books/ai-language', {
+    method: 'POST',
+    body: JSON.stringify({
+      mode: 'translate',
+      text: 'Hello',
+      targetLanguage: 'english',
+      provider: 'google-translate',
+      apiKey: apiKey || undefined
+    })
+  });
+};
+
+/** Translation through Google Translate (if selected) or the active AI provider. Word meaning always uses the AI provider. */
 export const requestLanguageHelp = async ({ mode, text, context, targetLanguage }) => {
   const translatePrefs = loadTranslationSettings();
-  if (translatePrefs.engine === 'google') {
+  if (mode === 'translate' && translatePrefs.engine === 'google') {
     const { result } = await request('/api/admin/books/ai-language', {
       method: 'POST',
       body: JSON.stringify({
