@@ -5,55 +5,101 @@ import { ProviderSwitcher } from '@components/admin/books/ai/BookAiPanel';
 import SettingsModal from '@components/admin/SettingsModal';
 import { ProviderMark } from '@components/admin/aiProviderMark';
 import { loadAiConfig, saveAiConfig } from '@utils/admin/aiConfigStore';
-import { loadTranslationSettings, saveTranslationSettings } from '@utils/books/reader/useAnnotations';
+import {
+  loadTranslationSettings,
+  saveTranslationSettings,
+  testGoogleTranslateApiKey
+} from '@utils/books/reader/useAnnotations';
 
 import { ReaderSheet } from './ReaderControls';
 import s from './Reader.module.css';
 
+const STATUS_LABEL = { untested: 'Untested', verified: 'Verified', invalid: 'Invalid' };
+
+// Styled with the reader's own --ink/--wash/--accent/--line tokens (see
+// Reader.module.css .translateConfig) instead of Tailwind slate/emerald
+// classes, so it matches whichever of the reader's 4 themes is active --
+// those hardcoded light/dark-only colors were PORT-186's theming bug.
 function GoogleTranslateConfig() {
   const [settings, setSettings] = useState(() => loadTranslationSettings());
+  const [testing, setTesting] = useState(false);
   const update = (patch) => {
     const next = { ...settings, ...patch };
     setSettings(next);
     saveTranslationSettings(next);
   };
+  const onKeyChange = (value) => update({ googleApiKey: value, status: 'untested', lastTestedAt: null });
+  const testConnection = async () => {
+    if (testing || !settings.googleApiKey.trim()) return;
+    setTesting(true);
+    try {
+      await testGoogleTranslateApiKey(settings.googleApiKey);
+      update({ status: 'verified', lastTestedAt: new Date().toISOString(), lastTestError: '' });
+    } catch (error) {
+      update({ status: 'invalid', lastTestedAt: new Date().toISOString(), lastTestError: error.message });
+    } finally {
+      setTesting(false);
+    }
+  };
+  const statusClass =
+    settings.status === 'verified' ? s.statusOk : settings.status === 'invalid' ? s.statusBad : s.statusNeutral;
+
   return (
-    <div className='mt-3 space-y-2 border-t border-slate-200 pt-3 text-xs dark:border-slate-700'>
-      <div className='font-bold text-slate-700 dark:text-slate-200'>Reader translation engine</div>
+    <div className={`${s.translateConfig} mt-3 space-y-2 pt-3 text-xs`}>
+      <div className='flex items-center justify-between gap-2 font-bold'>
+        <span>Reader translation engine</span>
+        {settings.engine === 'google' && <span className={s.inUseBadge}>In use</span>}
+      </div>
       <div className='flex gap-1.5'>
         <button
           type='button'
+          aria-pressed={settings.engine === 'ai'}
           onClick={() => update({ engine: 'ai' })}
-          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
-            settings.engine === 'ai'
-              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
-              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
-          }`}
+          className={`${s.engineButton} flex-1 rounded-lg border px-2 py-1 font-semibold`}
         >
           AI provider
         </button>
         <button
           type='button'
+          aria-pressed={settings.engine === 'google'}
           onClick={() => update({ engine: 'google' })}
-          className={`flex-1 rounded-lg border px-2 py-1 font-semibold ${
-            settings.engine === 'google'
-              ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/40 dark:text-emerald-200'
-              : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
-          }`}
+          className={`${s.engineButton} flex-1 rounded-lg border px-2 py-1 font-semibold`}
         >
           Google Translate
         </button>
       </div>
       {settings.engine === 'google' && (
-        <input
-          type='password'
-          autoComplete='off'
-          value={settings.googleApiKey}
-          onChange={(e) => update({ googleApiKey: e.target.value })}
-          placeholder='Google Translate API key (optional if set on server)'
-          aria-label='Google Translate API key'
-          className='w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100'
-        />
+        <>
+          <input
+            type='password'
+            autoComplete='off'
+            value={settings.googleApiKey}
+            onChange={(e) => onKeyChange(e.target.value)}
+            placeholder='Google Translate API key (optional if set on server)'
+            aria-label='Google Translate API key'
+            className={`${s.translateInput} w-full rounded-lg border px-2.5 py-1.5 text-xs`}
+          />
+          <div className='flex items-center justify-between gap-2'>
+            <span className={`${statusClass} rounded-full px-2 py-0.5 text-[11px] font-bold`}>
+              {settings.googleApiKey.trim() ? STATUS_LABEL[settings.status] : 'Not set'}
+            </span>
+            <button
+              type='button'
+              disabled={testing || !settings.googleApiKey.trim()}
+              onClick={testConnection}
+              className={`${s.engineButton} rounded-lg border px-2 py-1 font-semibold disabled:opacity-50`}
+            >
+              {testing ? 'Testing…' : 'Test connection'}
+            </button>
+          </div>
+          {settings.lastTestedAt && (
+            <p className={s.translateMuted}>
+              {settings.status === 'verified' ? 'Verified' : 'Failed'}{' '}
+              {new Date(settings.lastTestedAt).toLocaleString()}
+              {settings.status === 'invalid' && settings.lastTestError ? `: ${settings.lastTestError}` : ''}
+            </p>
+          )}
+        </>
       )}
     </div>
   );
@@ -64,7 +110,6 @@ export function ReaderProviderMenu(props) {
     <ReaderSheet title='AI provider' onClose={props.onClose}>
       <div className={s.providerMenu}>
         <ProviderSwitcher {...props} />
-        <GoogleTranslateConfig />
       </div>
     </ReaderSheet>
   );
@@ -119,7 +164,9 @@ export default function ReaderAiModelControl({ className = '', mobile = false })
             setOpen(false);
             setSettingsOpen(true);
           }}
-        />
+        >
+          <GoogleTranslateConfig />
+        </Menu>
       )}
       <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>

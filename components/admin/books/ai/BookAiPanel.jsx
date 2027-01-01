@@ -663,7 +663,7 @@ const PendingApprovalCard = ({ chat }) => {
 // the same "which AI, which model, click to switch" control without a chat
 // -- same dropdown, same provider list, just pointed at whatever onPick
 // does for that surface instead of one chat's own provider/model.
-export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings }) => {
+export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onClose, onOpenSettings, children }) => {
   const [config] = useState(() => loadAiConfig());
   const providers = config.providers || [];
 
@@ -742,6 +742,7 @@ export const ProviderSwitcher = ({ activeInstanceId, activeModelId, onPick, onCl
       >
         AI settings…
       </button>
+      {children}
     </div>
   );
 };
